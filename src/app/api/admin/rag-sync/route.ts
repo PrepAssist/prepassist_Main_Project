@@ -30,10 +30,10 @@ export async function POST() {
              .map(w => w.replace(/[^a-zA-Z]/g, '').toLowerCase());
           
           const title = note.title.toLowerCase();
-          if (title.includes("artificial intelligence")) searchTags.push("ai", "machine learning");
-          if (title.includes("tech")) searchTags.push("technology", "technological", "digital");
-          if (title.includes("upsc")) searchTags.push("ias", "civil services", "exam");
-          if (title.includes("monsoon")) searchTags.push("rainfall", "weather", "climate", "meteorology");
+          if (title.includes("artificial intelligence")) searchTags.push("ai", "ml");
+          if (title.includes("tech")) searchTags.push("technology", "digital");
+          if (title.includes("upsc")) searchTags.push("ias", "exam");
+          if (title.includes("monsoon")) searchTags.push("rainfall", "climate");
        }
 
        if (searchTags.length === 0) continue;
@@ -60,7 +60,7 @@ export async function POST() {
                 title: m.title || "Target Update Node",
                 source: m.source || "Current Affairs DB",
                 date: m.publish_date || new Date().toISOString().split('T')[0],
-                excerpt: m.content ? m.content.substring(0, 2000) : "Context synchronized.",
+                excerpt: m.content ? m.content.substring(0, 3000) : "Context synchronized.",
                 imageUrl: m.imageUrl || m.fileUrl
              });
           }
@@ -71,21 +71,24 @@ export async function POST() {
              const fileUrl = m.fileUrl || m.imageUrl || "";
              const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(fileUrl);
              
+             // FORCE DATA VISIBILITY: Stop using the "Note:" warning. Show whatever text exists.
+             const contentToShow = m.content && m.content.length > 10 && !m.content.includes("AI Extraction Offline")
+                ? m.content
+                : `[Raw Vault Resource]: ${m.title}. No text extracted yet. Ready for AI synthesis.`;
+
              combined.push({
                 title: `[Vault Data] ${m.title}`,
                 source: "Personal Staging Vault",
                 date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
-                excerpt: m.content && !m.content.includes("AI Extraction Offline") 
-                   ? m.content 
-                   : `Note: This vault resource (${m.title}) contains visual data or un-extracted text. Interweave its context based on the title.`,
-                imageUrl: isImage ? fileUrl : undefined // ONLY pass imageUrl if it's a valid browser image
+                excerpt: contentToShow,
+                imageUrl: isImage ? fileUrl : undefined 
              });
           }
        });
 
        const syncPayload = JSON.parse(JSON.stringify({
           hasUpdates: combined.length > 0,
-          updatesList: combined.slice(0, 10), 
+          updatesList: combined.slice(0, 15), // Expanded sync pool
           lastSyncDate: Date.now()
        }));
 
