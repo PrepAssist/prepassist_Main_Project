@@ -55,6 +55,12 @@ ${rawText.substring(0, 40000)}`);
 
     // === WEBSITE PIPELINE: Use Apify for HTML Articles ===
     const APIFY_API_TOKEN = process.env.APIFY_API_TOKEN;
+    if (!APIFY_API_TOKEN) {
+      return NextResponse.json({ 
+          error: "CRITICAL: APIFY_API_TOKEN is missing in your live environment variables. Please add it to Vercel settings!" 
+      }, { status: 500 });
+    }
+
     const apifyApiUrl = `https://api.apify.com/v2/acts/apify~website-content-crawler/run-sync-get-dataset-items?token=${APIFY_API_TOKEN}`;
 
     const runResponse = await fetch(apifyApiUrl, {
@@ -72,7 +78,7 @@ ${rawText.substring(0, 40000)}`);
             useStealth: true,
             pageLoadTimeoutSecs: 60,
             waitBrowserSteps: [
-                { "wait": 5000 }
+                { "wait": 10000 } // Increased to 10s for heavy academic sites
             ]
         })
     });
