@@ -163,7 +163,7 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
             title: data.title || "Target Synchronization Node",
             source: data.source || data.sourceType || "Daily Global DB",
             date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
-            excerpt: data.content ? data.content.substring(0, 5000) : "Additional synchronization parameters mapped securely.",
+            excerpt: data.content ? data.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped securely.",
             imageUrl: data.imageUrl || data.fileUrl
          });
       });
@@ -177,7 +177,7 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
                  title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
                  source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",
                  date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                 excerpt: data.content ? data.content.substring(0, 5000) : "Mapping new database matrix intelligence.",
+                 excerpt: data.content ? data.content.substring(0, 110) + "..." : "Mapping new database matrix intelligence.",
                  imageUrl: data.fileUrl || data.imageUrl
              });
          }
