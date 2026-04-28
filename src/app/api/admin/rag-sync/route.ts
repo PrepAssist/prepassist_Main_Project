@@ -124,6 +124,8 @@ export async function POST() {
 
     return NextResponse.json({ 
        success: true, 
+       processed: allMasterNotes.length,
+       updated: updatedCount,
        purged: purgeCount,
        synced: updatedCount 
     });
