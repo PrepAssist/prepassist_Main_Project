@@ -6,38 +6,49 @@ import { Database, Plus, Save, Loader2, CheckCircle2, FileText, UploadCloud, Bra
 import { addQuestion, bulkAddQuestions, fetchQuestions, subscribeQuestions, deleteQuestion, Question } from "@/lib/questions";
 import { formatUPSC } from "@/lib/formatUPSC";
 
-// Simple Javascript CSV Parser to avoid external dependencies. Supports quotes containing commas.
+// Universal CSV Parser: Automatically detects commas, semicolons, or tabs
 function parseCSV(text: string): string[][] {
+  const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (lines.length === 0) return [];
+
+  // Heuristic: Check first line for most common delimiter
+  const delimiters = [",", ";", "\t"];
+  let bestDelimiter = ",";
+  let maxCols = 0;
+
+  delimiters.forEach(d => {
+    const cols = lines[0].split(d).length;
+    if (cols > maxCols) {
+      maxCols = cols;
+      bestDelimiter = d;
+    }
+  });
+
   const result: string[][] = [];
-  let row: string[] = [];
-  let token = "";
-  let inQuotes = false;
-  
-  for (let i = 0; i < text.length; i++) {
-     const c = text[i];
-     if (c === '"') {
-        if (inQuotes && text[i+1] === '"') {
-           token += '"'; i++; // escaped quote
-        } else {
-           inQuotes = !inQuotes;
-        }
-     } else if (c === ',' && !inQuotes) {
-        row.push(token.trim());
-        token = "";
-     } else if ((c === '\n' || c === '\r') && !inQuotes) {
-        if (c === '\r' && text[i+1] === '\n') i++; // windows newline skip
-        row.push(token.trim());
-        if (row.some(t => t.length > 0)) result.push(row); // only push non-empty rows
-        row = [];
-        token = "";
-     } else {
-        token += c;
-     }
-  }
-  if (token || row.length > 0) {
-     row.push(token.trim());
-     if (row.some(t => t.length > 0)) result.push(row);
-  }
+  lines.forEach(line => {
+    let row: string[] = [];
+    let token = "";
+    let inQuotes = false;
+    
+    for (let i = 0; i < line.length; i++) {
+       const c = line[i];
+       if (c === '"') {
+          if (inQuotes && line[i+1] === '"') {
+             token += '"'; i++;
+          } else {
+             inQuotes = !inQuotes;
+          }
+       } else if (c === bestDelimiter && !inQuotes) {
+          row.push(token.trim());
+          token = "";
+       } else {
+          token += c;
+       }
+    }
+    row.push(token.trim());
+    if (row.some(t => t.length > 0)) result.push(row);
+  });
+
   return result;
 }
 

@@ -149,19 +149,57 @@ export async function POST(req: Request) {
        throw new Error(`The AI successfully read the document but output 0 items! Ensure the document isn't purely custom fonts.`);
     }
     
-    // Attempt parsing directly (responseMimeType guarantees JSON array)
+    // Robust JSON Sanitization & Repair Engine
+    const sanitizeAndParseJson = (text: string) => {
+        try {
+            // 1. Clean Markdown wrappers
+            let cleanText = text.replace(/```json/g, '').replace(/```/g, '').trim();
+            
+            // 2. Extract the actual JSON block if there's surrounding text
+            const firstBracket = cleanText.indexOf('[');
+            const lastBracket = cleanText.lastIndexOf(']');
+            if (firstBracket !== -1 && lastBracket !== -1) {
+                cleanText = cleanText.substring(firstBracket, lastBracket + 1);
+            }
+
+            // 3. Attempt direct parse
+            return JSON.parse(cleanText);
+        } catch (initialError) {
+            console.warn("Initial JSON parse failed, attempting auto-repair...");
+            
+            // 4. Truncation Repair: If it looks like it was cut off, try adding closing brackets
+            try {
+                let repairedText = text.trim();
+                if (!repairedText.endsWith(']')) {
+                    // Primitive but effective bracket balancing for truncated arrays
+                    if (repairedText.includes('{') && !repairedText.endsWith('}')) {
+                        repairedText += '"}'; // Close any open string/object
+                    }
+                    if (!repairedText.endsWith(']')) {
+                        repairedText += ' ]'; // Close the array
+                    }
+                }
+                return JSON.parse(repairedText);
+            } catch (repairError) {
+                // 5. Final Regex Extract Fallback
+                const match = text.match(/\[[\s\S]*\]/);
+                if (match) return JSON.parse(match[0]);
+                throw initialError;
+            }
+        }
+    };
+
     try {
-       const parsedResults = JSON.parse(resultText);
-       // Check if response is raw dict or array
-       if (Array.isArray(parsedResults)) {
-           return NextResponse.json({ results: parsedResults });
-       } else if (parsedResults && Array.isArray(parsedResults.results)) {
-           return NextResponse.json({ results: parsedResults.results });
+        const parsedResults = sanitizeAndParseJson(resultText);
+        if (Array.isArray(parsedResults)) {
+            return NextResponse.json({ results: parsedResults });
+        } else if (parsedResults && Array.isArray(parsedResults.results)) {
+            return NextResponse.json({ results: parsedResults.results });
         } else {
-           throw new Error("Invalid output format schema natively.");
-       }
+            throw new Error("AI returned malformed data structure.");
+        }
     } catch (parseError: any) {
-        throw new Error(`Gemini generated structured JSON incorrectly. Error: ${parseError.message} || RAW TEXT: ${resultText}`);
+        throw new Error(`Gemini generated malformed JSON. Error: ${parseError.message}. We attempted to repair it but failed. Try processing a smaller file.`);
     }
       
   } catch (err: any) {

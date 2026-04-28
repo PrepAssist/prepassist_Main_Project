@@ -23,15 +23,22 @@ export async function addQuestion(data: Omit<Question, 'id' | 'createdAt'>) {
 }
 
 export async function bulkAddQuestions(questions: Omit<Question, 'id' | 'createdAt'>[]) {
-  const batch = writeBatch(db);
-  const colRef = collection(db, "question_bank");
+  // Firestore Batch limit is 500 operations. We chunk the array to prevent crashes.
+  const CHUNK_SIZE = 450; 
   
-  questions.forEach(q => {
-    const docRef = doc(colRef);
-    batch.set(docRef, { ...q, createdAt: Timestamp.now() });
-  });
+  for (let i = 0; i < questions.length; i += CHUNK_SIZE) {
+    const chunk = questions.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+    const colRef = collection(db, "question_bank");
+    
+    chunk.forEach(q => {
+      const docRef = doc(colRef);
+      batch.set(docRef, { ...q, createdAt: Timestamp.now() });
+    });
 
-  await batch.commit();
+    await batch.commit();
+    console.log(`Injected chunk ${i / CHUNK_SIZE + 1} of ${Math.ceil(questions.length / CHUNK_SIZE)}`);
+  }
 }
 
 export async function fetchQuestions(maxResults = 50, language = 'English'): Promise<Question[]> {
