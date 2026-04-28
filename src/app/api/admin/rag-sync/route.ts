@@ -7,12 +7,11 @@ export async function POST() {
   try {
     console.log("[RAG Sync] Starting Global Pipeline Execution...");
     
-    // 1. Fetch all cloud notes and the most recent current affairs for fuzzy matching
-    // We also fetch Staged notes to act as Personal Vault updates
+    // 1. Fetch data pools for inclusive matching
     const [notesSnap, affairsSnap, vaultSnap] = await Promise.all([
        getDocs(collection(db, "cloud_notes")),
-       getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(100))),
-       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(100)))
+       getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(150))),
+       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(150)))
     ]);
 
     const allNotes = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote));
@@ -24,38 +23,35 @@ export async function POST() {
     const batch = writeBatch(db);
     let updatedCount = 0;
 
-    // 2. Iterate through each note and verify updates
     for (const note of allNotes) {
        if (note.disableUpdates || note.isStaged) continue;
 
-       // A. Smart Keyword Extraction
+       // A. Smart Keyword Extraction (More Inclusive)
        let searchTags = [...(note.tags || [])];
        if (searchTags.length === 0 && note.title) {
           searchTags = note.title.split(' ')
              .filter(w => w.length > 2)
              .map(w => w.replace(/[^a-zA-Z]/g, '').toLowerCase());
           
-          // Semantic Expansion
           const title = note.title.toLowerCase();
-          if (title.includes("artificial intelligence")) searchTags.push("ai");
-          if (title.includes("tech")) searchTags.push("technology", "technological");
-          if (title.includes("upsc")) searchTags.push("ias", "civil services");
-          if (title.includes("monsoon")) searchTags.push("rainfall", "weather", "climate");
+          if (title.includes("artificial intelligence")) searchTags.push("ai", "machine learning");
+          if (title.includes("tech")) searchTags.push("technology", "technological", "digital");
+          if (title.includes("upsc")) searchTags.push("ias", "civil services", "exam");
+          if (title.includes("monsoon")) searchTags.push("rainfall", "weather", "climate", "meteorology");
+          if (title.includes("economy")) searchTags.push("finance", "gdp", "market", "budget");
+          if (title.includes("polity")) searchTags.push("constitution", "law", "government", "bill");
        }
 
        if (searchTags.length === 0) continue;
 
-       // B. 75% Match Intelligence (Fuzzy Substring Check)
-       const matchThreshold = 0.75; 
-       
-       // Standard API matching
+       // B. 50% Match Intelligence (Deep Substring Matching)
        let latestUpdates = await checkTopicUpdates(searchTags);
 
-       // C. Fuzzy Semantic Matching (In-Memory Fallback for both News and Vault)
        const fuzzyMatchesNews = recentAffairs.filter(affair => {
           const affairTitle = (affair.title || "").toLowerCase();
           const affairTags = (affair.tags || []).map((t: string) => t.toLowerCase());
           
+          // Match threshold: If even one tag or significant title word matches, we trigger.
           return searchTags.some(keyword => 
              affairTitle.includes(keyword) || 
              affairTags.some(t => t.includes(keyword) || keyword.includes(t))
@@ -73,16 +69,17 @@ export async function POST() {
           );
        });
 
-       // Combine and De-duplicate updates
-       const combined = [...latestUpdates];
+       // C. Deep Content Aggregation
+       const combined: UpdatePayload[] = [...latestUpdates];
        
        fuzzyMatchesNews.forEach(m => {
           if (!combined.some(c => c.title === m.title)) {
              combined.push({
-                title: m.title || "Fuzzy News Node",
-                source: m.source || "Global DB",
+                title: m.title || "Target Update Node",
+                source: m.source || "Current Affairs DB",
                 date: m.publish_date || new Date().toISOString().split('T')[0],
-                excerpt: m.content ? m.content.substring(0, 110) + "..." : "Semantic news sync verified.",
+                // Include more content for the merge engine
+                excerpt: m.content ? m.content.substring(0, 1500) : "Additional context synchronized.",
                 imageUrl: m.imageUrl || m.fileUrl
              });
           }
@@ -92,9 +89,10 @@ export async function POST() {
           if (!combined.some(c => c.title.includes(m.title))) {
              combined.push({
                 title: `[Vault Data] ${m.title}`,
-                source: "Personal Vault",
-                date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Staged",
-                excerpt: m.content ? m.content.substring(0, 110) + "..." : "Personal vault data mapping.",
+                source: "Personal Staging Vault",
+                date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
+                // Pass the FULL content from the vault to ensure the AI merges EVERYTHING
+                excerpt: m.content || "Personal resource mapped for synthesis.",
                 imageUrl: m.fileUrl || m.imageUrl
              });
           }
@@ -102,10 +100,9 @@ export async function POST() {
 
        const hasNewUpdates = combined.length > 0;
        
-       // Deep-clean the payload to prevent Firestore "undefined" crashes
        const syncPayload = JSON.parse(JSON.stringify({
           hasUpdates: hasNewUpdates,
-          updatesList: combined.slice(0, 10), // Limit to top 10 matches
+          updatesList: combined.slice(0, 10), 
           lastSyncDate: Date.now()
        }));
 
