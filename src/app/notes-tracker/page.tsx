@@ -898,6 +898,11 @@ export default function NotesTracker() {
                                            <span className="text-xs font-black text-white bg-[#F97316] px-2 py-1 rounded shadow-sm shrink-0">{update.date}</span>
                                         </div>
                                         <p className="text-[#8B5A2B]/90 text-sm font-medium leading-relaxed pl-3">{update.excerpt}</p>
+                                        {update.imageUrl && (
+                                           <div className="mt-3 pl-3">
+                                              <img src={update.imageUrl} alt={update.title} className="w-full h-40 object-cover rounded-lg border border-[#F97316]/10" />
+                                           </div>
+                                        )}
                                         <div className="mt-3 pt-3 border-t border-[#E5E0D8] pl-3">
                                            <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {update.source}</span>
                                         </div>
@@ -944,6 +949,11 @@ export default function NotesTracker() {
                                      <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                   </div>
                                   <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4">{update.excerpt}</p>
+                                  {update.imageUrl && (
+                                     <div className="mb-4">
+                                        <img src={update.imageUrl} alt={update.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
+                                     </div>
+                                  )}
                                   <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {update.source}</span>
                                   </div>
