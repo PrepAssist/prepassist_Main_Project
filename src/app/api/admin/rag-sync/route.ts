@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/firebase";
-import { collection, getDocs, doc, writeBatch, query, limit, orderBy } from "firebase/firestore";
+import { collection, getDocs, doc, writeBatch, query, limit, orderBy, updateDoc } from "firebase/firestore";
 import { checkTopicUpdates, CloudNote, UpdatePayload } from "@/lib/cloud_notes";
 
 export async function POST() {
@@ -33,7 +33,6 @@ export async function POST() {
           if (title.includes("artificial intelligence")) searchTags.push("ai", "ml");
           if (title.includes("tech")) searchTags.push("technology", "digital");
           if (title.includes("upsc")) searchTags.push("ias", "exam");
-          if (title.includes("monsoon")) searchTags.push("rainfall", "climate");
        }
 
        if (searchTags.length === 0) continue;
@@ -42,8 +41,7 @@ export async function POST() {
 
        const fuzzyMatchesNews = recentAffairs.filter(affair => {
           const affairTitle = (affair.title || "").toLowerCase();
-          const affairTags = (affair.tags || []).map((t: string) => t.toLowerCase());
-          return searchTags.some(keyword => affairTitle.includes(keyword) || affairTags.some(t => t.includes(keyword)));
+          return searchTags.some(keyword => affairTitle.includes(keyword));
        });
 
        const fuzzyMatchesVault = stagedVault.filter(vaultNote => {
@@ -51,6 +49,39 @@ export async function POST() {
           const vaultTitle = (vaultNote.title || "").toLowerCase();
           return searchTags.some(keyword => vaultTitle.includes(keyword));
        });
+
+       // SELF-HEALING: If a vault note has an error message, try to repair it live
+       for (const vNote of fuzzyMatchesVault) {
+          if (vNote.content?.includes("AI Extraction Offline") && vNote.fileUrl) {
+             console.log(`[RAG Sync] Self-Healing triggered for: ${vNote.title}`);
+             try {
+                const repairRes = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                   method: "POST",
+                   headers: {
+                      "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
+                      "Content-Type": "application/json"
+                   },
+                   body: JSON.stringify({
+                      model: "openai/gpt-4o-mini",
+                      messages: [
+                         { role: "system", content: "Extract all handwritten and printed text from this UPSC study document into clean markdown." },
+                         { role: "user", content: [{ type: "image_url", image_url: { url: vNote.fileUrl } }] }
+                      ]
+                   })
+                });
+                const repairData = await repairRes.json();
+                if (repairData.choices?.[0]?.message?.content) {
+                   const repairedText = repairData.choices[0].message.content;
+                   vNote.content = repairedText;
+                   // Update the original document in Firestore so it's permanently fixed
+                   await updateDoc(doc(db, "cloud_notes", vNote.id!), { content: repairedText });
+                   console.log(`[RAG Sync] Permanent Repair Successful for: ${vNote.title}`);
+                }
+             } catch (e) {
+                console.error(`[RAG Sync] Repair Failed for ${vNote.title}:`, e);
+             }
+          }
+       }
 
        const combined: UpdatePayload[] = [...latestUpdates];
        
@@ -71,15 +102,11 @@ export async function POST() {
              const fileUrl = m.fileUrl || m.imageUrl || "";
              const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(fileUrl);
              
-             // AGGRESSIVE DATA RECOVERY: 
-             // We must filter out our own previous warning messages to find real data.
-             const contentToShow = m.content || `[No Text Extracted]: ${m.title}. Ready for AI synthesis.`;
-
              combined.push({
                 title: `[Vault Data] ${m.title}`,
                 source: "Personal Staging Vault",
                 date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
-                excerpt: contentToShow,
+                excerpt: m.content || "[No Text Extracted]",
                 imageUrl: isImage ? fileUrl : undefined 
              });
           }
