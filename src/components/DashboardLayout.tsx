@@ -219,91 +219,78 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       {/* Main Execution Content Layer */}
       <main className="flex-1 md:ml-72 flex flex-col min-h-screen relative overflow-x-hidden text-white selection:bg-indigo-500/30 w-full">
-         {/* Top Glass Header */}
-         <header className="sticky top-0 h-20 bg-[#020617]/60 backdrop-blur-xl border-b border-white/5 z-30 px-4 md:px-8 flex items-center justify-between shadow-2xl">
-            <div className="flex items-center gap-2 md:gap-3">
-               <span className="text-[10px] md:text-xs font-black uppercase tracking-widest text-white/30 truncate max-w-[120px] md:max-w-none hidden sm:inline-block">
-                  Auth Nav <span className="mx-2 text-indigo-500">/</span> {pathname.replace('/', '').toUpperCase() || 'DASHBOARD'}
-               </span>
+         {/* Top Glass Header - Hardened for Notches */}
+         <header className="sticky top-0 h-auto min-h-[5rem] py-2 bg-[#020617]/60 backdrop-blur-xl border-b border-white/5 z-30 px-4 md:px-8 flex flex-col md:flex-row items-center justify-between shadow-2xl gap-2 pt-[env(safe-area-inset-top,0.5rem)]">
+            <div className="flex items-center justify-between w-full md:w-auto">
+               <div className="flex items-center gap-2">
+                  <span className="text-[9px] md:text-xs font-black uppercase tracking-widest text-white/30 truncate max-w-[100px] md:max-w-none">
+                     {pathname.replace('/', '').toUpperCase() || 'DASHBOARD'}
+                  </span>
+               </div>
+               {/* Mobile Menu Trigger for consistency */}
+               <button onClick={() => setIsSidebarOpen(true)} className="md:hidden p-2 bg-white/5 rounded-lg border border-white/10">
+                  <Menu className="w-4 h-4 text-white" />
+               </button>
             </div>
-            <div className="flex items-center gap-5">
+
+            <div className="flex items-center gap-2 md:gap-5 w-full md:w-auto justify-end overflow-x-auto no-scrollbar pb-1 md:pb-0">
                {/* Realtime Engagespot Global Notification Hub */}
-               {process.env.NEXT_PUBLIC_ENGAGESPOT_API_KEY ? (
-                  <div className="relative p-1.5 bg-white/5 hover:bg-white/10 rounded-full transition-colors border border-white/5 cursor-pointer shadow-inner z-[100] flex items-center justify-center">
+               {process.env.NEXT_PUBLIC_ENGAGESPOT_API_KEY && (
+                  <div className="relative p-1.5 bg-white/5 hover:bg-white/10 rounded-full transition-colors border border-white/5 cursor-pointer shadow-inner z-[100] flex items-center justify-center shrink-0">
                      <Engagespot 
                         apiKey={process.env.NEXT_PUBLIC_ENGAGESPOT_API_KEY} 
                         userId={userEmail || "anonymous"}
-                        theme={{
-                           colors: {
-                              brandingPrimary: "#6366f1", // Indigo 500
-                           }
-                        }}
+                        theme={{ colors: { brandingPrimary: "#6366f1" } }}
                      />
                   </div>
-               ) : (
-                  <Link href="/account/notifications" className="relative p-2.5 bg-white/5 hover:bg-white/10 rounded-full transition-colors border border-white/5 cursor-pointer shadow-inner">
-                     <Bell className={`w-5 h-5 ${unreadCount > 0 ? 'text-white' : 'text-white/40'}`} />
-                     {unreadCount > 0 && (
-                        <span className="absolute -top-1 -right-1 flex h-5 w-5">
-                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                           <span className="relative shadow-xl shadow-rose-500/50 inline-flex rounded-full h-5 w-5 bg-rose-500 border-2 border-[#020617] text-[9px] font-black items-center justify-center text-white z-10">{unreadCount > 9 ? '9+' : unreadCount}</span>
-                        </span>
-                     )}
-                  </Link>
                )}
 
-               {/* Realtime Credit Rendering Link */}
-               <Link href="/account/billing" className="flex items-center gap-2 bg-gradient-to-r from-orange-500/10 to-pink-500/10 border border-orange-500/20 px-4 py-1.5 rounded-full hover:bg-orange-500/20 transition-all group">
-                  <Zap className="w-4 h-4 text-orange-400 group-hover:scale-110 transition-transform" />
-                  <span className="text-sm font-black text-orange-300">
-                     {creditBalance !== null ? `${creditBalance} AI Credits` : 'Syncing...'}
+               {/* Realtime Credit Rendering Link - Scaled for Mobile */}
+               <Link href="/account/billing" className="flex items-center gap-1.5 bg-gradient-to-r from-orange-500/10 to-pink-500/10 border border-orange-500/20 px-3 py-1.5 rounded-full hover:bg-orange-500/20 transition-all group shrink-0">
+                  <Zap className="w-3.5 h-3.5 text-orange-400 group-hover:scale-110" />
+                  <span className="text-[10px] md:text-sm font-black text-orange-300">
+                     {creditBalance !== null ? `${creditBalance} Cr` : 'Sync'}
                   </span>
                </Link>
 
                {/* Cloud Vault Volume Tracking Link */}
-               <Link href="/cloud-vault" className="flex items-center gap-2 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-500/20 px-4 py-1.5 rounded-full hover:bg-emerald-500/20 transition-all group">
-                  <HardDrive className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
-                  <span className="text-sm font-black text-emerald-300">
-                     {formatBytes(dataVolumeBytes)} Vault
+               <Link href="/cloud-vault" className="flex items-center gap-1.5 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-full hover:bg-emerald-500/20 transition-all group shrink-0">
+                  <HardDrive className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110" />
+                  <span className="text-[10px] md:text-sm font-black text-emerald-300">
+                     {formatBytes(dataVolumeBytes)}
                   </span>
                </Link>
 
                {/* Account Management Dropdown */}
-               <div className="relative">
+               <div className="relative shrink-0">
                   <button 
                     onClick={() => setIsMenuOpen(!isMenuOpen)} 
-                    className="flex items-center gap-3 bg-white/5 pl-2 pr-4 py-1.5 rounded-full border border-white/5 shadow-inner hover:bg-white/10 transition-colors group"
+                    className="flex items-center gap-2 bg-white/5 pl-1.5 pr-2 py-1 rounded-full border border-white/5 shadow-inner hover:bg-white/10 transition-colors group"
                   >
-                     <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-500 to-sky-400 flex items-center justify-center font-black text-white shadow-[0_0_15px_rgba(99,102,241,0.5)] group-hover:scale-105 transition-transform">
+                     <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-indigo-500 to-sky-400 flex items-center justify-center font-black text-[10px] text-white shadow-[0_0_10px_rgba(99,102,241,0.4)]">
                         {userName ? userName.charAt(0).toUpperCase() : 'U'}
                      </div>
-                     <span className="text-sm font-bold text-white/90 hidden md:block max-w-[150px] truncate">{userName || "User Profile"}</span>
-                     <ChevronDown className={`w-4 h-4 text-white/50 transition-transform ${isMenuOpen ? 'rotate-180 text-indigo-400' : ''}`} />
+                     <ChevronDown className={`w-3 h-3 text-white/50 transition-transform ${isMenuOpen ? 'rotate-180' : ''}`} />
                   </button>
                </div>
 
                {isMenuOpen && (
                  <>
                    <div className="fixed inset-0 z-40 cursor-default" onClick={() => setIsMenuOpen(false)} />
-                   <div className="absolute right-0 mt-4 w-72 bg-[#0a0f1c] border border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] z-50 overflow-hidden backdrop-blur-3xl animate-in fade-in slide-in-from-top-4 duration-200">
-                      <div className="p-5 border-b border-white/10 bg-gradient-to-br from-indigo-500/10 to-transparent">
-                         <p className="text-xs font-black uppercase tracking-widest text-indigo-400 mb-1 flex items-center gap-2"><User className="w-3 h-3"/> Identity Token</p>
-                         <p className="text-sm font-bold text-white/90 truncate">{userEmail || "Secure Session Active"}</p>
+                   <div className="absolute right-0 top-full mt-2 w-64 bg-[#0a0f1c] border border-white/10 rounded-2xl shadow-[0_20px_50px_rgba(0,0,0,0.8)] z-50 overflow-hidden backdrop-blur-3xl">
+                      <div className="p-4 border-b border-white/10">
+                         <p className="text-[10px] font-black uppercase tracking-widest text-indigo-400 mb-1">Identity Token</p>
+                         <p className="text-xs font-bold text-white/90 truncate">{userEmail || "Secure Session"}</p>
                       </div>
                       
-                      {/* Active RAG Referral Generation Core */}
                       <ReferralWidget userId={userId} />
                       
                       <div className="p-2 space-y-1">
-                         <Link href="/account/settings" onClick={() => setIsMenuOpen(false)} className="w-full text-left px-4 py-3 text-sm font-semibold text-white/70 hover:text-white hover:bg-white/5 rounded-xl transition-colors flex items-center gap-3 group">
-                            <User className="w-4 h-4 text-sky-400 group-hover:scale-110 transition-transform" /> Account Settings
+                         <Link href="/account/settings" onClick={() => setIsMenuOpen(false)} className="w-full px-4 py-3 text-xs font-semibold text-white/70 hover:text-white hover:bg-white/5 rounded-xl flex items-center gap-3">
+                            <User className="w-4 h-4 text-sky-400" /> Settings
                          </Link>
-                         <Link href="/account/payments" onClick={() => setIsMenuOpen(false)} className="w-full text-left px-4 py-3 text-sm font-semibold text-white/70 hover:text-white hover:bg-white/5 rounded-xl transition-colors flex items-center gap-3 group">
-                            <CreditCard className="w-4 h-4 text-amber-400 group-hover:scale-110 transition-transform duration-300" /> Payments Made
-                         </Link>
-                         <div className="h-px bg-white/10 my-2 mx-4 rounded-full"></div>
-                         <button onClick={handleSignOut} className="w-full text-left px-4 py-3 text-sm font-bold text-rose-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-xl transition-colors flex items-center gap-3 group">
-                            <LogOut className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Terminate Auth Session
+                         <button onClick={handleSignOut} className="w-full px-4 py-3 text-xs font-bold text-rose-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-xl flex items-center gap-3">
+                            <LogOut className="w-4 h-4" /> Sign Out
                          </button>
                       </div>
                    </div>
@@ -313,29 +300,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          </header>
 
          {/* Internal Payload Engine */}
-         <div className="flex-1 relative pb-32 md:pb-20 mt-6 overflow-y-auto">
+         <div className="flex-1 relative pb-40 md:pb-20 mt-6 overflow-y-auto px-4 md:px-8">
             {children}
          </div>
 
-         {/* Mobile Bottom Navigation Architecture */}
-         <nav className="fixed bottom-0 left-0 w-full h-16 bg-[#020617]/90 backdrop-blur-xl border-t border-white/10 z-40 md:hidden flex items-center justify-around px-2 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pb-safe-bottom">
-            <Link href="/dashboard" className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-all ${pathname === '/dashboard' ? 'text-indigo-400 scale-110' : 'text-white/40 hover:text-white/80'}`}>
+         {/* Mobile Bottom Navigation Architecture - Hardened for Home Bar */}
+         <nav className="fixed bottom-0 left-0 w-full h-auto min-h-[4rem] bg-[#020617]/95 backdrop-blur-2xl border-t border-white/10 z-40 md:hidden flex items-center justify-around px-2 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pb-[env(safe-area-inset-bottom,1rem)] pt-2">
+            <Link href="/dashboard" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/dashboard' ? 'text-indigo-400' : 'text-white/40'}`}>
                <LayoutDashboard className="w-5 h-5" />
                <span className="text-[9px] font-bold">Home</span>
             </Link>
-            <Link href="/daily-news" className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-all ${pathname === '/daily-news' ? 'text-indigo-400 scale-110' : 'text-white/40 hover:text-white/80'}`}>
+            <Link href="/daily-news" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/daily-news' ? 'text-indigo-400' : 'text-white/40'}`}>
                <Globe className="w-5 h-5" />
                <span className="text-[9px] font-bold">News</span>
             </Link>
-            <Link href="/question-bank" className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-all ${pathname === '/question-bank' ? 'text-indigo-400 scale-110' : 'text-white/40 hover:text-white/80'}`}>
+            <Link href="/question-bank" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/question-bank' ? 'text-indigo-400' : 'text-white/40'}`}>
                <ListChecks className="w-5 h-5" />
                <span className="text-[9px] font-bold">Q-Bank</span>
             </Link>
-            <Link href="/quiz" className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-all ${pathname === '/quiz' ? 'text-indigo-400 scale-110' : 'text-white/40 hover:text-white/80'}`}>
+            <Link href="/quiz" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/quiz' ? 'text-indigo-400' : 'text-white/40'}`}>
                <FileText className="w-5 h-5" />
                <span className="text-[9px] font-bold">Extract</span>
             </Link>
-            <button onClick={() => setIsSidebarOpen(true)} className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-all ${isSidebarOpen ? 'text-indigo-400 scale-110' : 'text-white/40 hover:text-white/80'}`}>
+            <button onClick={() => setIsSidebarOpen(true)} className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${isSidebarOpen ? 'text-indigo-400' : 'text-white/40'}`}>
                <Menu className="w-5 h-5" />
                <span className="text-[9px] font-bold">Menu</span>
             </button>
