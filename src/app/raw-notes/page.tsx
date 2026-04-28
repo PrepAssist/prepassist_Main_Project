@@ -192,7 +192,8 @@ export default function RawNotesPage() {
            content: extractedText,
            fileUrl: secureUrl,
            tags: processedTags,
-           fileSizeBytes: activeFile.size
+           fileSizeBytes: activeFile.size,
+           isStaged: true // Explicitly save to Vault, not Tracker
         });
 
         setFeedSuccess(true);
