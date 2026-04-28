@@ -85,7 +85,7 @@ export default function NotesTracker() {
   const loadVault = async () => {
     setIsLoading(true);
     try {
-      const dbNotes = await fetchCloudNotes(userId);
+      const dbNotes = (await fetchCloudNotes(userId)).filter(n => !n.isStaged);
       setNotes(dbNotes);
     } catch(e) {
       console.error(e);

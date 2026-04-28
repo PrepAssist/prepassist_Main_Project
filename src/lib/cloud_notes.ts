@@ -39,6 +39,7 @@ export interface CloudNote {
   disableUpdates?: boolean; // Flag to stop checking for updates
   isStarred?: boolean; // Starred or favorite note
   lastSyncDate?: number; // Epoch tracking when last synced against DB
+  isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
 }
 
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
@@ -170,10 +171,11 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
       notesSnap.forEach(doc => {
          const data = doc.data();
          // Structural Security: ONLY ingest heavily verified nodes approved by Admin Triage OR Global Database explicitly.
-         if (data.isVerified === true) {
+         // Also allow Personal Vault matching if it's related
+         if (data.isVerified === true || data.isStaged === true) {
              updates.push({
-                 title: `[Community Insight] ${data.title || "Subject Note"}`,
-                 source: `Global Database Matrix`,
+                 title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
+                 source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",
                  date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
                  excerpt: data.content ? data.content.substring(0, 110) + "..." : "Mapping new database matrix intelligence.",
                  imageUrl: data.fileUrl || data.imageUrl
