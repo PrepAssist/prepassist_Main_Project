@@ -84,13 +84,11 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     };
     
     // Clean payload of all explicit undefined values to natively prevent Firebase crashing
-    const firestorePayload: any = {
-       ...finalNote,
-       isVerified: false // Explicitly enforce Admin oversight initially via Triage Matrix
+    const cleanData = JSON.parse(JSON.stringify(finalNote));
+    const firestorePayload = {
+       ...cleanData,
+       isVerified: false
     };
-    Object.keys(firestorePayload).forEach(key => {
-       if (firestorePayload[key] === undefined) delete firestorePayload[key];
-    });
 
     // Make it fully sync to Firestore
     await setDoc(doc(db, "cloud_notes", noteId), firestorePayload);
