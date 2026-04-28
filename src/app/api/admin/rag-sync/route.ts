@@ -23,8 +23,7 @@ export async function POST() {
 
     // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
     for (const vNote of stagedVaultRaw) {
-       // If the note is a "Zombie" (has the offline error), DELETE IT PERMANENTLY
-       if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource")) {
+       if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource") || !vNote.content) {
           console.log(`[Exorcist] Deleting Zombie Note: ${vNote.title}`);
           await deleteDoc(doc(db, "cloud_notes", vNote.id!));
           purgeCount++;
@@ -34,7 +33,6 @@ export async function POST() {
     }
 
     // --- PHASE 2: DEDUPLICATION ---
-    // Only keep the LATEST version of any note with the same title
     const uniqueVaultMap = new Map<string, CloudNote>();
     sanitizedVault.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     sanitizedVault.forEach(v => {
@@ -45,52 +43,60 @@ export async function POST() {
     });
     const finalVault = Array.from(uniqueVaultMap.values());
 
-    // --- PHASE 3: SYNCHRONIZED MAPPING ---
+    // --- PHASE 3: AGGRESSIVE MAPPING ---
     const batch = writeBatch(db);
     let updatedCount = 0;
 
     for (const note of allMasterNotes) {
        if (note.disableUpdates) continue;
 
+       // AGGRESSIVE SEARCH TAGS: Combine explicit tags + title keywords
        let searchTags = [...(note.tags || [])];
-       if (searchTags.length === 0 && note.title) {
-          searchTags = note.title.toLowerCase().split(' ').filter(w => w.length > 2).map(w => w.replace(/[^a-z]/g, ''));
+       if (note.title) {
+          const titleWords = note.title.toLowerCase().split(' ').filter(w => w.length > 3).map(w => w.replace(/[^a-z]/g, ''));
+          searchTags = [...new Set([...searchTags, ...titleWords])];
        }
+
        if (searchTags.length === 0) continue;
 
+       // AGGRESSIVE FUZZY MATCHING (Title + Content Snippet)
        const matchedNews = recentAffairs.filter(a => {
-          const title = (a.title || "").toLowerCase();
-          return searchTags.some(k => title.includes(k));
+          const contentStr = `${a.title} ${a.tags?.join(' ') || ''}`.toLowerCase();
+          return searchTags.some(k => contentStr.includes(k));
        });
 
        const matchedVault = finalVault.filter(v => {
-          const title = (v.title || "").toLowerCase();
-          return searchTags.some(k => title.includes(k));
+          const contentStr = `${v.title} ${v.tags?.join(' ') || ''}`.toLowerCase();
+          return searchTags.some(k => contentStr.includes(k));
        });
 
        const combined: UpdatePayload[] = [];
        
        matchedNews.forEach(m => {
-          combined.push({
-             title: m.title || "Target Node",
-             source: m.source || "News",
-             date: m.publish_date || new Date().toISOString().split('T')[0],
-             excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
-             imageUrl: m.imageUrl || m.fileUrl
-          });
+          if (!combined.some(c => c.title === m.title)) {
+             combined.push({
+                title: m.title || "Target Node",
+                source: m.source || "News",
+                date: m.publish_date || new Date().toISOString().split('T')[0],
+                excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
+                imageUrl: m.imageUrl || m.fileUrl
+             });
+          }
        });
 
        matchedVault.forEach(m => {
-          const fileUrl = m.fileUrl || m.imageUrl || "";
-          const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(fileUrl);
-          
-          combined.push({
-             title: `[Vault Data] ${m.title}`,
-             source: "Personal Staging Vault",
-             date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
-             excerpt: m.content || "[Empty Vault Record]",
-             imageUrl: isImage ? fileUrl : undefined 
-          });
+          if (!combined.some(c => c.title.includes(m.title))) {
+             const fileUrl = m.fileUrl || m.imageUrl || "";
+             const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(fileUrl);
+             
+             combined.push({
+                title: `[Vault Data] ${m.title}`,
+                source: "Personal Staging Vault",
+                date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
+                excerpt: m.content || "[Empty Vault Record]",
+                imageUrl: isImage ? fileUrl : undefined 
+             });
+          }
        });
 
        const syncPayload = JSON.parse(JSON.stringify({
@@ -100,15 +106,15 @@ export async function POST() {
        }));
 
        batch.update(doc(db, "cloud_notes", note.id!), syncPayload);
-       updatedCount++;
+       if (combined.length > 0) updatedCount++;
     }
 
-    if (updatedCount > 0) await batch.commit();
+    if (updatedCount > 0 || purgeCount > 0) await batch.commit();
 
     return NextResponse.json({ 
        success: true, 
-       purged: purgeCount,
-       vaultSize: finalVault.length,
+       processed: allMasterNotes.length, 
+       healed: purgeCount,
        synced: updatedCount 
     });
 

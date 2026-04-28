@@ -166,7 +166,7 @@ export default function CurrentAffairsAdmin() {
        const res = await fetch("/api/admin/rag-sync", { method: "POST" });
        const data = await res.json();
        if (data.success) {
-          alert(`SUCCESS: RAG Pipeline executed perfectly. Processed ${data.processed} notes and pushed updates to ${data.updated} user vaults.`);
+          alert(`SUCCESS: RAG Pipeline executed perfectly. Processed ${data.processed} notes, HEALED ${data.healed || 0} broken vault files, and pushed updates to ${data.synced || 0} master study notes.`);
        } else {
           throw new Error(data.error || "Unknown Sync Error");
        }
