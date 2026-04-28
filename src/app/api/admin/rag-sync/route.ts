@@ -5,13 +5,13 @@ import { checkTopicUpdates, CloudNote, UpdatePayload } from "@/lib/cloud_notes";
 
 export async function POST() {
   try {
-    console.log("[RAG Sync] Initializing Database Exorcist Pipeline...");
+    console.log("[RAG Sync] Initializing Total Recall Pipeline...");
     
-    // FETCH ALL POOLS
+    // FETCH ALL POOLS (Expanded limits for maximum coverage)
     const [notesSnap, affairsSnap, vaultSnap] = await Promise.all([
        getDocs(collection(db, "cloud_notes")),
-       getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(200))),
-       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(300)))
+       getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(300))),
+       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(500)))
     ]);
 
     const allMasterNotes = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => !n.isStaged);
@@ -24,7 +24,6 @@ export async function POST() {
     // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
     for (const vNote of stagedVaultRaw) {
        if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource") || !vNote.content) {
-          console.log(`[Exorcist] Deleting Zombie Note: ${vNote.title}`);
           await deleteDoc(doc(db, "cloud_notes", vNote.id!));
           purgeCount++;
        } else {
@@ -37,37 +36,37 @@ export async function POST() {
     sanitizedVault.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
     sanitizedVault.forEach(v => {
        const key = v.title.toLowerCase().trim();
-       if (!uniqueVaultMap.has(key)) {
-          uniqueVaultMap.set(key, v);
-       }
+       if (!uniqueVaultMap.has(key)) uniqueVaultMap.set(key, v);
     });
     const finalVault = Array.from(uniqueVaultMap.values());
 
-    // --- PHASE 3: AGGRESSIVE MAPPING ---
+    // --- PHASE 3: TOTAL RECALL MAPPING ---
     const batch = writeBatch(db);
     let updatedCount = 0;
 
     for (const note of allMasterNotes) {
        if (note.disableUpdates) continue;
 
-       // AGGRESSIVE SEARCH TAGS: Combine explicit tags + title keywords
+       // AGGRESSIVE SEARCH TAGS: Every word >= 2 letters
        let searchTags = [...(note.tags || [])];
        if (note.title) {
-          const titleWords = note.title.toLowerCase().split(' ').filter(w => w.length > 3).map(w => w.replace(/[^a-z]/g, ''));
+          const titleWords = note.title.toLowerCase().split(' ')
+             .filter(w => w.length >= 2) // Lowered to 2 for things like "AI", "EU", "UN"
+             .map(w => w.replace(/[^a-z0-9]/g, ''));
           searchTags = [...new Set([...searchTags, ...titleWords])];
        }
 
        if (searchTags.length === 0) continue;
 
-       // AGGRESSIVE FUZZY MATCHING (Title + Content Snippet)
+       // AGGRESSIVE FUZZY MATCHING
        const matchedNews = recentAffairs.filter(a => {
-          const contentStr = `${a.title} ${a.tags?.join(' ') || ''}`.toLowerCase();
-          return searchTags.some(k => contentStr.includes(k));
+          const searchSpace = `${a.title} ${a.tags?.join(' ') || ''} ${a.content || ''}`.toLowerCase();
+          return searchTags.some(k => searchSpace.includes(k));
        });
 
        const matchedVault = finalVault.filter(v => {
-          const contentStr = `${v.title} ${v.tags?.join(' ') || ''}`.toLowerCase();
-          return searchTags.some(k => contentStr.includes(k));
+          const searchSpace = `${v.title} ${v.tags?.join(' ') || ''} ${v.content || ''}`.toLowerCase();
+          return searchTags.some(k => searchSpace.includes(k));
        });
 
        const combined: UpdatePayload[] = [];
@@ -75,8 +74,8 @@ export async function POST() {
        matchedNews.forEach(m => {
           if (!combined.some(c => c.title === m.title)) {
              combined.push({
-                title: m.title || "Target Node",
-                source: m.source || "News",
+                title: m.title || "News Update",
+                source: m.source || "Current Affairs",
                 date: m.publish_date || new Date().toISOString().split('T')[0],
                 excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
                 imageUrl: m.imageUrl || m.fileUrl
@@ -93,7 +92,7 @@ export async function POST() {
                 title: `[Vault Data] ${m.title}`,
                 source: "Personal Staging Vault",
                 date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
-                excerpt: m.content || "[Empty Vault Record]",
+                excerpt: m.content || "[Vault Record Content]",
                 imageUrl: isImage ? fileUrl : undefined 
              });
           }
@@ -101,7 +100,7 @@ export async function POST() {
 
        const syncPayload = JSON.parse(JSON.stringify({
           hasUpdates: combined.length > 0,
-          updatesList: combined.slice(0, 15), 
+          updatesList: combined.slice(0, 20), // Increased limit
           lastSyncDate: Date.now()
        }));
 
