@@ -162,8 +162,27 @@ export default function RawNotesPage() {
            extractedText = (activeFile as any).rawText;
            setFeedingStatus("Syncing Manual Text Nodes...");
         } else if (activeFile.type.startsWith('image/')) {
-           setFeedingStatus("Processing Visual Matrix...");
-           extractedText = "Image Data Vault: Content mapped via structural metadata.";
+           setFeedingStatus("Reading Document with Vision AI...");
+           try {
+              // Convert to base64 for ironclad direct extraction
+              const reader = new FileReader();
+              const base64Promise = new Promise<string>((resolve) => {
+                 reader.onload = () => resolve(reader.result as string);
+                 reader.readAsDataURL(activeFile);
+              });
+              const base64Image = await base64Promise;
+
+              const ocrRes = await fetch('/api/notes/extract-ocr', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ base64Image })
+              });
+              const ocrData = await ocrRes.json();
+              extractedText = ocrRes.ok ? ocrData.text : "AI Vision Extraction failed. Check API connectivity.";
+           } catch (ocrErr) {
+              console.error("Vision AI Error:", ocrErr);
+              extractedText = "Vision Extraction Matrix Failed: Local bytes preserved.";
+           }
         } else {
            setFeedingStatus("Executing Cloud NLP Vectors...");
            const formData = new FormData();
