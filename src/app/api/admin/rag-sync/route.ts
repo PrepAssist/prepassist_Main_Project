@@ -5,7 +5,7 @@ import { CloudNote, UpdatePayload } from "@/lib/cloud_notes";
 
 export async function POST() {
   try {
-    console.log("[RAG Sync] Initializing Deep Fuzzy-Subject Pipeline...");
+    console.log("[RAG Sync] Initializing Precision Ranking Pipeline...");
     
     // FETCH ALL POOLS
     const [notesSnap, affairsSnap, vaultSnap] = await Promise.all([
@@ -24,7 +24,6 @@ export async function POST() {
     // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
     for (const vNote of stagedVaultRaw) {
        if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource")) {
-          console.log(`[Exorcist] Deleting Zombie Note: ${vNote.title}`);
           await deleteDoc(doc(db, "cloud_notes", vNote.id!));
           purgeCount++;
        } else {
@@ -43,7 +42,7 @@ export async function POST() {
     });
     const finalVault = Array.from(uniqueVaultMap.values());
 
-    // --- PHASE 3: DEEP FUZZY MAPPING ---
+    // --- PHASE 3: PRECISION MAPPING & RANKING ---
     const batch = writeBatch(db);
     let updatedCount = 0;
 
@@ -56,63 +55,56 @@ export async function POST() {
           searchTags = note.title.toLowerCase().split(' ').filter(w => w.length > 2).map(w => w.replace(/[^a-z]/g, ''));
        }
 
-       // DEEP MATCHING ENGINE
-       const matchedNews = recentAffairs.filter(a => {
-          const title = (a.title || "").toLowerCase();
-          const content = (a.content || "").toLowerCase();
-          const tags = (a.tags || []).map((t: string) => t.toLowerCase());
+       const highPriorityUpdates: UpdatePayload[] = [];
+       const lowPriorityUpdates: UpdatePayload[] = [];
+
+       // 1. SCAN NEWS (AFFAIRS)
+       recentAffairs.forEach(m => {
+          const title = (m.title || "").toLowerCase();
+          const tags = (m.tags || []).map((t: string) => t.toLowerCase());
           
-          const keywordMatch = searchTags.length > 0 && searchTags.some(k => title.includes(k) || tags.some(t => t.includes(k)));
-          const subjectMatch = noteSubject && (title.includes(noteSubject) || tags.some(t => t.includes(noteSubject)));
-          
-          return keywordMatch || subjectMatch;
+          const isKeywordMatch = searchTags.length > 0 && searchTags.some(k => title.includes(k) || tags.some(t => t.includes(k)));
+          const isSubjectMatch = noteSubject && (title.includes(noteSubject) || tags.some(t => t.includes(noteSubject)));
+
+          const payload: UpdatePayload = {
+             title: m.title || "Global Update",
+             source: m.source || "Current Affairs",
+             date: m.publish_date || new Date().toISOString().split('T')[0],
+             excerpt: m.content ? m.content.substring(0, 5000) : "Synchronized Context.",
+             imageUrl: m.imageUrl || m.fileUrl
+          };
+
+          if (isKeywordMatch) highPriorityUpdates.push(payload);
+          else if (isSubjectMatch) lowPriorityUpdates.push({ ...payload, title: `[Related] ${payload.title}` });
        });
 
-       const matchedVault = finalVault.filter(v => {
-          const title = (v.title || "").toLowerCase();
-          const content = (v.content || "").toLowerCase();
-          const tags = (v.tags || []).map((t: string) => t.toLowerCase());
-          const vaultSubject = (v.subject || "").toLowerCase();
+       // 2. SCAN VAULT
+       finalVault.forEach(m => {
+          const title = (m.title || "").toLowerCase();
+          const content = (m.content || "").toLowerCase();
+          const vaultSubject = (m.subject || "").toLowerCase();
+          const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(m.fileUrl || "");
 
-          const keywordMatch = searchTags.length > 0 && searchTags.some(k => title.includes(k) || content.includes(k));
-          const subjectMatch = noteSubject && vaultSubject === noteSubject;
-          const directTitleMatch = searchTags.length > 0 && searchTags.some(k => title.includes(k));
+          const isKeywordMatch = searchTags.length > 0 && searchTags.some(k => title.includes(k) || content.includes(k));
+          const isSubjectMatch = noteSubject && vaultSubject === noteSubject;
 
-          return keywordMatch || subjectMatch || directTitleMatch;
+          const payload: UpdatePayload = {
+             title: `[Vault Data] ${m.title}`,
+             source: "Personal Staging Vault",
+             date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
+             excerpt: m.content || "[Empty Record]",
+             imageUrl: isImage ? m.fileUrl : undefined 
+          };
+
+          if (isKeywordMatch) highPriorityUpdates.push(payload);
+          else if (isSubjectMatch) lowPriorityUpdates.push({ ...payload, title: `[Contextual] ${m.title}` });
        });
 
-       const combined: UpdatePayload[] = [];
-       
-       matchedNews.forEach(m => {
-          if (combined.length < 10) {
-             combined.push({
-                title: m.title || "Target Node",
-                source: m.source || "Current Affairs",
-                date: m.publish_date || new Date().toISOString().split('T')[0],
-                excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
-                imageUrl: m.imageUrl || m.fileUrl
-             });
-          }
-       });
-
-       matchedVault.forEach(m => {
-          if (combined.length < 15) {
-             const fileUrl = m.fileUrl || m.imageUrl || "";
-             const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(fileUrl);
-             
-             combined.push({
-                title: `[Vault Data] ${m.title}`,
-                source: "Personal Staging Vault",
-                date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
-                excerpt: m.content || "[Empty Vault Record]",
-                imageUrl: isImage ? fileUrl : undefined 
-             });
-          }
-       });
+       const finalCombined = [...highPriorityUpdates, ...lowPriorityUpdates].slice(0, 15);
 
        const syncPayload = JSON.parse(JSON.stringify({
-          hasUpdates: combined.length > 0,
-          updatesList: combined.slice(0, 15), 
+          hasUpdates: finalCombined.length > 0,
+          updatesList: finalCombined, 
           lastSyncDate: Date.now()
        }));
 
@@ -124,14 +116,12 @@ export async function POST() {
 
     return NextResponse.json({ 
        success: true, 
-       processed: allMasterNotes.length,
+       processed: allMasterNotes.length, 
        updated: updatedCount,
-       purged: purgeCount,
-       synced: updatedCount 
+       purged: purgeCount
     });
 
   } catch (error: any) {
-    console.error("[RAG Sync] Pipeline Crash:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
