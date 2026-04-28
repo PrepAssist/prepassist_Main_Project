@@ -37,12 +37,15 @@ export async function POST() {
        
        // FORCE UPDATE: Ensure the latest content is always mapped even if count matches
        // This guarantees that "Today's news" replaces yesterday's news in the tracker.
-       const noteRef = doc(db, "cloud_notes", note.id!);
-       batch.update(noteRef, {
+       // Deep-clean the payload to prevent Firestore "undefined" crashes
+       const syncPayload = JSON.parse(JSON.stringify({
           hasUpdates: hasNewUpdates,
           updatesList: latestUpdates,
           lastSyncDate: Date.now()
-       });
+       }));
+
+       const noteRef = doc(db, "cloud_notes", note.id!);
+       batch.update(noteRef, syncPayload);
        updatedCount++;
     }
 
