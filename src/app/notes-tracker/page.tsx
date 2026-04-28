@@ -948,13 +948,33 @@ export default function NotesTracker() {
                                      <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
                                      <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                   </div>
-                                  <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4">{update.excerpt}</p>
+                                  <div className="flex items-center gap-2 mb-3">
+                                     {update.source?.toLowerCase().includes("vault") || update.title.includes("[Vault Data]") ? (
+                                        <span className="text-[10px] font-black bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full border border-purple-200">PERSONAL VAULT</span>
+                                     ) : (
+                                        <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
+                                     )}
+                                     <button 
+                                        onClick={(e) => {
+                                           e.stopPropagation();
+                                           const newList = showBlockchainUpdates.updatesList?.filter((_, i) => i !== idx) || [];
+                                           setShowBlockchainUpdates({...showBlockchainUpdates, updatesList: newList});
+                                        }}
+                                        className="ml-auto text-[#A89F91] hover:text-red-500 transition-colors"
+                                        title="Ignore this update"
+                                     >
+                                        <XCircle className="w-4 h-4" />
+                                     </button>
+                                  </div>
+
+                                  <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4 line-clamp-6">{update.excerpt}</p>
+                                  
                                   {update.imageUrl && !update.imageUrl.toLowerCase().endsWith('.pdf') ? (
                                      <div className="mb-4">
                                         <img src={update.imageUrl} alt={update.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
                                      </div>
                                   ) : (
-                                     (update.source?.toLowerCase().includes("vault") || update.title.includes("[Vault Data]")) && (
+                                     (update.source?.toLowerCase().includes("vault") || update.title.includes("[Vault Data]")) && (!update.excerpt || update.excerpt.includes("Note:")) && (
                                         <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
                                            <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
                                               <FileText className="w-6 h-6 text-[#F97316]" />
