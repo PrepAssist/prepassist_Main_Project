@@ -38,11 +38,19 @@ export default function RawNotesPage() {
           setUserId(data.session.user.id);
           try {
               const profile = await fetchUserProfile(data.session.user.id);
+              
+              // Normalize tier to lowercase for a bulletproof check
+              const userTier = (profile.tier || 'free').toLowerCase();
+              
+              console.log(`[Cloud Vault] Tier detected: ${userTier} | hasCloudNotes: ${profile.hasCloudNotes}`);
+
               // Grant access if tier is pro/ultimate OR if they have the manual add-on
-              if (profile.hasCloudNotes || profile.tier === 'pro' || profile.tier === 'ultimate') {
+              if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate') {
                   setHasCloudNotes(true);
               }
-          } catch(e) {}
+          } catch(e) {
+              console.error("[Cloud Vault] Access check failed:", e);
+          }
        } else {
           setUserId("local_guest_tracker");
        }
