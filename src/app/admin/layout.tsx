@@ -57,7 +57,6 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             { name: 'Question Bank DB', icon: <ListChecks className="w-5 h-5" />, href: '/admin/question-bank' },
             { name: 'Mains Answer Bank DB', icon: <PenTool className="w-5 h-5 text-fuchsia-400" />, href: '/admin/mains-bank' },
             { name: 'Flash Cards Config', icon: <Layers className="w-5 h-5 text-emerald-400" />, href: '/admin/flashcards' },
-            { name: 'Test Series Builder', icon: <FileKey className="w-5 h-5" />, href: '/admin/question-paper' },
             { name: 'Promotional Matrix', icon: <Tag className="w-5 h-5" />, href: '/admin/promocodes' },
             { name: 'Push Notifications', icon: <span className="relative flex"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-30"></span><span className="relative inline-flex"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span></span>, href: '/admin/notifications' },
             { name: 'System Logs', icon: <FileText className="w-5 h-5" />, href: '#' },
