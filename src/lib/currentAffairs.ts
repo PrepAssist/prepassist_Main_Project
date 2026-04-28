@@ -12,7 +12,7 @@ export interface CurrentAffair {
 
 export const addCurrentAffair = async (affair: Omit<CurrentAffair, 'id' | 'createdAt'>) => {
   try {
-    const formattedTags = (affair.tags || []).map(t => t.toLowerCase().trim());
+    const formattedTags = (affair.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
     
     const { data, error } = await supabase.from('current_affairs').insert([{
       title: affair.title,
@@ -36,7 +36,7 @@ export const bulkAddCurrentAffairs = async (affairs: Omit<CurrentAffair, 'id' | 
         title: affair.title || "Untitled UPSC Extraction",
         content: affair.content || "",
         source: affair.source || "Unknown Publication",
-        tags: (affair.tags || []).map(t => t.toLowerCase().trim()),
+        tags: (affair.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean),
         publish_date: affair.publishDate
     }));
 
