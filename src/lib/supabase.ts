@@ -7,4 +7,12 @@ if (!supabaseUrl || !supabaseKey) {
   console.warn('Supabase credentials are missing. Check your .env file.');
 }
 
-export const supabase = createClient(supabaseUrl, supabaseKey);
+export const supabase = createClient(supabaseUrl, supabaseKey, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+    storageKey: 'prepassist-auth-token', // Unique key to prevent collision
+    storage: typeof window !== 'undefined' ? window.localStorage : undefined,
+  }
+});
