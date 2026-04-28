@@ -949,10 +949,19 @@ export default function NotesTracker() {
                                      <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                   </div>
                                   <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4">{update.excerpt}</p>
-                                  {update.imageUrl && (
+                                  {update.imageUrl ? (
                                      <div className="mb-4">
                                         <img src={update.imageUrl} alt={update.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
                                      </div>
+                                  ) : (
+                                     update.source === "Personal Staging Vault" && (
+                                        <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
+                                           <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
+                                              <FileText className="w-6 h-6 text-[#F97316]" />
+                                           </div>
+                                           <p className="text-xs font-bold text-[#8B5A2B]">Staged Vault Document</p>
+                                        </div>
+                                     )
                                   )}
                                   <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {update.source}</span>
