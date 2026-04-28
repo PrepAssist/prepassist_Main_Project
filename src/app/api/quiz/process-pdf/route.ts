@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { GoogleGenerativeAI } from "@google/generative-ai";
+
+export const maxDuration = 60;
 import { PDFDocument } from 'pdf-lib';
 import crypto from 'crypto';
 import { db } from "@/lib/firebase";

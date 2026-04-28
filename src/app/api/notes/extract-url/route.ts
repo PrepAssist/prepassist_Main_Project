@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
+export const maxDuration = 60; // Extend timeout for heavy AI/Scraping tasks
+
 export async function POST(req: Request) {
   try {
     const { url } = await req.json();
