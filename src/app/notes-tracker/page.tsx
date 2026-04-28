@@ -967,7 +967,9 @@ export default function NotesTracker() {
                                      </button>
                                   </div>
 
-                                  <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4 whitespace-pre-wrap">{update.excerpt}</p>
+                                  <div className="bg-[#F9F7F4] p-5 rounded-xl border border-[#E5E0D8] mb-4 shadow-inner">
+                                     <p className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words">{update.excerpt}</p>
+                                  </div>
                                   
                                   {update.imageUrl && !update.imageUrl.toLowerCase().endsWith('.pdf') ? (
                                      <div className="mb-4">
