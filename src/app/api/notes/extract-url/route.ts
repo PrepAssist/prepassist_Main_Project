@@ -14,6 +14,10 @@ export async function POST(req: Request) {
         return text.replace(/[#*_\-`\[\]]/g, '').replace(/\(http.*?\)/g, '').replace(/\n{3,}/g, '\n\n').trim();
     };
 
+    const genAI = new GoogleGenerativeAI(googleKey!);
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+
+    // === HYBRID DETECTION: Handle PDF Links directly ===
     if (url.toLowerCase().endsWith('.pdf')) {
         const pdfResponse = await fetch(url);
         const arrayBuffer = await pdfResponse.arrayBuffer();
@@ -29,13 +33,17 @@ export async function POST(req: Request) {
             pdfParser.parseBuffer(buffer);
         });
 
-        const genAI = new GoogleGenerativeAI(googleKey!);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+        if (!rawText || rawText.trim().length < 10) throw new Error("Empty PDF.");
 
-        const aiResult = await model.generateContent([
-            "Re-format this raw text into a CLEAN, NEAT PLAIN TEXT document. RULES: No symbols (#, *, -, etc.), use ALL CAPS for headers, separate with lines.",
-            rawText.substring(0, 40000)
-        ]);
+        const aiResult = await model.generateContent(`COMMAND: Rewrite this raw PDF text into a CLEAN, NEAT PLAIN TEXT document.
+STRICT RULES:
+1. OUTPUT THE CLEANED TEXT ONLY.
+2. NO symbols like #, *, -, _, [, ], (, or ).
+3. USE ALL CAPS FOR HEADERS.
+4. REMOVE ALL HYPERLINKS.
+
+SOURCE TEXT:
+${rawText.substring(0, 40000)}`);
         
         return NextResponse.json({ 
             text: stripMarkdownSymbols(aiResult.response.text()),
@@ -43,6 +51,7 @@ export async function POST(req: Request) {
         });
     }
 
+    // === WEBSITE PIPELINE: Use Apify for HTML Articles ===
     const APIFY_API_TOKEN = process.env.APIFY_API_TOKEN;
     const apifyApiUrl = `https://api.apify.com/v2/acts/apify~website-content-crawler/run-sync-get-dataset-items?token=${APIFY_API_TOKEN}`;
 
@@ -53,18 +62,22 @@ export async function POST(req: Request) {
     });
 
     const items = await runResponse.json();
-    const rawMarkdown = items[0]?.markdown || items[0]?.text || "";
+    const sourceText = items[0]?.markdown || items[0]?.text || "";
     
-    const genAI = new GoogleGenerativeAI(googleKey!);
-    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    if (!sourceText) throw new Error("Crawler returned empty content.");
 
-    const aiResult = await model.generateContent([
-        "Clean this article into NEAT PLAIN TEXT. No symbols (#, *, etc.), ALL CAPS headers, remove links.",
-        rawMarkdown.substring(0, 40000)
-    ]);
+    const aiResult = await model.generateContent(`COMMAND: Rewrite this article into a CLEAN, NEAT PLAIN TEXT document.
+STRICT RULES:
+1. OUTPUT THE CLEANED TEXT ONLY.
+2. NO symbols like #, *, -, _, [, ], (, or ).
+3. USE ALL CAPS FOR HEADERS.
+4. REMOVE ALL HYPERLINKS.
+
+ARTICLE CONTENT:
+${sourceText.substring(0, 40000)}`);
     
     return NextResponse.json({ 
-       text: stripMarkdownSymbols(aiResult.response.text() || rawMarkdown),
+       text: stripMarkdownSymbols(aiResult.response.text() || sourceText),
        pageTitle: (items[0]?.metadata as any)?.title || url.split('/').pop() || "Extracted Resource"
     });
 
