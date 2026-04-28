@@ -60,7 +60,7 @@ export async function POST() {
                 title: m.title || "Target Update Node",
                 source: m.source || "Current Affairs DB",
                 date: m.publish_date || new Date().toISOString().split('T')[0],
-                excerpt: m.content ? m.content.substring(0, 3000) : "Context synchronized.",
+                excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
                 imageUrl: m.imageUrl || m.fileUrl
              });
           }
@@ -73,15 +73,7 @@ export async function POST() {
              
              // AGGRESSIVE DATA RECOVERY: 
              // We must filter out our own previous warning messages to find real data.
-             const isLegacyWarning = m.content && (
-                m.content.includes("Note: This vault resource") || 
-                m.content.includes("AI Extraction Offline") ||
-                m.content.includes("[Raw Vault Resource]")
-             );
-
-             const contentToShow = m.content && m.content.length > 20 && !isLegacyWarning
-                ? m.content
-                : `[Raw Vault Resource]: ${m.title}. Ready for AI synthesis.`;
+             const contentToShow = m.content || `[No Text Extracted]: ${m.title}. Ready for AI synthesis.`;
 
              combined.push({
                 title: `[Vault Data] ${m.title}`,
