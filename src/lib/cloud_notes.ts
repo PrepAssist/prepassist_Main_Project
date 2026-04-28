@@ -64,10 +64,12 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
   try {
     const noteId = note.id || "local_" + Date.now().toString(36);
     
+    const normalizedTags = (note.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+    
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
-    if (note.tags && note.tags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(note.tags);
+    if (normalizedTags.length > 0 && !note.disableUpdates) {
+       activeUpdates = await checkTopicUpdates(normalizedTags);
     }
 
     const finalNote = {
@@ -75,6 +77,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
       id: noteId,
       hasUpdates: activeUpdates.length > 0,
       updatesList: activeUpdates,
+      tags: normalizedTags,
       createdAt: note.createdAt || Date.now(),
       lastSyncDate: activeUpdates.length > 0 ? Date.now() : note.lastSyncDate
     };
@@ -129,11 +132,10 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
 };
 
 export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayload[]> => {
-   // Intelligence Engine checks rigorously if recent global data maps natively to the explicit User Hashtags
    try {
       if (!tags || tags.length === 0) return [];
 
-      let lowerTags = tags.map(t => t.toLowerCase().trim());
+      let lowerTags = tags.map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
       // array-contains-any forces a hard structural limit of exactly 10 parameters natively 
       if (lowerTags.length > 10) lowerTags = lowerTags.slice(0, 10);
       
