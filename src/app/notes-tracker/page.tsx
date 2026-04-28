@@ -445,7 +445,7 @@ export default function NotesTracker() {
                                   <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{note.title}</h4>
                                </div>
                                
-                               <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
+                               <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1">
                                   {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content}
                                </p>
 
@@ -967,7 +967,7 @@ export default function NotesTracker() {
                                      </button>
                                   </div>
 
-                                  <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4 line-clamp-6">{update.excerpt}</p>
+                                  <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4 whitespace-pre-wrap">{update.excerpt}</p>
                                   
                                   {update.imageUrl && !update.imageUrl.toLowerCase().endsWith('.pdf') ? (
                                      <div className="mb-4">
