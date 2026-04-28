@@ -17,25 +17,33 @@ export async function POST() {
     let updatedCount = 0;
 
     // 2. Iterate through each note and verify updates against current_affairs
-    // Using a loop with a small delay or Promise.all if count is manageable
     for (const note of allNotes) {
-       if (!note.tags || note.tags.length === 0 || note.disableUpdates) continue;
+       if (note.disableUpdates) continue;
 
-       const latestUpdates = await checkTopicUpdates(note.tags);
-       
+       // Smart Search: If tags are missing, use Title keywords as temporary search vectors
+       let searchTags = [...(note.tags || [])];
+       if (searchTags.length === 0 && note.title) {
+          // Split title by spaces and clean up common words
+          searchTags = note.title.split(' ')
+             .filter(w => w.length > 3)
+             .map(w => w.replace(/[^a-zA-Z]/g, '').toLowerCase());
+       }
+
+       if (searchTags.length === 0) continue;
+
+       // Trigger the normalization-aware matching engine
+       const latestUpdates = await checkTopicUpdates(searchTags);
        const hasNewUpdates = latestUpdates.length > 0;
        
-       // Only update if there's a state change or new content to map
-       // We compare update counts or just force update the list to be fresh
-       if (hasNewUpdates !== note.hasUpdates || latestUpdates.length !== (note.updatesList?.length || 0)) {
-          const noteRef = doc(db, "cloud_notes", note.id!);
-          batch.update(noteRef, {
-             hasUpdates: hasNewUpdates,
-             updatesList: latestUpdates,
-             lastSyncDate: Date.now()
-          });
-          updatedCount++;
-       }
+       // FORCE UPDATE: Ensure the latest content is always mapped even if count matches
+       // This guarantees that "Today's news" replaces yesterday's news in the tracker.
+       const noteRef = doc(db, "cloud_notes", note.id!);
+       batch.update(noteRef, {
+          hasUpdates: hasNewUpdates,
+          updatesList: latestUpdates,
+          lastSyncDate: Date.now()
+       });
+       updatedCount++;
     }
 
     // 3. Commit the batch if there are updates
