@@ -19,24 +19,27 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const strictAuthCheck = async () => {
        try {
+          // Robust Session Recovery natively for Web & Mobile
           const { data, error } = await supabase.auth.getSession();
-          const session = data?.session;
+          let session = data?.session;
+
+          // If getSession is null, try refreshing once to be absolutely sure before lockout
+          if (!session) {
+             const { data: refreshData } = await supabase.auth.refreshSession();
+             session = refreshData?.session;
+          }
           
           if (session) {
              const email = session.user?.email;
              let userIsAdmin = isAdminEmail(email);
 
-             // Structural Segregation: Push Admins away from Student Portal, Push Students away from Admin Portal
              if (pathname.startsWith("/admin") && !userIsAdmin && pathname !== "/admin/login") {
-                // Force check the database if static email fails (fixes User Management roles)
                 try {
                    const userDoc = await getDoc(doc(db, "users", session.user.id));
                    if (userDoc.exists() && userDoc.data()?.role === "admin") {
                       userIsAdmin = true;
                    }
-                } catch (e) {
-                   console.error("Firebase Role Check failed on guard payload");
-                }
+                } catch (e) {}
 
                 if (!userIsAdmin) {
                    router.push("/admin/login");
@@ -48,10 +51,10 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
                 router.push("/admin");
                 return;
              }
-             // Allowing Admins to access both portals natively without lockout
 
              setIsAuthenticated(true);
           } else {
+             // Final Verification: Only logout if we are absolutely sure there is no local token
              setIsAuthenticated(false);
              if (!publicRoutes.includes(pathname)) {
                 if (pathname.startsWith("/admin")) {
@@ -62,8 +65,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
              }
           }
        } catch (err) {
+          console.error("Auth Guard Error Payload", err);
           setIsAuthenticated(false);
-          router.push("/login");
+          if (!publicRoutes.includes(pathname)) router.push("/login");
        }
     };
 
