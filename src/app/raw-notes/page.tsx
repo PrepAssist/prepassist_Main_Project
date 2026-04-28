@@ -38,7 +38,10 @@ export default function RawNotesPage() {
           setUserId(data.session.user.id);
           try {
               const profile = await fetchUserProfile(data.session.user.id);
-              if (profile.hasCloudNotes) setHasCloudNotes(true);
+              // Grant access if tier is pro/ultimate OR if they have the manual add-on
+              if (profile.hasCloudNotes || profile.tier === 'pro' || profile.tier === 'ultimate') {
+                  setHasCloudNotes(true);
+              }
           } catch(e) {}
        } else {
           setUserId("local_guest_tracker");
