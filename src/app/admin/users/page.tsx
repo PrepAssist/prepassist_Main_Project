@@ -81,11 +81,11 @@ export default function UserManagementCMS() {
          {/* CMS Navigation Header */}
          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-white/5">
             <div>
-               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-bold uppercase tracking-widest mb-4">
+               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-md bg-indigo-50 border border-indigo-100 text-indigo-600 text-xs font-bold uppercase tracking-widest mb-4">
                   <Database className="w-4 h-4" /> Global Auth Matrix
                </div>
-               <h1 className="text-4xl font-black tracking-tight text-white flex items-center gap-4">
-                  <Users className="w-10 h-10 text-indigo-500" />
+               <h1 className="text-4xl font-black tracking-tight text-slate-900 flex items-center gap-4">
+                  <Users className="w-10 h-10 text-indigo-600" />
                   User Ecosystem
                </h1>
             </div>
@@ -99,16 +99,16 @@ export default function UserManagementCMS() {
          </div>
 
          {/* Native Dashboard Table Layout */}
-         <div className="glass rounded-3xl border border-white/10 overflow-hidden shadow-2xl bg-white/5">
+         <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xl">
             <div className="overflow-x-auto">
-               <table className="w-full text-left text-sm text-white">
-                  <thead className="bg-[#0f172a]/40 text-white/40 font-black uppercase tracking-widest text-[10px]">
+               <table className="w-full text-left text-sm text-slate-700">
+                  <thead className="bg-slate-50 text-slate-500 font-black uppercase tracking-widest text-[10px]">
                      <tr>
-                        <th className="px-6 py-5 border-b border-white/5">Supabase Node ID</th>
-                        <th className="px-6 py-5 border-b border-white/5">Registered Email</th>
-                        <th className="px-6 py-5 border-b border-white/5">Role</th>
-                        <th className="px-6 py-5 border-b border-white/5">AI Credit Ledger</th>
-                        <th className="px-6 py-5 border-b border-white/5 text-right flex justify-end">Administrative Actions</th>
+                        <th className="px-6 py-5 border-b border-slate-100">Supabase Node ID</th>
+                        <th className="px-6 py-5 border-b border-slate-100">Registered Email</th>
+                        <th className="px-6 py-5 border-b border-slate-100">Role</th>
+                        <th className="px-6 py-5 border-b border-slate-100">AI Credit Ledger</th>
+                        <th className="px-6 py-5 border-b border-slate-100 text-right flex justify-end">Administrative Actions</th>
                      </tr>
                   </thead>
                   <tbody>
@@ -125,27 +125,27 @@ export default function UserManagementCMS() {
                               key={u.id} 
                               className="border-b border-white/5 hover:bg-white/10 transition-colors group"
                            >
-                              <td className="px-6 py-5 font-mono text-[10px] text-white/40">{u.id}</td>
-                              <td className="px-6 py-5 font-bold text-white/90">{u.email}</td>
+                              <td className="px-6 py-5 font-mono text-[10px] text-slate-400">{u.id}</td>
+                              <td className="px-6 py-5 font-bold text-slate-900">{u.email}</td>
                               <td className="px-6 py-5">
                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] items-baseline font-black uppercase tracking-widest border ${
-                                    u.role === 'admin' ? 'bg-rose-500/20 border-rose-500/30 text-rose-300' :
-                                    u.role === 'banned' ? 'bg-red-900/40 border-red-500/50 text-red-400' :
-                                    'bg-indigo-500/20 border-indigo-500/30 text-indigo-300'
+                                    u.role === 'admin' ? 'bg-rose-50 border-rose-200 text-rose-700' :
+                                    u.role === 'banned' ? 'bg-red-50 border-red-200 text-red-700' :
+                                    'bg-indigo-50 border-indigo-200 text-indigo-700'
                                  }`}>
                                     {u.role === 'admin' ? <ShieldAlert className="w-3 h-3"/> : <Shield className="w-3 h-3"/>}
                                     {u.role || 'user'}
                                  </span>
                               </td>
                               <td className="px-6 py-5">
-                                 <span className="font-bold text-white/80 flex items-center gap-1.5">
-                                    <CreditCard className="w-4 h-4 text-white/40"/> {u.credits || 0}
+                                 <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                                    <CreditCard className="w-4 h-4 text-slate-400"/> {u.credits || 0}
                                  </span>
                               </td>
                               <td className="px-6 py-5 text-right">
                                  <button 
                                     onClick={() => openEditorModal(u)}
-                                    className="bg-indigo-500 text-white px-4 py-2 text-xs font-black uppercase tracking-widest rounded-lg hover:bg-indigo-600 transition shadow-lg shadow-indigo-500/20"
+                                    className="bg-indigo-600 text-white px-4 py-2 text-xs font-black uppercase tracking-widest rounded-lg hover:bg-indigo-700 transition shadow-lg shadow-indigo-600/20"
                                  >
                                     Modify Target
                                  </button>

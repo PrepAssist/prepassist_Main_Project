@@ -22,25 +22,25 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen bg-background flex dark font-sans">
+    <div className="min-h-screen bg-slate-50 flex font-sans">
       
       {/* Mobile Header Controller */}
-      <div className="lg:hidden fixed top-0 w-full glass bg-slate-900/80 backdrop-blur-xl border-b border-white/5 p-4 z-[90] flex items-center justify-between">
+      <div className="lg:hidden fixed top-0 w-full glass bg-white/80 backdrop-blur-xl border-b border-slate-200 p-4 z-[90] flex items-center justify-between">
          <Image src="/logo.jpeg" alt="PrepAssist Logo" width={110} height={35} className="object-contain" priority />
-         <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="p-2 bg-white/5 border border-white/10 rounded-xl text-white">
+         <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="p-2 bg-slate-100 border border-slate-200 rounded-xl text-slate-600">
             {isMobileMenuOpen ? <X className="w-6 h-6"/> : <Menu className="w-6 h-6"/>}
          </button>
       </div>
 
       {/* Mobile Dismissal Overlay */}
       {isMobileMenuOpen && (
-         <div onClick={() => setIsMobileMenuOpen(false)} className="lg:hidden fixed inset-0 z-[95] bg-black/60 backdrop-blur-sm" />
+         <div onClick={() => setIsMobileMenuOpen(false)} className="lg:hidden fixed inset-0 z-[95] bg-slate-900/20 backdrop-blur-sm" />
       )}
 
       {/* Sidebar rigidly enforcing absolute click priorities */}
-      <aside className={`w-72 border-r border-white/5 glass flex flex-col p-4 fixed left-0 top-0 h-full z-[100] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 shadow-[20px_0_50px_rgba(0,0,0,0.5)] overflow-y-auto custom-scrollbar transition-transform duration-300 ease-in-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
-        <div className="shrink-0 flex items-center gap-2 mb-10 px-2 mt-4 pb-6 border-b border-white/5">
-           <div className="bg-white p-2 rounded-xl shadow-[0_0_20px_rgba(255,255,255,0.1)] hover:scale-105 transition-transform duration-300 w-full flex items-center justify-center">
+      <aside className={`w-72 border-r border-slate-200 glass flex flex-col p-4 fixed left-0 top-0 h-full z-[100] bg-white shadow-[10px_0_40px_rgba(0,0,0,0.05)] overflow-y-auto custom-scrollbar transition-transform duration-300 ease-in-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+        <div className="shrink-0 flex items-center gap-2 mb-10 px-2 mt-4 pb-6 border-b border-slate-100">
+           <div className="bg-white p-2 rounded-xl shadow-[0_0_20px_rgba(0,0,0,0.05)] hover:scale-105 transition-transform duration-300 w-full flex items-center justify-center border border-slate-100">
               <Image src="/logo.jpeg" quality={100} alt="PrepAssist Logo" width={140} height={45} className="object-contain" priority />
            </div>
         </div>
@@ -61,7 +61,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             { name: 'Push Notifications', icon: <span className="relative flex"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-30"></span><span className="relative inline-flex"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span></span>, href: '/admin/notifications' },
             { name: 'System Logs', icon: <FileText className="w-5 h-5" />, href: '#' },
           ].map((item, i) => (
-            <Link key={i} href={item.href} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${pathname === item.href ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/20 shadow-[inset_0_0_20px_rgba(99,102,241,0.2)]' : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'}`}>
+            <Link key={i} href={item.href} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${pathname === item.href ? 'bg-indigo-50 text-indigo-600 border border-indigo-100 shadow-sm' : 'text-slate-500 hover:bg-slate-50 hover:text-indigo-600'}`}>
               {item.icon}
               <span className="font-bold text-sm tracking-wide">{item.name}</span>
             </Link>
