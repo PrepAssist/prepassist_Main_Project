@@ -71,10 +71,17 @@ export async function POST() {
              const fileUrl = m.fileUrl || m.imageUrl || "";
              const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(fileUrl);
              
-             // FORCE DATA VISIBILITY: Stop using the "Note:" warning. Show whatever text exists.
-             const contentToShow = m.content && m.content.length > 10 && !m.content.includes("AI Extraction Offline")
+             // AGGRESSIVE DATA RECOVERY: 
+             // We must filter out our own previous warning messages to find real data.
+             const isLegacyWarning = m.content && (
+                m.content.includes("Note: This vault resource") || 
+                m.content.includes("AI Extraction Offline") ||
+                m.content.includes("[Raw Vault Resource]")
+             );
+
+             const contentToShow = m.content && m.content.length > 20 && !isLegacyWarning
                 ? m.content
-                : `[Raw Vault Resource]: ${m.title}. No text extracted yet. Ready for AI synthesis.`;
+                : `[Raw Vault Resource]: ${m.title}. Ready for AI synthesis.`;
 
              combined.push({
                 title: `[Vault Data] ${m.title}`,
@@ -88,7 +95,7 @@ export async function POST() {
 
        const syncPayload = JSON.parse(JSON.stringify({
           hasUpdates: combined.length > 0,
-          updatesList: combined.slice(0, 15), // Expanded sync pool
+          updatesList: combined.slice(0, 15), 
           lastSyncDate: Date.now()
        }));
 
