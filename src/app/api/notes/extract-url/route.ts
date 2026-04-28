@@ -58,7 +58,21 @@ ${rawText.substring(0, 40000)}`);
     const runResponse = await fetch(apifyApiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ startUrls: [{ url }], maxCrawlPages: 1, crawlerType: "playwright:chrome", proxyConfiguration: { useApifyProxy: true }, saveMarkdown: true })
+        body: JSON.stringify({ 
+            startUrls: [{ url }], 
+            maxCrawlPages: 1, 
+            crawlerType: "playwright:chrome", 
+            proxyConfiguration: { 
+                useApifyProxy: true,
+                groups: ["RESIDENTIAL"] 
+            }, 
+            saveMarkdown: true,
+            useStealth: true,
+            pageLoadTimeoutSecs: 60,
+            waitBrowserSteps: [
+                { "wait": 5000 }
+            ]
+        })
     });
 
     const items = await runResponse.json();
