@@ -924,11 +924,11 @@ export default function NotesTracker() {
           {showBlockchainUpdates && (
              <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-6 pt-16">
                 <motion.div initial={{scale:0.95, y:20}} animate={{scale:1, y:0}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-4xl max-h-[85vh] overflow-hidden shadow-2xl relative flex flex-col border border-[#E5E0D8]">
-                   <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
-                      <div>
-                         <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-1">Blockchain Updates Sync</h2>
-                         <p className="text-sm font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
-                      </div>
+                    <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
+                       <div>
+                          <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-1">{showBlockchainUpdates.title} Updates Sync</h2>
+                          <p className="text-sm font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
+                       </div>
                       <button onClick={() => setShowBlockchainUpdates(null)} className="p-3 bg-[#F3EFE9] text-[#2A2A2A] rounded-full hover:bg-[#E5E0D8] hover:text-[#F97316] transition-colors">
                          <Plus className="w-6 h-6 rotate-45"/>
                       </button>
