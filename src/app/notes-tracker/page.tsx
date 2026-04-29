@@ -216,6 +216,24 @@ export default function NotesTracker() {
       }
    };
 
+   const executeIgnore = async (noteItem: CloudNote) => {
+      setIsMerging(true);
+      try {
+          await saveCloudNote({
+              ...noteItem,
+              hasUpdates: false,
+              updatesList: [],
+              lastSyncDate: Date.now()
+          });
+          await loadVault();
+          setShowBlockchainUpdates(null);
+      } catch (err) {
+          alert("Ignore Sync Failed.");
+      } finally {
+          setIsMerging(false);
+      }
+   };
+
   const extractPDFContent = async () => {
      if (!activeFile) return alert("Select a PDF first.");
      if (userId === "local_guest_tracker") return alert("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
@@ -926,8 +944,9 @@ export default function NotesTracker() {
                 <motion.div initial={{scale:0.95, y:20}} animate={{scale:1, y:0}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-4xl max-h-[85vh] overflow-hidden shadow-2xl relative flex flex-col border border-[#E5E0D8]">
                     <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
                        <div>
-                          <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-1">{showBlockchainUpdates.title} Updates Sync</h2>
-                          <p className="text-sm font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
+                          <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-0 leading-tight">{showBlockchainUpdates.title}</h2>
+                          <p className="text-xs font-bold text-[#F97316] uppercase tracking-[0.2em] mb-2 mt-1">Updates Synchronization</p>
+                          <p className="text-[11px] font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
                        </div>
                       <button onClick={() => setShowBlockchainUpdates(null)} className="p-3 bg-[#F3EFE9] text-[#2A2A2A] rounded-full hover:bg-[#E5E0D8] hover:text-[#F97316] transition-colors">
                          <Plus className="w-6 h-6 rotate-45"/>
@@ -1000,9 +1019,14 @@ export default function NotesTracker() {
                          <p className="text-[10px] font-black uppercase text-[#8B5A2B] tracking-widest mb-1.5">Action Cost</p>
                          <p className="text-xs font-bold text-[#F97316] bg-[#FDF4ED] border border-[#F97316]/20 px-3 py-1.5 rounded-md inline-block">0.5 AI Credits</p>
                       </div>
-                      <button onClick={() => executeMerge(showBlockchainUpdates)} disabled={isMerging} className="px-8 py-3.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
-                         {isMerging ? <Loader2 className="w-5 h-5 animate-spin"/> : "Summarize & Merge Updates"}
-                      </button>
+                      <div className="flex items-center gap-3">
+                         <button onClick={() => executeIgnore(showBlockchainUpdates)} disabled={isMerging} className="px-6 py-3.5 bg-[#F3EFE9] hover:bg-[#E5E0D8] text-[#8B5A2B] rounded-xl font-black text-xs uppercase tracking-widest transition-all">
+                            Ignore All
+                         </button>
+                         <button onClick={() => executeMerge(showBlockchainUpdates)} disabled={isMerging} className="px-8 py-3.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
+                            {isMerging ? <Loader2 className="w-5 h-5 animate-spin"/> : "Summarize & Merge Updates"}
+                         </button>
+                      </div>
                    </div>
                 </motion.div>
              </motion.div>
