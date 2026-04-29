@@ -4,8 +4,11 @@ import { collection, getDocs, doc, writeBatch, query, limit, orderBy, deleteDoc 
 import { CloudNote, UpdatePayload } from "@/lib/cloud_notes";
 import { supabase } from "@/lib/supabase";
 
-// UPSC Stop-words to prevent junk matches
-const STOP_WORDS = new Set(["the", "this", "that", "with", "from", "for", "and", "but", "not", "study", "notes", "upsc", "ias", "exam", "preparation", "test", "topic", "current", "affairs", "sync", "update", "updates", "data", "info", "information", "result", "results", "analysis", "point", "points", "process", "overview", "introduction", "conclusion", "context", "background", "factor", "factors", "impact", "effects", "details", "important", "major", "recent", "global", "national", "regional"]);
+// UPSC Stop-words to prevent junk matches - AGGRESSIVELY FILTER BROAD TERMS
+const STOP_WORDS = new Set([
+   "the", "this", "that", "with", "from", "for", "and", "but", "not", "study", "notes", "upsc", "ias", "exam", "preparation", "test", "topic", "current", "affairs", "sync", "update", "updates", "data", "info", "information", "result", "results", "analysis", "point", "points", "process", "overview", "introduction", "conclusion", "context", "background", "factor", "factors", "impact", "effects", "details", "important", "major", "recent", "global", "national", "regional",
+   "india", "indian", "government", "central", "state", "states", "policy", "policies", "system", "systems", "report", "reports", "minister", "ministry", "board", "commission", "department", "news", "article", "source", "provide", "provides", "including", "across", "within"
+]);
 
 function extractKeywords(text: string, count: number = 8) {
    if (!text) return [];
@@ -20,6 +23,60 @@ function extractKeywords(text: string, count: number = 8) {
       .sort((a, b) => b[1] - a[1])
       .slice(0, count)
       .map(e => e[0]);
+}
+
+async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, potentialMatches: UpdatePayload[]) {
+   if (potentialMatches.length === 0) return [];
+   
+   try {
+      const prompt = `
+         You are a UPSC Data Scientist. Analyze the relationship between a study note and potential news/vault updates.
+         
+         ### STUDY NOTE:
+         Title: ${noteTitle}
+         Content: ${noteContent.substring(0, 1000)}
+         
+         ### POTENTIAL UPDATES:
+         ${potentialMatches.map((m, i) => `[ID: ${i}] ${m.title}\nSource: ${m.source}\nContent: ${m.excerpt.substring(0, 800)}`).join('\n\n')}
+         
+         ### TASK:
+         1. Identify which updates are TRULY related to the core topic of the study note (History to History, Tech to Tech, etc.).
+         2. For each related update, extract ONLY the 1-3 sentences that are specifically relevant to the note's content.
+         3. Return a JSON array of objects with "id" (the index from the list) and "snippet" (the relevant 1-3 sentences).
+         4. If an update is unrelated (e.g. Mughal History matching CCTV news), EXCLUDE it.
+         5. AIM FOR 75%+ RELEVANCE ACCURACY.
+         
+         OUTPUT ONLY VALID JSON ARRAY. Format: [{"id": 0, "snippet": "..."}, ...]
+      `;
+
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+         method: "POST",
+         headers: { 
+            "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`, 
+            "Content-Type": "application/json" 
+         },
+         body: JSON.stringify({
+            model: "openai/gpt-4o-mini",
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0.1
+         })
+      });
+
+      if (!res.ok) return potentialMatches.slice(0, 3); // Fallback to raw if AI fails
+
+      const data = await res.json();
+      const rawOutput = data.choices?.[0]?.message?.content || "[]";
+      const cleanedOutput = rawOutput.replace(/```json/g, '').replace(/```/g, '').trim();
+      const verified = JSON.parse(cleanedOutput);
+
+      return verified.map((v: any) => ({
+         ...potentialMatches[v.id],
+         excerpt: v.snippet
+      }));
+   } catch (e) {
+      console.error("[AI Verification Failed]", e);
+      return potentialMatches.slice(0, 3);
+   }
 }
 
 function isHighFidelityMatch(keywords: string[], title: string, content: string = "", tags: string[] = []) {
@@ -160,14 +217,20 @@ export async function POST() {
           }
        });
 
-       // Prioritize Keyword matches from Vault first, then News
-       const finalCombined = [...matchedVault, ...matchedNews].slice(0, 15);
+        // Prioritize Keyword matches from Vault first, then News
+        const combinedRaw = [...matchedVault, ...matchedNews];
+        
+        // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
+        // Only run AI verification if we have matches, to save on API costs/time
+        const finalCombined = combinedRaw.length > 0 
+           ? await verifyAndSnippetMatches(note.title, note.content, combinedRaw)
+           : [];
 
-       const syncPayload = JSON.parse(JSON.stringify({
-          hasUpdates: finalCombined.length > 0,
-          updatesList: finalCombined, 
-          lastSyncDate: Date.now()
-       }));
+        const syncPayload = JSON.parse(JSON.stringify({
+           hasUpdates: finalCombined.length > 0,
+           updatesList: finalCombined.slice(0, 15), 
+           lastSyncDate: Date.now()
+        }));
 
        batch.update(doc(db, "cloud_notes", note.id!), syncPayload);
        updatedCount++;
