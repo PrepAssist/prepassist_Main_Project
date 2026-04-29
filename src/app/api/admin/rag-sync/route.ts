@@ -42,23 +42,22 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
    
    try {
       const prompt = `
-         You are a UPSC Senior Mentor. Your task is to verify if potential updates (from Global News or User Vault) are TRULY related to a specific study note.
+         You are a UPSC Metadata Architect. Your task is to verify if potential updates are TRULY related to a study note using a flexible Metadata Array strategy.
          
-         ### STUDY NOTE TO MATCH:
+         ### STUDY NOTE (Master Metadata):
          Title: ${noteTitle}
          Content: ${noteContent.substring(0, 1000)}
          
-         ### CANDIDATE UPDATES:
-         ${potentialMatches.map((m, i) => `[ID: ${i}] ${m.title}\nSource: ${m.source}\nContent: ${m.excerpt.substring(0, 800)}`).join('\n\n')}
+         ### CANDIDATE UPDATES (Metadata Pool):
+         ${potentialMatches.map((m, i) => `[ID: ${i}] ${m.title}\nSource/Tags: ${m.source}\nContent: ${m.excerpt.substring(0, 800)}`).join('\n\n')}
          
-         ### RELEVANCE RULES (STRICT 75% THRESHOLD):
-         1. **Sub-topic Match ONLY**: Do NOT match broad categories. (e.g., If the note is about "Microplastics", do NOT match "General Infrastructure" or "Tribal Rights" even if they mention "Environment"). 
-         2. **Relevance Accuracy**: Only include updates where the conceptual overlap is 75% or higher.
-         3. **Snippet Extraction**: For each match, extract exactly 1-3 sentences that DIRECTLY bridge the update to the study note. 
-         4. **Source Integrity**: Retain the original source.
-         5. **Negative Constraint**: If no candidate meets the 75% threshold, return an empty array [].
+         ### FLEXIBLE MATCHING PROTOCOL (75% RELEVANCE):
+         1. **Multi-Category Mapping**: Check for overlaps in the metadata array (e.g., #economy, #prelims, #2026). If the study note mentions "Economy" and the update is tagged "#economy", it is a strong match.
+         2. **Broad-to-Specific Bridge**: Allow flexible subject mapping (e.g. "Climate Change" matches "Environment" namespace) but only if the specific content overlap is 75% or higher.
+         3. **Snippet Synthesis**: Extract ONLY the specific 1-3 sentences that represent the updated data or factual point.
+         4. **Source Verification**: Ensure the source is correctly identified from the candidate's metadata.
          
-         OUTPUT ONLY A VALID JSON ARRAY. Format: [{"id": 0, "snippet": "Directly relevant data point..."}]
+         OUTPUT ONLY A VALID JSON ARRAY. Format: [{"id": 0, "snippet": "Specific metadata-aligned data point..."}]
       `;
 
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -188,7 +187,7 @@ export async function POST() {
           if (isKeywordMatch || isSubjectMatch || hasTagOverlap) {
              matchedNews.push({
                 title: m.title || "Global Update",
-                source: m.source || "News",
+                source: `[Global News] ${m.source || "Current Affairs"}`,
                 date: (m.publish_date || m.publishDate || new Date().toISOString().split('T')[0]),
                 excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
                 imageUrl: m.imageUrl || m.fileUrl
@@ -214,15 +213,15 @@ export async function POST() {
                                   !noteSubject.includes("uncategorized") && 
                                   !vaultSubject.includes("uncategorized");
 
-          if ((isKeywordMatch || hasTagOverlap) && !isSubjectMismatch) {
-             matchedVault.push({
-                title: `[Vault Data] ${m.title}`,
-                source: "Personal Staging Vault",
-                date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
-                excerpt: m.content || "[Empty Record]",
-                imageUrl: isImage ? m.fileUrl : undefined 
-             });
-          }
+           if ((isKeywordMatch || hasTagOverlap) && !isSubjectMismatch) {
+              matchedVault.push({
+                 title: `[Vault Data] ${m.title}`,
+                 source: `[Cloud Vault] ${m.source || "User Data"}`,
+                 date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
+                 excerpt: m.content || "[Empty Record]",
+                 imageUrl: isImage ? m.fileUrl : undefined 
+              });
+           }
        });
 
         // Prioritize Keyword matches from Vault first, then News
@@ -236,7 +235,7 @@ export async function POST() {
 
         const syncPayload = JSON.parse(JSON.stringify({
            hasUpdates: finalCombined.length > 0,
-           updatesList: finalCombined.slice(0, 15), 
+           updatesList: finalCombined, // Show all verified high-confidence matches
            lastSyncDate: Date.now()
         }));
 
