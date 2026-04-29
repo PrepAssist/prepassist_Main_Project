@@ -10,6 +10,18 @@ const STOP_WORDS = new Set([
    "india", "indian", "government", "central", "state", "states", "policy", "policies", "system", "systems", "report", "reports", "minister", "ministry", "board", "commission", "department", "news", "article", "source", "provide", "provides", "including", "across", "within"
 ]);
 
+function generateDynamicHashtags(title: string, content: string, existingTags: string[] = []) {
+   const cleanedExisting = (existingTags || []).map(t => t.replace(/^#/, '').toLowerCase().trim());
+   const titleWords = title.toLowerCase().split(/\s+/)
+      .map(w => w.replace(/[^a-z]/g, ''))
+      .filter(w => w.length > 4 && !STOP_WORDS.has(w));
+   
+   const contentKeywords = extractKeywords(content, 5);
+   
+   // Merge into a unique, normalized hashtag set (namespace)
+   return Array.from(new Set([...cleanedExisting, ...titleWords, ...contentKeywords])).filter(Boolean);
+}
+
 function extractKeywords(text: string, count: number = 8) {
    if (!text) return [];
    const words = text.toLowerCase().split(/\s+/)
@@ -146,20 +158,12 @@ export async function POST() {
     for (const note of allMasterNotes) {
        if (note.disableUpdates) continue;
 
-       const noteSubject = (note.subject || "").toLowerCase();
-       let searchTags = [...(note.tags || [])];
+       const noteSubject = (note.subject || "").toLowerCase().trim();
        
-       // Build high-quality keyword array from title AND content
-       const titleKeywords = note.title.toLowerCase().split(/\s+/)
-          .filter(w => w.length > 3 && !STOP_WORDS.has(w)) 
-          .map(w => w.replace(/[^a-z]/g, ''))
-          .filter(Boolean);
-       
-       const contentKeywords = extractKeywords(note.content, 6);
-       
-       searchTags = Array.from(new Set([...searchTags, ...titleKeywords, ...contentKeywords]));
+       // PHASE 3.1: DYNAMIC HASHTAG NAMESPACING
+       const searchNamespaces = generateDynamicHashtags(note.title, note.content || "", note.tags);
 
-       if (searchTags.length === 0 && !noteSubject) continue;
+       if (searchNamespaces.length === 0 && !noteSubject) continue;
 
        const matchedNews: UpdatePayload[] = [];
        const matchedVault: UpdatePayload[] = [];
@@ -168,17 +172,20 @@ export async function POST() {
        recentAffairs.forEach(m => {
           const title = (m.title || "").toLowerCase();
           const content = (m.content || "").toLowerCase();
-          const tags = (m.tags || []).map((t: string) => t.toLowerCase());
+          const tags = (m.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
           
-          const isKeywordMatch = isHighFidelityMatch(searchTags, title, content, tags);
+          const isKeywordMatch = isHighFidelityMatch(searchNamespaces, title, content, tags);
           
+          // TAG OVERLAP (High Confidence Match)
+          const hasTagOverlap = tags.some(t => searchNamespaces.includes(t));
+
           // Subject match: Check title OR tags for a clean whole-word match
           const isSubjectMatch = noteSubject && (
              new RegExp(`\\b${noteSubject}\\b`, 'i').test(title) ||
              tags.some(t => new RegExp(`\\b${noteSubject}\\b`, 'i').test(t))
           );
 
-          if (isKeywordMatch || isSubjectMatch) {
+          if (isKeywordMatch || isSubjectMatch || hasTagOverlap) {
              matchedNews.push({
                 title: m.title || "Global Update",
                 source: m.source || "News",
@@ -193,12 +200,13 @@ export async function POST() {
        finalVault.forEach(m => {
           const title = (m.title || "").toLowerCase();
           const content = (m.content || "").toLowerCase();
-          const tags = (m.tags || []).map((t: string) => t.toLowerCase());
-          const vaultSubject = (m.subject || "").toLowerCase();
+          const tags = (m.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
+          const vaultSubject = (m.subject || "").toLowerCase().trim();
           const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(m.fileUrl || "");
 
-          // VAULT MUST HAVE KEYWORD MATCH
-          const isKeywordMatch = isHighFidelityMatch(searchTags, title, content, tags);
+          // VAULT MUST HAVE KEYWORD OR TAG OVERLAP
+          const isKeywordMatch = isHighFidelityMatch(searchNamespaces, title, content, tags);
+          const hasTagOverlap = tags.some(t => searchNamespaces.includes(t));
           
           // STRICT SUBJECT ENFORCEMENT: If both have valid subjects, they MUST match
           const isSubjectMismatch = noteSubject && vaultSubject && 
@@ -206,7 +214,7 @@ export async function POST() {
                                   !noteSubject.includes("uncategorized") && 
                                   !vaultSubject.includes("uncategorized");
 
-          if (isKeywordMatch && !isSubjectMismatch) {
+          if ((isKeywordMatch || hasTagOverlap) && !isSubjectMismatch) {
              matchedVault.push({
                 title: `[Vault Data] ${m.title}`,
                 source: "Personal Staging Vault",
