@@ -2,23 +2,62 @@ import { NextResponse } from "next/server";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, writeBatch, query, limit, orderBy, deleteDoc } from "firebase/firestore";
 import { CloudNote, UpdatePayload } from "@/lib/cloud_notes";
+import { supabase } from "@/lib/supabase";
 
 // UPSC Stop-words to prevent junk matches
-const STOP_WORDS = new Set(["the", "this", "that", "with", "from", "for", "and", "but", "not", "study", "notes", "upsc", "ias", "exam", "preparation", "test", "topic", "current", "affairs"]);
+const STOP_WORDS = new Set(["the", "this", "that", "with", "from", "for", "and", "but", "not", "study", "notes", "upsc", "ias", "exam", "preparation", "test", "topic", "current", "affairs", "sync", "update", "updates", "data", "info", "information", "result", "results", "analysis", "point", "points", "process", "overview", "introduction", "conclusion", "context", "background", "factor", "factors", "impact", "effects", "details", "important", "major", "recent", "global", "national", "regional"]);
+
+function extractKeywords(text: string, count: number = 8) {
+   if (!text) return [];
+   const words = text.toLowerCase().split(/\s+/)
+      .map(w => w.replace(/[^a-z]/g, ''))
+      .filter(w => w.length > 4 && !STOP_WORDS.has(w));
+   
+   const freq: Record<string, number> = {};
+   words.forEach(w => freq[w] = (freq[w] || 0) + 1);
+   
+   return Object.entries(freq)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, count)
+      .map(e => e[0]);
+}
+
+function isHighFidelityMatch(keywords: string[], title: string, content: string = "", tags: string[] = []) {
+   const combinedText = `${title} ${content} ${tags.join(" ")}`.toLowerCase();
+   return keywords.some(k => {
+      const lowerK = k.toLowerCase();
+      if (lowerK.includes(" ")) return combinedText.includes(lowerK); // Phrase match
+      if (lowerK.length > 5) return combinedText.includes(lowerK); // Looser match for long specific words
+      const regex = new RegExp(`\\b${lowerK}\\b`, 'i');
+      return regex.test(combinedText);
+   });
+}
 
 export async function POST() {
   try {
     console.log("[RAG Sync] Initializing Ironclad Relevance Pipeline...");
     
-    // FETCH ALL POOLS
-    const [notesSnap, affairsSnap, vaultSnap] = await Promise.all([
+    // FETCH ALL POOLS (Firestore + Supabase)
+    const [notesSnap, affairsSnap, vaultSnap, supabaseNews] = await Promise.all([
        getDocs(collection(db, "cloud_notes")),
        getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(200))),
-       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(300)))
+       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(300))),
+       supabase.from('current_affairs').select('*').order('publish_date', { ascending: false }).limit(200)
     ]);
 
     const allMasterNotes = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => !n.isStaged);
-    const recentAffairs = affairsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    
+    // Combine News Sources
+    const firestoreNews = affairsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const sNews = (supabaseNews.data || []).map(d => ({
+       title: d.title,
+       content: d.content,
+       tags: d.tags || [],
+       source: d.source,
+       publish_date: d.publish_date
+    }));
+    
+    const recentAffairs = [...firestoreNews, ...sNews];
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
     
     let purgeCount = 0;
@@ -53,13 +92,15 @@ export async function POST() {
        const noteSubject = (note.subject || "").toLowerCase();
        let searchTags = [...(note.tags || [])];
        
-       // Build high-quality keyword array
+       // Build high-quality keyword array from title AND content
        const titleKeywords = note.title.toLowerCase().split(/\s+/)
-          .filter(w => w.length > 3 && !STOP_WORDS.has(w)) // ONLY WORDS > 3 CHARS
+          .filter(w => w.length > 3 && !STOP_WORDS.has(w)) 
           .map(w => w.replace(/[^a-z]/g, ''))
           .filter(Boolean);
        
-       searchTags = Array.from(new Set([...searchTags, ...titleKeywords]));
+       const contentKeywords = extractKeywords(note.content, 6);
+       
+       searchTags = Array.from(new Set([...searchTags, ...titleKeywords, ...contentKeywords]));
 
        if (searchTags.length === 0 && !noteSubject) continue;
 
@@ -69,33 +110,46 @@ export async function POST() {
        // 1. SCAN NEWS (STRICTER)
        recentAffairs.forEach(m => {
           const title = (m.title || "").toLowerCase();
+          const content = (m.content || "").toLowerCase();
           const tags = (m.tags || []).map((t: string) => t.toLowerCase());
           
-          const isKeywordMatch = searchTags.some(k => title.includes(k) || tags.some(t => t.includes(k)));
-          // Subject match ONLY if title is relevant
-          const isSubjectMatch = noteSubject && title.includes(noteSubject);
+          const isKeywordMatch = isHighFidelityMatch(searchTags, title, content, tags);
+          
+          // Subject match: Check title OR tags for a clean whole-word match
+          const isSubjectMatch = noteSubject && (
+             new RegExp(`\\b${noteSubject}\\b`, 'i').test(title) ||
+             tags.some(t => new RegExp(`\\b${noteSubject}\\b`, 'i').test(t))
+          );
 
           if (isKeywordMatch || isSubjectMatch) {
              matchedNews.push({
                 title: m.title || "Global Update",
                 source: m.source || "News",
-                date: m.publish_date || new Date().toISOString().split('T')[0],
+                date: (m.publish_date || m.publishDate || new Date().toISOString().split('T')[0]),
                 excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
                 imageUrl: m.imageUrl || m.fileUrl
              });
           }
        });
 
-       // 2. SCAN VAULT (STRICTEST - NO GENERIC SUBJECT MATCH)
+       // 2. SCAN VAULT (STRICTEST - NO GENERIC SUBJECT MATCH + SUBJECT ENFORCEMENT)
        finalVault.forEach(m => {
           const title = (m.title || "").toLowerCase();
           const content = (m.content || "").toLowerCase();
+          const tags = (m.tags || []).map((t: string) => t.toLowerCase());
+          const vaultSubject = (m.subject || "").toLowerCase();
           const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(m.fileUrl || "");
 
           // VAULT MUST HAVE KEYWORD MATCH
-          const isKeywordMatch = searchTags.some(k => title.includes(k) || content.includes(k));
+          const isKeywordMatch = isHighFidelityMatch(searchTags, title, content, tags);
+          
+          // STRICT SUBJECT ENFORCEMENT: If both have valid subjects, they MUST match
+          const isSubjectMismatch = noteSubject && vaultSubject && 
+                                  noteSubject !== vaultSubject && 
+                                  !noteSubject.includes("uncategorized") && 
+                                  !vaultSubject.includes("uncategorized");
 
-          if (isKeywordMatch) {
+          if (isKeywordMatch && !isSubjectMismatch) {
              matchedVault.push({
                 title: `[Vault Data] ${m.title}`,
                 source: "Personal Staging Vault",
