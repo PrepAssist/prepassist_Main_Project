@@ -30,23 +30,23 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
    
    try {
       const prompt = `
-         You are a UPSC Data Scientist. Analyze the relationship between a study note and potential news/vault updates.
+         You are a UPSC Senior Mentor. Your task is to verify if potential updates (from Global News or User Vault) are TRULY related to a specific study note.
          
-         ### STUDY NOTE:
+         ### STUDY NOTE TO MATCH:
          Title: ${noteTitle}
          Content: ${noteContent.substring(0, 1000)}
          
-         ### POTENTIAL UPDATES:
+         ### CANDIDATE UPDATES:
          ${potentialMatches.map((m, i) => `[ID: ${i}] ${m.title}\nSource: ${m.source}\nContent: ${m.excerpt.substring(0, 800)}`).join('\n\n')}
          
-         ### TASK:
-         1. Identify which updates are TRULY related to the core topic of the study note (History to History, Tech to Tech, etc.).
-         2. For each related update, extract ONLY the 1-3 sentences that are specifically relevant to the note's content.
-         3. Return a JSON array of objects with "id" (the index from the list) and "snippet" (the relevant 1-3 sentences).
-         4. If an update is unrelated (e.g. Mughal History matching CCTV news), EXCLUDE it.
-         5. AIM FOR 75%+ RELEVANCE ACCURACY.
+         ### RELEVANCE RULES (STRICT 75% THRESHOLD):
+         1. **Sub-topic Match ONLY**: Do NOT match broad categories. (e.g., If the note is about "Microplastics", do NOT match "General Infrastructure" or "Tribal Rights" even if they mention "Environment"). 
+         2. **Relevance Accuracy**: Only include updates where the conceptual overlap is 75% or higher.
+         3. **Snippet Extraction**: For each match, extract exactly 1-3 sentences that DIRECTLY bridge the update to the study note. 
+         4. **Source Integrity**: Retain the original source.
+         5. **Negative Constraint**: If no candidate meets the 75% threshold, return an empty array [].
          
-         OUTPUT ONLY VALID JSON ARRAY. Format: [{"id": 0, "snippet": "..."}, ...]
+         OUTPUT ONLY A VALID JSON ARRAY. Format: [{"id": 0, "snippet": "Directly relevant data point..."}]
       `;
 
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -97,9 +97,9 @@ export async function POST() {
     // FETCH ALL POOLS (Firestore + Supabase)
     const [notesSnap, affairsSnap, vaultSnap, supabaseNews] = await Promise.all([
        getDocs(collection(db, "cloud_notes")),
-       getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(200))),
-       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(300))),
-       supabase.from('current_affairs').select('*').order('publish_date', { ascending: false }).limit(200)
+       getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(250))),
+       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(500))),
+       supabase.from('current_affairs').select('*').order('publish_date', { ascending: false }).limit(250)
     ]);
 
     const allMasterNotes = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => !n.isStaged);
