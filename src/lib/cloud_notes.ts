@@ -156,16 +156,31 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
       ]);
 
       let updates: UpdatePayload[] = [];
+      const MATCH_THRESHOLD = 0.85; // Require 85% tag match
       
       affairsSnap.forEach(doc => {
          const data = doc.data();
-         updates.push({
-            title: data.title || "Target Synchronization Node",
-            source: data.source || data.sourceType || "Daily Global DB",
-            date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
-            excerpt: data.content ? data.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped securely.",
-            imageUrl: data.imageUrl || data.fileUrl
+         const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+         
+         // Calculate structural metadata match percentage
+         let matchCount = 0;
+         lowerTags.forEach(tag => {
+            if (docTags.includes(tag)) matchCount++;
          });
+         
+         // We calculate percentage against the search query's length. 
+         // If they searched 2 tags, 2 must match to pass 85% (100%).
+         const matchPercentage = matchCount / lowerTags.length;
+
+         if (matchPercentage >= MATCH_THRESHOLD) {
+            updates.push({
+               title: data.title || "Target Synchronization Node",
+               source: data.source || data.sourceType || "Daily Global DB",
+               date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
+               excerpt: data.content ? data.content.substring(0, 300) + "..." : "Additional synchronization parameters mapped securely.",
+               imageUrl: data.imageUrl || data.fileUrl
+            });
+         }
       });
 
       notesSnap.forEach(doc => {
@@ -173,13 +188,24 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
          // Structural Security: ONLY ingest heavily verified nodes approved by Admin Triage OR Global Database explicitly.
          // Also allow Personal Vault matching if it's related
          if (data.isVerified === true || data.isStaged === true) {
-             updates.push({
-                 title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
-                 source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",
-                 date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                 excerpt: data.content ? data.content.substring(0, 110) + "..." : "Mapping new database matrix intelligence.",
-                 imageUrl: data.fileUrl || data.imageUrl
+             const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+             
+             let matchCount = 0;
+             lowerTags.forEach(tag => {
+                if (docTags.includes(tag)) matchCount++;
              });
+             
+             const matchPercentage = matchCount / lowerTags.length;
+
+             if (matchPercentage >= MATCH_THRESHOLD) {
+                 updates.push({
+                     title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
+                     source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",
+                     date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                     excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
+                     imageUrl: data.fileUrl || data.imageUrl
+                 });
+             }
          }
       });
 
