@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { supabase } from "@/lib/supabase";
-import { fetchCloudNotes, deleteCloudNote, CloudNote, formatBytes } from "@/lib/cloud_notes";
+import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, CloudNote, formatBytes } from "@/lib/cloud_notes";
 import { storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
 import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive } from "lucide-react";
@@ -62,8 +62,13 @@ export default function CloudVaultManager() {
             }
          }
 
-         await deleteCloudNote(note);
-         setNotes(prev => prev.filter(n => n.id !== note.id));
+         if (note.isStaged) {
+            await deleteCloudNote(note);
+            setNotes(prev => prev.filter(n => n.id !== note.id));
+         } else if (note.id && userId) {
+            await bulkUpdateCloudNotes(userId, [note.id], { fileUrl: "", fileSizeBytes: 0 });
+            setNotes(prev => prev.map(n => n.id === note.id ? { ...n, fileUrl: "", fileSizeBytes: 0 } : n));
+         }
       } catch (e: any) {
          alert("Failed to securely purge data: " + e.message);
       }
