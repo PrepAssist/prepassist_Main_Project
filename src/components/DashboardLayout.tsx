@@ -13,6 +13,7 @@ import { fetchCloudNotes, formatBytes } from "@/lib/cloud_notes";
 import { Engagespot } from "@engagespot/react-component";
 import SupportWidget from "./SupportWidget";
 import ReferralWidget from "./ReferralWidget";
+import CreditLedgerModal from "./CreditLedgerModal";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
    const pathname = usePathname() || "";
@@ -26,6 +27,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    const [unreadCount, setUnreadCount] = useState<number>(0);
    const [userTier, setUserTier] = useState<string>("free");
    const [userId, setUserId] = useState<string | null>(null);
+   const [isLedgerOpen, setIsLedgerOpen] = useState(false);
 
    useEffect(() => {
      const getUser = async () => {
@@ -246,12 +248,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                )}
 
                {/* Realtime Credit Rendering Link - Scaled for Mobile */}
-               <Link href="/account/billing" className="flex items-center gap-1.5 bg-gradient-to-r from-orange-500/10 to-pink-500/10 border border-orange-500/20 px-3 py-1.5 rounded-full hover:bg-orange-500/20 transition-all group shrink-0">
+               <button onClick={() => setIsLedgerOpen(true)} className="flex items-center gap-1.5 bg-gradient-to-r from-orange-500/10 to-pink-500/10 border border-orange-500/20 px-3 py-1.5 rounded-full hover:bg-orange-500/20 transition-all group shrink-0">
                   <Zap className="w-3.5 h-3.5 text-orange-400 group-hover:scale-110" />
                   <span className="text-[10px] md:text-sm font-black text-orange-300">
                      {creditBalance !== null ? `${creditBalance} Cr` : 'Sync'}
                   </span>
-               </Link>
+               </button>
 
                {/* Cloud Vault Volume Tracking Link */}
                <Link href="/cloud-vault" className="flex items-center gap-1.5 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-full hover:bg-emerald-500/20 transition-all group shrink-0">
@@ -329,6 +331,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          </nav>
 
          <SupportWidget />
+         <CreditLedgerModal isOpen={isLedgerOpen} onClose={() => setIsLedgerOpen(false)} userId={userId} currentBalance={creditBalance} />
       </main>
     </div>
   );
