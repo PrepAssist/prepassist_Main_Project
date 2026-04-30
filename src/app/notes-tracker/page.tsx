@@ -12,6 +12,26 @@ import {
 } from "@/lib/cloud_notes";
 import { deductCredit } from "@/lib/credits";
 
+const RichTextEditor = ({ value, onChange, placeholder, className }: { value: string, onChange: (v: string) => void, placeholder: string, className: string }) => {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (ref.current && document.activeElement !== ref.current) {
+             ref.current.innerHTML = value || "";
+        }
+    }, [value]);
+    return (
+        <div 
+           ref={ref}
+           contentEditable
+           onBlur={(e) => onChange(e.currentTarget.innerHTML)}
+           onInput={(e) => onChange(e.currentTarget.innerHTML)}
+           className={`${className} overflow-y-auto custom-scrollbar empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400`}
+           data-placeholder={placeholder}
+           dangerouslySetInnerHTML={{ __html: value || "" }}
+           style={{ minHeight: '10rem' }}
+        />
+    )
+};
 export default function NotesTracker() {
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [userId, setUserId] = useState<string>(""); 
@@ -463,8 +483,8 @@ export default function NotesTracker() {
                                   <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{note.title}</h4>
                                </div>
                                
-                               <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content}
+                               <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
+                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-4 mt-auto">
@@ -665,7 +685,7 @@ export default function NotesTracker() {
                                      )}
                                   </button>
                                </div>
-                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
+                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
                             </div>
                          )}
 
@@ -681,7 +701,7 @@ export default function NotesTracker() {
                                   </button>
                                </div>
                                {cameraImage && <div className="p-2 border border-[#E5E0D8] rounded-xl bg-gray-50"><img src={cameraImage} className="max-h-48 object-contain mx-auto rounded-lg"/></div>}
-                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="OCR Mapping resolves here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
+                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="OCR Mapping resolves here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
                             </div>
                          )}
 
@@ -693,12 +713,12 @@ export default function NotesTracker() {
                                      {isProcessing ? <Loader2 className="animate-spin w-4 h-4"/> : "Scrape DOM"}
                                   </button>
                                </div>
-                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="HTML structurally translates here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
+                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="HTML structurally translates here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
                             </div>
                          )}
 
                          {activeMode === 'text' && (
-                            <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="Write absolute mastery..." className="w-full h-64 bg-transparent outline-none text-[#333] font-medium text-base resize-none"/>
+                             <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Write absolute mastery..." className="w-full h-64 bg-transparent outline-none text-[#333] font-medium text-base" />
                          )}
                       </div>
                    </div>
@@ -747,7 +767,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content}
+                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-4 mt-auto">
@@ -877,28 +897,32 @@ export default function NotesTracker() {
                    </div>
 
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
-                      <div className="prose prose-orange max-w-none text-[#333] whitespace-pre-wrap font-sans leading-loose text-base">
-                         {viewingNote.content.split('\n').map((line, idx) => {
-                            if (line.trim().startsWith('### ')) return <strong key={idx} className="block text-lg font-black text-[#2A2A2A] mt-5 mb-1">{line.replace(/^\s*###\s*/, '')}</strong>;
-                            if (line.trim().startsWith('## ')) return <strong key={idx} className="block text-xl font-black text-[#2A2A2A] mt-6 mb-2">{line.replace(/^\s*##\s*/, '')}</strong>;
-                            if (line.trim().startsWith('# ')) return <strong key={idx} className="block text-2xl font-black text-[#2A2A2A] mt-8 mb-3">{line.replace(/^\s*#\s*/, '')}</strong>;
-                            
-                            if (line.includes('**')) {
-                               const parts = line.split(/(\*\*.*?\*\*)/g);
-                               return (
-                                  <span key={idx} className="block min-h-[1.5rem]">
-                                     {parts.map((p, i) => 
-                                        p.startsWith('**') && p.endsWith('**') 
-                                           ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
-                                           : p
-                                     )}
-                                  </span>
-                               );
-                            }
-                            
-                            return <span key={idx} className="block min-h-[1.5rem]">{line}</span>;
-                         })}
-                      </div>
+                      {/<[a-z][\s\S]*>/i.test(viewingNote.content) ? (
+                         <div className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base" dangerouslySetInnerHTML={{ __html: viewingNote.content }} />
+                      ) : (
+                         <div className="prose prose-orange max-w-none text-[#333] whitespace-pre-wrap font-sans leading-loose text-base">
+                            {viewingNote.content.split('\n').map((line, idx) => {
+                               if (line.trim().startsWith('### ')) return <strong key={idx} className="block text-lg font-black text-[#2A2A2A] mt-5 mb-1">{line.replace(/^\s*###\s*/, '')}</strong>;
+                               if (line.trim().startsWith('## ')) return <strong key={idx} className="block text-xl font-black text-[#2A2A2A] mt-6 mb-2">{line.replace(/^\s*##\s*/, '')}</strong>;
+                               if (line.trim().startsWith('# ')) return <strong key={idx} className="block text-2xl font-black text-[#2A2A2A] mt-8 mb-3">{line.replace(/^\s*#\s*/, '')}</strong>;
+                               
+                               if (line.includes('**')) {
+                                  const parts = line.split(/(\*\*.*?\*\*)/g);
+                                  return (
+                                     <span key={idx} className="block min-h-[1.5rem]">
+                                        {parts.map((p, i) => 
+                                           p.startsWith('**') && p.endsWith('**') 
+                                              ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
+                                              : p
+                                        )}
+                                     </span>
+                                  );
+                               }
+                               
+                               return <span key={idx} className="block min-h-[1.5rem]">{line}</span>;
+                            })}
+                         </div>
+                      )}
                       
                       {/* Appended Global Updates internally within Modal */}
                       {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
