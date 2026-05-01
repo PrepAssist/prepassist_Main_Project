@@ -39,12 +39,14 @@ export default function CloudVaultManager() {
       initVault();
    }, []);
 
+   const getWeight = (n: CloudNote) => n.fileSizeBytes || 102400;
+
    const handleDeleteNode = async (note: CloudNote) => {
       if (!confirm("Are you absolutely sure you want to permanently purge this document from your Cloud Database? This is non-reversible.")) return;
       
       setIsDeleting(note.id || "processing");
       
-      let freedSpace = note.fileSizeBytes || 0;
+      let freedSpace = getWeight(note);
       let fileDeleted = false;
 
       try {
@@ -72,10 +74,12 @@ export default function CloudVaultManager() {
             }
          }
 
-         if (note.isStaged) {
+         if (note.isStaged || !note.fileUrl) {
+            // Delete completely if it's a raw staged note OR if it has no physical file (already extracted text)
             await deleteCloudNote(note);
             setNotes(prev => prev.filter(n => n.id !== note.id));
          } else if (note.id && userId) {
+            // It's a Notes Tracker note with a file. We only purge the physical file to save space.
             await bulkUpdateCloudNotes(userId, [note.id], { fileUrl: "", fileSizeBytes: 0 });
             setNotes(prev => prev.map(n => n.id === note.id ? { ...n, fileUrl: "", fileSizeBytes: 0 } : n));
          }
@@ -95,8 +99,6 @@ export default function CloudVaultManager() {
 
    const totalUploads = notes.length;
    const documentNodesCount = notes.filter(n => n.type === 'file').length;
-   
-   const getWeight = (n: CloudNote) => n.fileSizeBytes || 102400;
 
    // Execution Array: Natively combine filter string with sorting schema
    let displayedNotes = [...notes];
