@@ -44,17 +44,27 @@ export default function CloudVaultManager() {
       
       setIsDeleting(note.id || "processing");
       
+      let freedSpace = note.fileSizeBytes || 0;
+      let fileDeleted = false;
+
       try {
          if (note.fileUrl) {
             try {
                if (note.fileUrl.includes("firebasestorage")) {
                   const fileRef = ref(storage, note.fileUrl);
                   await deleteObject(fileRef);
+                  fileDeleted = true;
                } else if (note.fileUrl.includes("supabase.co")) {
                   const urlParts = note.fileUrl.split("/cloud_vault/");
                   if (urlParts.length > 1) {
-                     const filePath = urlParts[1];
-                     await supabase.storage.from("cloud_vault").remove([filePath]);
+                     const rawPath = urlParts[1].split('?')[0];
+                     const filePath = decodeURIComponent(rawPath);
+                     const { error } = await supabase.storage.from("cloud_vault").remove([filePath]);
+                     if (error) {
+                         console.error("Supabase remove error:", error);
+                     } else {
+                         fileDeleted = true;
+                     }
                   }
                }
             } catch (storageError) {
@@ -68,6 +78,13 @@ export default function CloudVaultManager() {
          } else if (note.id && userId) {
             await bulkUpdateCloudNotes(userId, [note.id], { fileUrl: "", fileSizeBytes: 0 });
             setNotes(prev => prev.map(n => n.id === note.id ? { ...n, fileUrl: "", fileSizeBytes: 0 } : n));
+         }
+
+         // Show success metric to user
+         if (freedSpace > 0) {
+            alert(`Success! You have freed ${formatBytes(freedSpace)} of Cloud Space.`);
+         } else {
+            alert(`Node purged successfully.`);
          }
       } catch (e: any) {
          alert("Failed to securely purge data: " + e.message);
