@@ -6,9 +6,17 @@ if (!apiKey) {
   console.warn("PINECONE_API_KEY is missing. Check your .env file.");
 }
 
-export const pinecone = new Pinecone({
-  apiKey: apiKey || '',
-});
+export let pinecone: Pinecone | any = null;
+
+try {
+  if (apiKey) {
+    pinecone = new Pinecone({ apiKey });
+  } else {
+    console.warn("Pinecone skipped initialization: Missing apiKey.");
+  }
+} catch (e) {
+  console.warn("Pinecone failed to initialize during build.", e);
+}
 
 /**
  * Searches for relevant academic context in Pinecone index.
