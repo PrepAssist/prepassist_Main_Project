@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2 } from "lucide-react";
 import { addCurrentAffair, bulkAddCurrentAffairs, fetchRecentCurrentAffairs, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
-import { supabase } from "@/lib/supabase";
 
 export default function CurrentAffairsAdmin() {
   const [tab, setTab] = useState<"manual" | "bulk">("bulk");
@@ -14,12 +13,18 @@ export default function CurrentAffairsAdmin() {
   const [content, setContent] = useState("");
   const [source, setSource] = useState("");
   const [tags, setTags] = useState("");
-  const [publishDate, setPublishDate] = useState(new Date().toISOString().split('T')[0]);
+  const [publishDate, setPublishDate] = useState(() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  });
   
   // Bulk AI Extraction States
   const [bulkFile, setBulkFile] = useState<File | null>(null);
   const [bulkProvider, setBulkProvider] = useState<string>("The Hindu");
-  const [bulkPublishDate, setBulkPublishDate] = useState(new Date().toISOString().split('T')[0]);
+  const [bulkPublishDate, setBulkPublishDate] = useState(() => {
+    const today = new Date();
+    return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  });
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractedAffairs, setExtractedAffairs] = useState<CurrentAffair[]>([]);
   const [isInjectingBulk, setIsInjectingBulk] = useState(false);
@@ -30,16 +35,16 @@ export default function CurrentAffairsAdmin() {
   const [success, setSuccess] = useState(false);
   const [affairsList, setAffairsList] = useState<CurrentAffair[]>([]);
 
-  useEffect(() => {
-    loadAffairs();
-  }, []);
-
-  const loadAffairs = async () => {
+   const loadAffairs = async () => {
     setIsLoading(true);
     const data = await fetchRecentCurrentAffairs(20);
     setAffairsList(data);
     setIsLoading(false);
   };
+
+  useEffect(() => {
+    loadAffairs();
+  }, []);
 
   const handleManualPublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,7 +64,7 @@ export default function CurrentAffairsAdmin() {
       loadAffairs();
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {
-      alert("Failed to inject into Supabase Database.");
+      alert("Failed to inject into Firestore Database.");
     } finally {
       setIsSaving(false);
     }
@@ -104,18 +109,12 @@ export default function CurrentAffairsAdmin() {
        }
 
        const cleanName = `${Date.now()}_${bulkFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
-       const { data: uploadData, error: uploadError } = await supabase.storage
-          .from("newspapers")
-          .upload(cleanName, fileToSend, {
-             cacheControl: '3600',
-             upsert: false
-          });
-
-       if (uploadError) throw new Error("Supabase Storage Error: " + uploadError.message);
-
-       const { data: { publicUrl } } = supabase.storage
-          .from("newspapers")
-          .getPublicUrl(uploadData.path);
+       const { storage } = await import("@/lib/firebase");
+       const { ref, uploadBytes, getDownloadURL } = await import("firebase/storage");
+       
+       const storageRef = ref(storage, `newspapers/${cleanName}`);
+       await uploadBytes(storageRef, fileToSend);
+       const publicUrl = await getDownloadURL(storageRef);
 
        const res = await fetch("/api/admin/process-newspaper", {
           method: "POST",
@@ -151,7 +150,7 @@ export default function CurrentAffairsAdmin() {
         setBulkFile(null);
         setSuccess(true);
         loadAffairs();
-        alert("SUCCESS: Pushed exactly " + enrichedAffairs.length + " Newspaper Extractions perfectly to Supabase Database!");
+        alert("SUCCESS: Pushed exactly " + enrichedAffairs.length + " Newspaper Extractions perfectly to Firestore Database!");
         setTimeout(() => setSuccess(false), 3000);
      } catch (error: any) {
         alert("CRASH LOG: " + error.message);
@@ -181,9 +180,9 @@ export default function CurrentAffairsAdmin() {
     <div className="min-h-screen bg-[#0a0f1c] text-white font-sans p-6 md:p-12">
        <header className="mb-12 max-w-[1600px] mx-auto flex flex-col md:flex-row md:items-center justify-between gap-6">
          <motion.div initial={{opacity:0, x:-20}} animate={{opacity:1, x:0}}>
-           <p className="text-sky-400 text-xs font-black uppercase tracking-widest mb-2 flex items-center gap-2">
-              <Database className="w-4 h-4"/> Supabase Database Admin
-           </p>
+            <p className="text-sky-400 text-xs font-black uppercase tracking-widest mb-2 flex items-center gap-2">
+               <Database className="w-4 h-4"/> Firebase Database Admin
+            </p>
            <h1 className="text-4xl font-black bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-sky-400">
              Current Affairs Registry
            </h1>
@@ -212,7 +211,7 @@ export default function CurrentAffairsAdmin() {
              {success && (
                 <div className="glass p-4 bg-green-500/10 border border-green-500/30 rounded-2xl flex items-center gap-3 text-green-400 shadow-[0_0_20px_rgba(34,197,94,0.1)]">
                    <CheckCircle2 className="w-5 h-5"/>
-                   <span className="font-bold">Successfully injected directly into Supabase!</span>
+                   <span className="font-bold">Successfully injected directly into Database!</span>
                 </div>
              )}
 
@@ -313,11 +312,11 @@ export default function CurrentAffairsAdmin() {
 
              <div className="glass rounded-3xl border border-white/5 bg-[#020617]/50 shadow-2xl flex flex-col flex-1 overflow-hidden">
                 <div className="p-8 border-b border-white/10 flex items-center justify-between bg-white/[0.01]">
-                   <h3 className="text-xl font-bold text-white flex items-center gap-3"><Database className="w-5 h-5 text-sky-400" /> Supabase Remote Data</h3>
+                   <h3 className="text-xl font-bold text-white flex items-center gap-3"><Database className="w-5 h-5 text-sky-400" /> Firebase Remote Data</h3>
                 </div>
                 <div className="p-8 overflow-y-auto space-y-6 flex-1 custom-scrollbar">
                    {isLoading ? (
-                      <div className="flex flex-col items-center justify-center h-full opacity-50"><Loader2 className="w-8 h-8 animate-spin mb-4" /><p>Querying Supabase Entities...</p></div>
+                      <div className="flex flex-col items-center justify-center h-full opacity-50"><Loader2 className="w-8 h-8 animate-spin mb-4" /><p>Querying Database Entities...</p></div>
                    ) : affairsList.length === 0 ? (
                       <div className="text-center p-10 opacity-50 border border-dashed border-white/20 rounded-3xl"><FileText className="w-12 h-12 mx-auto mb-4" /><p className="font-bold text-xl">Table is currently empty</p></div>
                    ) : (

@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Users, Activity, FileCheck, BrainCircuit, Database, Loader2, FileText, Target, Megaphone, CheckCircle2, ShieldAlert } from "lucide-react";
-import { supabase } from "@/lib/supabase";
-import { db } from "@/lib/firebase";
+import { getAdminUser as getCurrentUser } from "@/lib/admin-auth";
+import { adminDb as db } from "@/lib/firebase";
 import { collection, getCountFromServer } from "firebase/firestore";
 
 export default function AdminDashboard() {

@@ -1,6 +1,5 @@
 import { db, storage } from "./firebase";
 import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch } from "firebase/firestore";
-import { supabase } from "./supabase";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 
 // Foundational UPSC Classification Nodes
@@ -45,20 +44,11 @@ export interface CloudNote {
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
    const ext = file.name.split('.').pop();
    const cleanName = `${userId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`;
+   const storageRef = ref(storage, `cloud_vault/${cleanName}`);
    
-   const { data, error } = await supabase.storage
-      .from('cloud_vault')
-      .upload(cleanName, file, { upsert: false });
-      
-   if (error) {
-      console.error("Supabase Storage Upload Error:", error);
-      throw new Error(`STORAGE_CRASH: ${error.message}`);
-   }
+   await uploadBytes(storageRef, file);
+   const publicUrl = await getDownloadURL(storageRef);
    
-   const { data: { publicUrl } } = supabase.storage
-      .from('cloud_vault')
-      .getPublicUrl(cleanName);
-      
    return publicUrl;
 };
 
@@ -155,7 +145,7 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
           getDocs(qGlobalNotes)
       ]);
 
-      let updates: UpdatePayload[] = [];
+      const updates: UpdatePayload[] = [];
       const MATCH_THRESHOLD = 0.85; // Require 85% tag match
       
       affairsSnap.forEach(doc => {

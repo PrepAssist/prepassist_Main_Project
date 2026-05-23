@@ -7,7 +7,7 @@ export interface UserSubscriptionProfile {
   credits: number;
   tier: 'free' | 'pro' | 'ultimate';
   hasCloudNotes?: boolean;
-  createdAt?: any;
+  createdAt?: unknown;
 }
 
 /**
@@ -151,7 +151,7 @@ export interface TransactionRecord {
    costINR: number;    // Absolute Cost globally mapped in INR
    planName: string;   // Identifier (e.g., Target 50 Pack)
    status: 'Success' | 'Failed' | 'Pending';
-   createdAt?: any;
+   createdAt?: unknown;
 }
 
 /**
@@ -195,7 +195,7 @@ export interface CreditUsageRecord {
    userId: string;
    cost: number;
    featureName: string;
-   createdAt?: any;
+   createdAt?: unknown;
 }
 
 /**

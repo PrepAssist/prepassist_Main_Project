@@ -2,7 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { Check, Star, Zap, CreditCard, Loader2, ListTree, Target, PenTool, Database } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { fetchUserProfile, addCredits } from "@/lib/credits";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -35,15 +35,17 @@ function PricingContent() {
   };
 
   useEffect(() => {
-     supabase.auth.getUser().then(async ({data}: any) => {
-        if (data.user) {
-           setUserId(data.user.id);
-           setUserEmail(data.user.email);
-           const profile = await fetchUserProfile(data.user.id);
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+           setUserId(user.uid);
+           setUserEmail(user.email || "");
+           const profile = await fetchUserProfile(user.uid);
            setCurrentCredits(profile.credits);
            setCurrentTier(profile.tier);
         }
-     });
+     };
+     initAuth();
   }, []);
 
   const handleTopUp = async () => {

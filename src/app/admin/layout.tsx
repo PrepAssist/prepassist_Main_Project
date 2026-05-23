@@ -2,7 +2,7 @@
 
 import { ReactNode, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { LayoutDashboard, Users, FileText, Settings, LogOut, BookOpen, Share2, ListChecks, Hash, Network, FolderCheck, FileKey, Tag, PenTool, Layers, Database, Menu, X } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -13,7 +13,9 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const handleAdminSignOut = async () => {
-     await supabase.auth.signOut();
+     const { adminAuth: auth } = await import("@/lib/firebase");
+     const { signOut } = await import("firebase/auth");
+     await signOut(auth);
      router.push("/admin/login");
   };
 

@@ -5,8 +5,8 @@ import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect } from "react";
 import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays } from "lucide-react";
-import { supabase } from "@/lib/supabase";
-import { db } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
+import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
 import { fetchUserProfile } from "@/lib/credits";
 import { fetchCloudNotes, formatBytes } from "@/lib/cloud_notes";
@@ -30,54 +30,51 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    const [isLedgerOpen, setIsLedgerOpen] = useState(false);
 
    useEffect(() => {
-     const getUser = async () => {
-        try {
-           const { data: { user } } = await supabase.auth.getUser();
-           if (user) {
-              setUserId(user.id);
-              setUserEmail(user.email || null);
-              setUserName(user.user_metadata?.full_name || user.email?.split('@')[0] || 'Explorer');
+     let unsub: (() => void) | undefined;
+
+     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+        if (user) {
+           setUserId(user.uid);
+           setUserEmail(user.email || null);
+           setUserName(user.displayName || user.email?.split('@')[0] || 'Explorer');
 
            // Ensure native Firebase Profile is strictly initialized with Free Credits if new
            const cachedRef = typeof window !== 'undefined' ? localStorage.getItem('referralPayload') : null;
-           await fetchUserProfile(user.id, user.email, cachedRef);
+           await fetchUserProfile(user.uid, user.email || undefined, cachedRef);
            if (cachedRef && typeof window !== 'undefined') localStorage.removeItem('referralPayload');
 
            // Fetch Vault Storage Native Weight
            try {
-              const vaultNodes = await fetchCloudNotes(user.id);
-              // Aggregating actual bytes OR assuming 102400 (100KB) for legacy objects mapping
+              const vaultNodes = await fetchCloudNotes(user.uid);
               const nativeWeight = vaultNodes.reduce((acc, curr) => acc + (curr.fileSizeBytes || 102400), 0);
               setDataVolumeBytes(nativeWeight);
            } catch(e) {}
 
            // Bind Real-Time Ledger listener directly updating UI on deduction mathematically
-           const unsub = onSnapshot(doc(db, "users", user.id), (docSnap) => {
+           unsub = onSnapshot(doc(db, "users", user.uid), (docSnap) => {
               if (docSnap.exists()) {
                  const data = docSnap.data();
                  setCreditBalance(data.credits);
                  if (data.tier) setUserTier(data.tier);
               }
            });
-           
-           return () => unsub();
         }
-        } catch (err: any) {
-           // Silently catch Auth token lock steal issues natively
-        }
-     };
-     getUser();
+     });
 
      // Notification Global Synchronization Array
      const syncNotifications = async () => {
         try {
-           const { data } = await supabase.from('notifications').select('id');
+           const { getDocs, collection } = await import("firebase/firestore");
+           const querySnapshot = await getDocs(collection(db, "notifications"));
+           const data = querySnapshot.docs.map(doc => ({ id: doc.id }));
            if (data) {
               const readArr = JSON.parse(localStorage.getItem('prepassist_read_notifs') || '[]');
               const unread = data.filter((n: { id: string }) => !readArr.includes(n.id)).length;
               setUnreadCount(unread);
            }
-        } catch(e) {}
+        } catch(e) {
+           console.error("Sync Notifs Error:", e);
+        }
      };
 
      syncNotifications();
@@ -85,11 +82,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      
      return () => {
         window.removeEventListener('dashboard_notifs_read', syncNotifications);
+        unsubscribeAuth();
+        if (unsub) unsub();
      };
-  }, []); // Performance Upgrade: Removed pathname dependency protecting Firestore arrays cleanly.
+  }, []); 
 
   const handleSignOut = async () => {
-     await supabase.auth.signOut();
+     await signOut(auth);
      router.push("/");
   };
 

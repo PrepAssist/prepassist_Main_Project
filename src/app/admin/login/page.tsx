@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { isAdminEmail } from "@/lib/rbac";
 import { motion } from "framer-motion";
 import { ShieldCheck, Mail, Lock, Loader2, ArrowRight, User } from "lucide-react";
@@ -9,7 +9,10 @@ import Image from "next/image";
 import Link from "next/link";
 
 import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { adminDb as db } from "@/lib/firebase";
+
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { adminAuth as auth } from "@/lib/firebase";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
@@ -23,42 +26,33 @@ export default function AdminLogin() {
     setLoading(true);
     setMessage({ text: "", type: "" });
 
-    // 1. Authenticate via Supabase first to prove identity mathematically
-    const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
-    
-    if (error) {
-       setLoading(false);
-       return setMessage({ text: error.message, type: "error" });
+    try {
+      // 1. Authenticate via Firebase first to prove identity
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      const user = userCredential.user;
+
+      // 2. Cross-reference Firestore users table for assigned Role clearance
+      const userDoc = await getDoc(doc(db, "users", user.uid));
+      const userData = userDoc.exists() ? userDoc.data() : null;
+      
+      const isAssignedAdmin = userData?.role === "admin";
+      const isStaticAdmin = isAdminEmail(email);
+
+      if (!isAssignedAdmin && !isStaticAdmin) {
+         await signOut(auth); // Revoke tokens immediately
+         setLoading(false);
+         return setMessage({ text: "UNAUTHORIZED: The provided identity lacks Administrative clearance.", type: "error" });
+      }
+
+      setMessage({ text: "Authentication successful. Accessing Admin Portal...", type: "success" });
+      setTimeout(() => {
+         window.location.href = "/admin"; // Redirect safely to Admin Root
+      }, 800);
+
+    } catch (error: any) {
+      setLoading(false);
+      setMessage({ text: error.message || "Authentication failed.", type: "error" });
     }
-
-    // 2. Cross-reference Firebase users table for assigned Role clearance
-    if (authData.user) {
-       try {
-          const userDoc = await getDoc(doc(db, "users", authData.user.id));
-          const userData = userDoc.exists() ? userDoc.data() : null;
-          
-          const isAssignedAdmin = userData?.role === "admin";
-          const isStaticAdmin = isAdminEmail(email);
-
-          if (!isAssignedAdmin && !isStaticAdmin) {
-             await supabase.auth.signOut(); // Revoke tokens immediately
-             setLoading(false);
-             return setMessage({ text: "UNAUTHORIZED: The provided identity lacks Administrative clearance.", type: "error" });
-          }
-
-          setMessage({ text: "Authentication successful. Accessing Admin Portal...", type: "success" });
-          setTimeout(() => {
-             window.location.href = "/admin"; // Redirect safely to Admin Root
-          }, 800);
-
-       } catch (dbError) {
-          await supabase.auth.signOut();
-          setLoading(false);
-          return setMessage({ text: "Database sync failed. Could not verify admin role.", type: "error" });
-       }
-    }
-    
-    setLoading(false);
   };
 
   return (

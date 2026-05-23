@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, BrainCircuit, Activity, Globe } from "lucide-react";
 import { saveQuizResult } from "@/lib/quiz";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -64,11 +64,10 @@ export default function InteractiveQuizEngine() {
      }
      const fetchUser = async () => {
         try {
-           const response: any = await supabase.auth.getUser();
-           if (response?.data?.user) setUserId(response.data.user.id);
+           const user = await getCurrentUser();
+           if (user) setUserId(user.uid);
         } catch (authError: any) {
-           // Natively absorbing Supabase Dev "Lock Steal" warning natively avoiding UI Crash Drop outs
-           console.log("Ignored Stealth Auth Lock:", authError.message);
+           console.log("Auth Fetch Error:", authError.message);
         }
      };
 
@@ -193,7 +192,7 @@ export default function InteractiveQuizEngine() {
                const copiedPages = await newPdf.copyPages(pdfDoc, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
                copiedPages.forEach(p => newPdf.addPage(p));
                const slicedPdfBytes = await newPdf.save();
-               fileToSend = new Blob([slicedPdfBytes as any], { type: 'application/pdf' });
+               fileToSend = new Blob([slicedPdfBytes], { type: 'application/pdf' });
             }
          } catch (sliceErr) {
             console.warn("PDF slicing failed, attempting raw upload:", sliceErr);

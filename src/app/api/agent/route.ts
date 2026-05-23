@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { deductCredit } from "@/lib/credits";
-import { supabase } from "@/lib/supabase";
+import { adminAuth } from "@/lib/firebase-admin";
 
 export async function POST(req: Request) {
    try {
@@ -14,9 +14,11 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "System Auth Missing Secure Identity Token." }, { status: 401 });
       }
 
-      const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-      
-      if (authError || !user) {
+      let user;
+      try {
+          const decodedToken = await adminAuth.verifyIdToken(token);
+          user = { id: decodedToken.uid };
+      } catch (e) {
           return NextResponse.json({ error: "Identity Verification Failure." }, { status: 401 });
       }
 

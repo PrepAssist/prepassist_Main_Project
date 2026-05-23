@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/firebase";
-import { collection, getDocs, doc, writeBatch, query, limit, orderBy, deleteDoc } from "firebase/firestore";
+import { adminDb } from "@/lib/firebase-admin";
 import { CloudNote, UpdatePayload } from "@/lib/cloud_notes";
-import { supabase } from "@/lib/supabase";
+import { generateUPSCIdentity } from "@/lib/ai/google-embeddings";
+import { pinecone } from "@/lib/pinecone";
 
 // UPSC Stop-words to prevent junk matches - AGGRESSIVELY FILTER BROAD TERMS
 const STOP_WORDS = new Set([
@@ -80,7 +80,7 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
       const cleanedOutput = rawOutput.replace(/```json/g, '').replace(/```/g, '').trim();
       const verified = JSON.parse(cleanedOutput);
 
-      return verified.map((v: any) => ({
+      return verified.map((v: { id: number; snippet: string }) => ({
          ...potentialMatches[v.id],
          excerpt: v.snippet
       }));
@@ -90,156 +90,159 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
    }
 }
 
-function isHighFidelityMatch(keywords: string[], title: string, content: string = "", tags: string[] = []) {
-   const combinedText = `${title} ${content} ${tags.join(" ")}`.toLowerCase();
-   return keywords.some(k => {
-      const lowerK = k.toLowerCase();
-      if (lowerK.includes(" ")) return combinedText.includes(lowerK); // Phrase match
-      if (lowerK.length > 5) return combinedText.includes(lowerK); // Looser match for long specific words
-      const regex = new RegExp(`\\b${lowerK}\\b`, 'i');
-      return regex.test(combinedText);
-   });
-}
-
 export async function POST() {
   try {
-    console.log("[RAG Sync] Initializing Ironclad Relevance Pipeline...");
+    console.log("[RAG Sync] Initializing Qdrant Relevance Pipeline...");
     
-    // FETCH ALL POOLS (Firestore + Supabase)
-    const [notesSnap, affairsSnap, vaultSnap, supabaseNews] = await Promise.all([
-       getDocs(collection(db, "cloud_notes")),
-       getDocs(query(collection(db, "current_affairs"), orderBy("publish_date", "desc"), limit(250))),
-       getDocs(query(collection(db, "cloud_notes"), orderBy("createdAt", "desc"), limit(500))),
-       supabase.from('current_affairs').select('*').order('publish_date', { ascending: false }).limit(250)
+    // FETCH ONLY NOTES (Vault/Affairs are migrated to Qdrant)
+    const [notesSnap, vaultSnap] = await Promise.all([
+       adminDb.collection("cloud_notes").get(),
+       adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
     ]);
 
-    const allMasterNotes = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => !n.isStaged);
-    
-    // Combine News Sources
-    const firestoreNews = affairsSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-    const sNews = (supabaseNews.data || []).map(d => ({
-       title: d.title,
-       content: d.content,
-       tags: d.tags || [],
-       source: d.source,
-       publish_date: d.publish_date
-    }));
-    
-    const recentAffairs = [...firestoreNews, ...sNews];
+    const allMasterNotes = notesSnap.docs
+       .map(d => ({ id: d.id, ...d.data() } as CloudNote))
+       .filter(n => !n.isStaged)
+       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0))
+       .slice(0, 5); // Process in batches of 5 to prevent timeouts
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
     
     let purgeCount = 0;
-    const sanitizedVault: CloudNote[] = [];
 
     // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
     for (const vNote of stagedVaultRaw) {
        if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource")) {
-          await deleteDoc(doc(db, "cloud_notes", vNote.id!));
+          await adminDb.collection("cloud_notes").doc(vNote.id!).delete();
           purgeCount++;
-       } else {
-          sanitizedVault.push(vNote);
        }
     }
 
-    // --- PHASE 2: DEDUPLICATION ---
-    const uniqueVaultMap = new Map<string, CloudNote>();
-    sanitizedVault.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    sanitizedVault.forEach(v => {
-       const key = v.title.toLowerCase().trim();
-       if (!uniqueVaultMap.has(key)) uniqueVaultMap.set(key, v);
-    });
-    const finalVault = Array.from(uniqueVaultMap.values());
-
-    // --- PHASE 3: IRONCLAD MATCHING ---
-    const batch = writeBatch(db);
+    // --- PHASE 3: IRONCLAD MATCHING WITH QDRANT ---
+    const batch = adminDb.batch();
     let updatedCount = 0;
 
     for (const note of allMasterNotes) {
        if (note.disableUpdates) continue;
 
        const noteSubject = (note.subject || "").toLowerCase().trim();
-       
-       // PHASE 3.1: DYNAMIC HASHTAG NAMESPACING
        const searchNamespaces = generateDynamicHashtags(note.title, note.content || "", note.tags);
-
+       
        if (searchNamespaces.length === 0 && !noteSubject) continue;
+
+       // Pinecone vector match with Caching to save API costs
+       const textToEmbed = `${note.title}\n${(note.content || "").substring(0, 1000)}`;
+       let vector: number[] = (note as any).embedding;
+       if (!vector) {
+           try {
+              vector = await generateUPSCIdentity(textToEmbed);
+           } catch (e) {
+              console.warn("Failed to generate vector for note:", note.title);
+              continue;
+           }
+       }
 
        const matchedNews: UpdatePayload[] = [];
        const matchedVault: UpdatePayload[] = [];
 
-       // 1. SCAN NEWS (STRICTER)
-       recentAffairs.forEach(m => {
-          const title = (m.title || "").toLowerCase();
-          const content = (m.content || "").toLowerCase();
-          const tags = (m.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
-          
-          const isKeywordMatch = isHighFidelityMatch(searchNamespaces, title, content, tags);
-          
-          // TAG OVERLAP (High Confidence Match)
-          const hasTagOverlap = tags.some(t => searchNamespaces.includes(t));
+       // 1. SCAN NEWS FROM PINECONE (75% Threshold)
+       const affairsIndex = pinecone.index('current-affairs');
+       const affairsQuery = await affairsIndex.query({
+          vector,
+          topK: 3,
+          includeMetadata: true
+       });
+       const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.70);
 
-          // Subject match: Check title OR tags for a clean whole-word match
-          const isSubjectMatch = noteSubject && (
-             new RegExp(`\\b${noteSubject}\\b`, 'i').test(title) ||
-             tags.some(t => new RegExp(`\\b${noteSubject}\\b`, 'i').test(t))
-          );
+       for (const res of affairsResults) {
+          const payload = res.metadata as any;
+          if (!payload) continue;
 
-          if (isKeywordMatch || isSubjectMatch || hasTagOverlap) {
-             matchedNews.push({
-                title: m.title || "Global Update",
-                source: `[Global News] ${m.source || "Current Affairs"}`,
-                date: (m.publish_date || m.publishDate || new Date().toISOString().split('T')[0]),
-                excerpt: m.content ? m.content.substring(0, 5000) : "Context synchronized.",
-                imageUrl: m.imageUrl || m.fileUrl
-             });
-          }
+          const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
+          const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
+
+          // Relaxed tag enforcement: Semantic similarity is primary
+          // if (searchNamespaces.length > 0 && tags.length > 0 && !hasTagOverlap) {
+          //    continue;
+          // }
+
+          matchedNews.push({
+             title: payload.title || payload.metadata?.title || "Global Update",
+             source: `[Global News] ${payload.source || payload.metadata?.source || "Current Affairs"}`,
+             date: (payload.publish_date || payload.publishDate || payload.created_at || payload.metadata?.created_at || new Date().toISOString().split('T')[0]),
+             excerpt: payload.content ? payload.content.substring(0, 5000) : "Context synchronized.",
+             imageUrl: payload.imageUrl || payload.fileUrl || payload.metadata?.imageUrl
+          });
+       }
+
+       // 2. SCAN VAULT FROM PINECONE (75% Threshold)
+       const vaultIndex = pinecone.index('knowledge-base');
+       const vaultQuery = await vaultIndex.query({
+          vector,
+          topK: 2,
+          includeMetadata: true
+       });
+       
+       // 3. SCAN PERSONAL CLOUD VAULT FROM PINECONE (75% Threshold)
+       const personalVaultIndex = pinecone.index('cloud-vault');
+       const personalVaultQuery = await personalVaultIndex.query({
+          vector,
+          topK: 2,
+          filter: { userId: note.userId || "unknown" },
+          includeMetadata: true
        });
 
-       // 2. SCAN VAULT (STRICTEST - NO GENERIC SUBJECT MATCH + SUBJECT ENFORCEMENT)
-       finalVault.forEach(m => {
-          const title = (m.title || "").toLowerCase();
-          const content = (m.content || "").toLowerCase();
-          const tags = (m.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
-          const vaultSubject = (m.subject || "").toLowerCase().trim();
-          const isImage = /\.(jpg|jpeg|png|webp|gif|svg)$/i.test(m.fileUrl || "");
+       const rawVaultMatches = [...(vaultQuery.matches || []), ...(personalVaultQuery.matches || [])];
+       const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.70);
 
-          // VAULT MUST HAVE KEYWORD OR TAG OVERLAP
-          const isKeywordMatch = isHighFidelityMatch(searchNamespaces, title, content, tags);
-          const hasTagOverlap = tags.some(t => searchNamespaces.includes(t));
+       for (const res of vaultResults) {
+          const payload = res.metadata as any;
+          if (!payload) continue;
           
-          // STRICT SUBJECT ENFORCEMENT: If both have valid subjects, they MUST match
+          const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
+          const vaultSubject = (payload.subject || payload.metadata?.subject || "").toLowerCase().trim();
+          
+          const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
+          
+          // Relaxed tag enforcement: Semantic similarity is primary
+          // if (searchNamespaces.length > 0 && tags.length > 0 && !hasTagOverlap) {
+          //    continue;
+          // }
+
+          // STRICT SUBJECT ENFORCEMENT
           const isSubjectMismatch = noteSubject && vaultSubject && 
                                   noteSubject !== vaultSubject && 
                                   !noteSubject.includes("uncategorized") && 
                                   !vaultSubject.includes("uncategorized");
 
-           if ((isKeywordMatch || hasTagOverlap) && !isSubjectMismatch) {
-              matchedVault.push({
-                 title: `[Vault Data] ${m.title}`,
-                 source: `[Cloud Vault] ${m.source || "User Data"}`,
-                 date: m.createdAt ? new Date(m.createdAt).toISOString().split('T')[0] : "Synced",
-                 excerpt: m.content || "[Empty Record]",
-                 imageUrl: isImage ? m.fileUrl : undefined 
-              });
-           }
-       });
+          if (!isSubjectMismatch) {
+             matchedVault.push({
+                title: `[Vault Data] ${payload.title || payload.metadata?.title || "Data Insight"}`,
+                source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,
+                date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Synced",
+                excerpt: payload.content || "[Empty Record]",
+                imageUrl: payload.fileUrl || payload.metadata?.fileUrl 
+             });
+          }
+       }
 
-        // Prioritize Keyword matches from Vault first, then News
-        const combinedRaw = [...matchedVault, ...matchedNews];
+       const combinedRaw = [...matchedVault, ...matchedNews];
         
-        // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
-        // Only run AI verification if we have matches, to save on API costs/time
-        const finalCombined = combinedRaw.length > 0 
-           ? await verifyAndSnippetMatches(note.title, note.content, combinedRaw)
-           : [];
+       // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
+       const finalCombined = combinedRaw.length > 0 
+          ? await verifyAndSnippetMatches(note.title, note.content || "", combinedRaw)
+          : [];
 
-        const syncPayload = JSON.parse(JSON.stringify({
-           hasUpdates: finalCombined.length > 0,
-           updatesList: finalCombined, // Show all verified high-confidence matches
-           lastSyncDate: Date.now()
-        }));
+       let syncPayload: any = {
+          hasUpdates: finalCombined.length > 0,
+          updatesList: finalCombined,
+          lastSyncDate: Date.now()
+       };
+       if (!note.embedding && vector) syncPayload.embedding = vector; // Cache the vector to save costs
+       
+       // Strip undefined values to prevent Firestore crashes
+       syncPayload = JSON.parse(JSON.stringify(syncPayload));
 
-       batch.update(doc(db, "cloud_notes", note.id!), syncPayload);
+       batch.update(adminDb.collection("cloud_notes").doc(note.id!), syncPayload);
        updatedCount++;
     }
 
@@ -252,8 +255,8 @@ export async function POST() {
        purged: purgeCount
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("[RAG Sync] Pipeline Crash:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
 }

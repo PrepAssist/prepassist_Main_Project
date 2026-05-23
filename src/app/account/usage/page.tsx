@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { fetchCreditUsageHistory, CreditUsageRecord } from "@/lib/credits";
 import { Zap, Clock, Loader2, ArrowRight, Activity, TrendingDown } from "lucide-react";
 import { motion } from "framer-motion";
@@ -13,9 +13,9 @@ export default function CreditUsageLedgerPage() {
 
    useEffect(() => {
       const loadUsage = async () => {
-         const { data: { user } } = await supabase.auth.getUser();
+         const user = await getCurrentUser();
          if (user) {
-            const records = await fetchCreditUsageHistory(user.id);
+            const records = await fetchCreditUsageHistory(user.uid);
             setUsageRecords(records);
          }
          setLoading(false);

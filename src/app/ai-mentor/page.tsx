@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { Send, Bot, User as UserIcon, Loader2, Sparkles, ChevronRight, BookOpen, AlertCircle } from "lucide-react";
 
 // Structure matches Google GenAI SDK expectation
@@ -35,9 +35,9 @@ export default function AIMentorPage() {
 
    useEffect(() => {
       const authSync = async () => {
-         const { data } = await supabase.auth.getSession();
-         if (data.session) {
-            setUserId(data.session.user.id);
+         const user = await getCurrentUser();
+         if (user) {
+            setUserId(user.uid);
             // Inject initial Greeting
             setMessages([{
                role: "model",
@@ -70,14 +70,17 @@ export default function AIMentorPage() {
       setErrorParam(null);
 
       try {
-         const { data: { session } } = await supabase.auth.getSession();
-         if (!session?.access_token) throw new Error("Missing Secure Identity.");
+         const user = await getCurrentUser();
+         if (!user) throw new Error("Missing Secure Identity.");
+
+         // Get the ID token for API authentication
+         const token = await user.getIdToken();
 
          const res = await fetch("/api/agent", {
             method: "POST",
             headers: { 
                "Content-Type": "application/json",
-               "Authorization": `Bearer ${session.access_token}`
+               "Authorization": `Bearer ${token}`
             },
             // We explicitly filter out the initial UI Greeting because Gemini strictly requires 'user' as the first chronological payload in the matrix.
             body: JSON.stringify({ 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { fetchTransactionHistory, TransactionRecord } from "@/lib/credits";
 import { CreditCard, ArrowDownToLine, Clock, Loader2, CheckCircle2, History, XCircle } from "lucide-react";
 import { motion } from "framer-motion";
@@ -12,9 +12,9 @@ export default function PaymentsHistoryPage() {
 
    useEffect(() => {
       const loadTx = async () => {
-         const { data: { user } } = await supabase.auth.getUser();
+         const user = await getCurrentUser();
          if (user) {
-            const txs = await fetchTransactionHistory(user.id);
+            const txs = await fetchTransactionHistory(user.uid);
             setTransactions(txs);
          }
          setLoading(false);

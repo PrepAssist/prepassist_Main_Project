@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { supabase } from "@/lib/supabase";
 import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, CloudNote, formatBytes } from "@/lib/cloud_notes";
 import { storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
@@ -19,13 +18,14 @@ export default function CloudVaultManager() {
 
    useEffect(() => {
       const initVault = async () => {
-         const { data: { session } } = await supabase.auth.getSession();
-         if (!session) {
+         const { auth } = await import("@/lib/firebase");
+         const user = auth.currentUser;
+         if (!user) {
             window.location.href = "/login";
             return;
          }
          
-         const uid = session.user.id;
+         const uid = user.uid;
          setUserId(uid);
          
          try {
@@ -47,28 +47,15 @@ export default function CloudVaultManager() {
       
       setIsDeleting(note.id || "processing");
       
-      let freedSpace = getWeight(note);
-      let fileDeleted = false;
+      const freedSpace = getWeight(note);
 
       try {
          if (note.fileUrl) {
             try {
-               if (note.fileUrl.includes("firebasestorage")) {
+               if (note.fileUrl.includes("firebasestorage") || note.fileUrl.includes("google")) {
+                  // Attempt standard Firebase delete if it looks like a cloud URL
                   const fileRef = ref(storage, note.fileUrl);
                   await deleteObject(fileRef);
-                  fileDeleted = true;
-               } else if (note.fileUrl.includes("supabase.co")) {
-                  const urlParts = note.fileUrl.split("/cloud_vault/");
-                  if (urlParts.length > 1) {
-                     const rawPath = urlParts[1].split('?')[0];
-                     const filePath = decodeURIComponent(rawPath);
-                     const { error } = await supabase.storage.from("cloud_vault").remove([filePath]);
-                     if (error) {
-                         console.error("Supabase remove error:", error);
-                     } else {
-                         fileDeleted = true;
-                     }
-                  }
                }
             } catch (storageError) {
                console.error("Storage Purge Missed/Skipped:", storageError);

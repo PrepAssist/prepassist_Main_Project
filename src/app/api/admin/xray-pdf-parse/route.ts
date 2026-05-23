@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { supabase } from '@/lib/supabase';
+
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 
@@ -23,8 +23,14 @@ export async function POST(req: Request) {
         
         if (!token) return NextResponse.json({ error: "Missing Security Token" }, { status: 401 });
 
-        const { data: { user } } = await supabase.auth.getUser(token);
-        if (!user) return NextResponse.json({ error: "Unauthenticated Node." }, { status: 401 });
+        let user;
+        try {
+            const { adminAuth } = await import('@/lib/firebase-admin');
+            const decodedToken = await adminAuth.verifyIdToken(token);
+            user = { id: decodedToken.uid };
+        } catch (e) {
+            return NextResponse.json({ error: "Unauthenticated Node." }, { status: 401 });
+        }
 
         const userDoc = await getDoc(doc(db, "users", user.id));
         if (!userDoc.exists() || userDoc.data().role !== "admin") {

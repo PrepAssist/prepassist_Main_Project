@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FolderCheck, X, Database, Search, Trash2, Eye, ExternalLink, RefreshCw, AlertTriangle, FileText, CheckCircle2 } from "lucide-react";
-import { db } from "@/lib/firebase";
+import { adminDb as db } from "@/lib/firebase";
 import { collection, getDocs, doc, deleteDoc, updateDoc } from "firebase/firestore";
 
 interface CloudNoteModel {
@@ -26,10 +26,6 @@ export default function NotesStagingTriageCMS() {
    // Triage Modal
    const [reviewNote, setReviewNote] = useState<CloudNoteModel | null>(null);
 
-   useEffect(() => {
-      fetchStagedNotes();
-   }, []);
-
    const fetchStagedNotes = async () => {
       setIsLoading(true);
       try {
@@ -45,6 +41,10 @@ export default function NotesStagingTriageCMS() {
       }
       setIsLoading(false);
    };
+
+   useEffect(() => {
+      fetchStagedNotes();
+   }, []);
 
    const openTriageModal = (n: CloudNoteModel) => {
       setReviewNote(n);

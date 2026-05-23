@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FolderUp, File as FileIcon, X, Loader2, BookOpen, UploadCloud, CheckCircle2, PenTool, Type, Image as ImageIcon } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { saveCloudNote, uploadNoteStorage, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
@@ -38,29 +38,31 @@ export default function RawNotesPage() {
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data }: any) => {
-       if (data.session?.user) {
-          setUserId(data.session.user.id);
-          try {
-              const profile = await fetchUserProfile(data.session.user.id);
-              
-              // Normalize tier to lowercase for a bulletproof check
-              const userTier = (profile.tier || 'free').toLowerCase();
-              
-              console.log(`[Cloud Vault] Tier detected: ${userTier} | hasCloudNotes: ${profile.hasCloudNotes}`);
-
-              // Grant access if tier is pro/ultimate OR if they have the manual add-on
-              if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate') {
-                  setHasCloudNotes(true);
-              }
-          } catch(e) {
-              console.error("[Cloud Vault] Access check failed:", e);
-          }
-       } else {
-          setUserId("local_guest_tracker");
-       }
-       setIsVerifying(false);
-    });
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+           setUserId(user.uid);
+           try {
+               const profile = await fetchUserProfile(user.uid);
+               
+               // Normalize tier to lowercase for a bulletproof check
+               const userTier = (profile.tier || 'free').toLowerCase();
+               
+               console.log(`[Cloud Vault] Tier detected: ${userTier} | hasCloudNotes: ${profile.hasCloudNotes}`);
+ 
+               // Grant access if tier is pro/ultimate OR if they have the manual add-on
+               if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate') {
+                   setHasCloudNotes(true);
+               }
+           } catch(e) {
+               console.error("[Cloud Vault] Access check failed:", e);
+           }
+        } else {
+           setUserId("local_guest_tracker");
+        }
+        setIsVerifying(false);
+     };
+     initAuth();
   }, []);
 
   useEffect(() => {

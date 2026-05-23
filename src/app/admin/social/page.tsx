@@ -199,7 +199,7 @@ export default function SocialAnalyticsDashboard() {
                         <div className="pt-6 border-t border-slate-800">
                            <div className="flex items-center justify-between mb-4">
                               <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Activity Trajectory ({timeRange})</span>
-                              <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md">+{Math.floor(Math.random() * 20 + 5)}%</span>
+                              <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md">+{plat.baseData.trends[0] % 15 + 5}%</span>
                            </div>
                            <div className="h-16 flex items-end justify-between gap-1.5 px-1">
                               {plat.baseData.trends.map((height, idx) => (

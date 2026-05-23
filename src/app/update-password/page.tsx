@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
+import { updatePassword, onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lock, ArrowRight, Loader2, Target, BrainCircuit, Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
@@ -23,12 +24,12 @@ export default function UpdatePasswordPage() {
 
   // Authentication check block for standard route handling
   useEffect(() => {
-    supabase.auth.onAuthStateChange((event, session) => {
-       if (event === 'PASSWORD_RECOVERY') {
-         // This confirms the user is authenticated via the reset link
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+       if (user) {
          setMessage({ text: "Authentication successful via recovery. You can now update your password.", type: "success" });
        }
     });
+    return () => unsubscribe();
   }, []);
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
@@ -47,15 +48,19 @@ export default function UpdatePasswordPage() {
        return setMessage({ text: "Password must contain Upper Case, Lower Case, a Number, and a Special Character (min 8 chars).", type: "error" });
     }
 
-    const { error } = await supabase.auth.updateUser({ password });
-    
-    if (error) {
-       setMessage({ text: error.message, type: "error" });
-    } else {
-       setMessage({ text: "Password Updated successfully! Securing connection to dashboard...", type: "success" });
-       setTimeout(() => {
-           window.location.href = "/dashboard";
-       }, 2000);
+    if (!auth.currentUser) {
+        setLoading(false);
+        return setMessage({ text: "No active recovery session found. Please re-initiate the recovery process.", type: "error" });
+    }
+
+    try {
+        await updatePassword(auth.currentUser, password);
+        setMessage({ text: "Password Updated successfully! Securing connection to dashboard...", type: "success" });
+        setTimeout(() => {
+            window.location.href = "/dashboard";
+        }, 2000);
+    } catch (error: any) {
+        setMessage({ text: error.message, type: "error" });
     }
     setLoading(false);
   };

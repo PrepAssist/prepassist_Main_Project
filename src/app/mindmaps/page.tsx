@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { Network, Sparkles, Loader2, Save, Download, Clock, ArrowRight, BookOpen, XCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { MindmapNode, saveMindmap, fetchUserMindmaps, UserMindmap } from "@/lib/mindmap";
 
@@ -71,14 +71,15 @@ export default function MindmapsPage() {
   const [history, setHistory] = useState<UserMindmap[]>([]);
 
   useEffect(() => {
-     supabase.auth.getUser().then(async (response: any) => {
-        const data = response.data;
-        if (data?.user) {
-           setUserId(data.user.id);
-           const cachedMaps = await fetchUserMindmaps(data.user.id);
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+           setUserId(user.uid);
+           const cachedMaps = await fetchUserMindmaps(user.uid);
            setHistory(cachedMaps);
         }
-     });
+     };
+     initAuth();
   }, []);
 
   const handleGenerate = async () => {

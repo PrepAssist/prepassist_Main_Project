@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { User, Mail, Shield, Zap, Edit3, Loader2, Key } from "lucide-react";
@@ -13,13 +13,13 @@ export default function AccountSettingsPage() {
 
    useEffect(() => {
       const getProfile = async () => {
-         const { data: { user } } = await supabase.auth.getUser();
+         const user = await getCurrentUser();
          if (user) {
-            const docSnap = await getDoc(doc(db, "users", user.id));
+            const docSnap = await getDoc(doc(db, "users", user.uid));
             setProfile({
-               name: user.user_metadata?.full_name || "PrepAssist User",
+               name: user.displayName || "PrepAssist User",
                email: user.email,
-               id: user.id,
+               id: user.uid,
                credits: docSnap.exists() ? docSnap.data().credits : 0,
                tier: docSnap.exists() ? docSnap.data().tier : 'free',
             });
@@ -92,7 +92,7 @@ export default function AccountSettingsPage() {
                      <div className="flex items-center justify-between p-4 bg-[#020617]/50 border border-white/5 rounded-2xl">
                         <div>
                            <h4 className="font-bold text-white/90">Identity Protection</h4>
-                           <p className="text-xs text-white/40 mt-1">Your password is encrypted deeply matching Supabase Core security hashes.</p>
+                           <p className="text-xs text-white/40 mt-1">Your password is encrypted deeply matching Firebase Auth core security hashes.</p>
                         </div>
                         <button disabled className="px-6 py-2.5 bg-white/5 hover:bg-white/10 text-white rounded-xl text-sm font-bold transition-colors disabled:opacity-50">Locked</button>
                      </div>

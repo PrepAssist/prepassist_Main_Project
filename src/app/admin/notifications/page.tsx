@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { adminDb as db } from "@/lib/firebase";
+import { collection, addDoc, serverTimestamp } from "firebase/firestore";
 import { Send, Bell, Loader2, Globe, Database } from "lucide-react";
 
 export default function AdminPushNotificationsPage() {
@@ -15,15 +16,14 @@ export default function AdminPushNotificationsPage() {
       if (!title || !body) return alert("System Requires a strict Title and Broadcast Body natively.");
       setIsPushing(true);
       try {
-         const { error } = await supabase.from('notifications').insert([{
+         await addDoc(collection(db, "notifications"), {
             title,
             body,
             type,
-            content_url: url || null,
-            is_read: false
-         }]);
-         
-         if (error) throw error;
+            contentUrl: url || null,
+            isRead: false,
+            createdAt: serverTimestamp()
+         });
          
          alert("Global Core Transmission Successful. Broadcast is active to all active terminals.");
          setTitle(""); setBody(""); setUrl("");
@@ -43,7 +43,7 @@ export default function AdminPushNotificationsPage() {
                   <Globe className="w-3 h-3 animate-pulse" /> Legacy Firebase Broadcast
                </div>
                <h1 className="text-3xl font-black text-white tracking-tight mb-2">Push Transmission Engine</h1>
-               <p className="text-white/50 text-sm font-medium">Bypass localized user arrays perfectly injecting raw systemic data blobs directly into the Supabase Universal 'Notifications' persistence layer.</p>
+               <p className="text-white/50 text-sm font-medium">Bypass localized user arrays perfectly injecting raw systemic data blobs directly into the Firestore Universal 'Notifications' persistence layer.</p>
             </div>
             <div className="w-16 h-16 bg-white/5 border border-white/10 rounded-2xl hidden md:flex items-center justify-center shrink-0 z-10 shadow-inner group-hover:scale-110 transition-transform">
                <Bell className="w-8 h-8 text-amber-500" />
