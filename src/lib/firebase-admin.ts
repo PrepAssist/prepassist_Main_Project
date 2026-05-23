@@ -21,6 +21,16 @@ if (!admin.apps.length) {
   }
 }
 
-export const adminDb = admin.firestore();
-export const adminAuth = admin.auth();
-export const adminStorage = admin.storage();
+let adminDb: admin.firestore.Firestore | any = null;
+let adminAuth: admin.auth.Auth | any = null;
+let adminStorage: admin.storage.Storage | any = null;
+
+try {
+  adminDb = admin.firestore();
+  adminAuth = admin.auth();
+  adminStorage = admin.storage();
+} catch (e) {
+  console.warn("Firebase Admin failed to initialize during build. Ensure FIREBASE_SERVICE_ACCOUNT_KEY is set in Vercel.");
+}
+
+export { adminDb, adminAuth, adminStorage };
