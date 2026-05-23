@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Users, X, Database, Shield, ShieldAlert, CreditCard, Save, Settings } from "lucide-react";
-import { db } from "@/lib/firebase";
+import { adminDb as db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 
 interface PrepUserModel {
@@ -26,10 +26,6 @@ export default function UserManagementCMS() {
    const [tempTier, setTempTier] = useState<"free" | "pro" | "ultimate">("free");
    const [tempCloudNotes, setTempCloudNotes] = useState<boolean>(false);
 
-   useEffect(() => {
-      fetchUsers();
-   }, []);
-
    const fetchUsers = async () => {
       setIsLoading(true);
       try {
@@ -44,6 +40,10 @@ export default function UserManagementCMS() {
       }
       setIsLoading(false);
    };
+
+   useEffect(() => {
+      fetchUsers();
+   }, []);
 
    // Invoked when an admin clicks 'Edit' on a user row
    const openEditorModal = (u: PrepUserModel) => {
@@ -104,7 +104,7 @@ export default function UserManagementCMS() {
                <table className="w-full text-left text-sm text-slate-700">
                   <thead className="bg-slate-50 text-slate-500 font-black uppercase tracking-widest text-[10px]">
                      <tr>
-                        <th className="px-6 py-5 border-b border-slate-100">Supabase Node ID</th>
+                        <th className="px-6 py-5 border-b border-slate-100">Firebase Node ID</th>
                         <th className="px-6 py-5 border-b border-slate-100">Registered Email</th>
                         <th className="px-6 py-5 border-b border-slate-100">Role</th>
                         <th className="px-6 py-5 border-b border-slate-100">AI Credit Ledger</th>

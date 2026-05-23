@@ -4,17 +4,24 @@ import { usePathname } from "next/navigation";
 import Link from "next/link";
 import { User, CreditCard, Shield, Settings, Bell, Zap } from "lucide-react";
 
+interface NavLinkProps {
+   href: string;
+   icon: React.ElementType;
+   label: string;
+   pathname: string;
+}
+
+const NavLink = ({ href, icon: Icon, label, pathname }: NavLinkProps) => {
+   const isActive = pathname === href;
+   return (
+      <Link href={href} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all ${isActive ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/20' : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'}`}>
+         <Icon className="w-5 h-5" /> {label}
+      </Link>
+   );
+};
+
 export default function AccountSettingsLayout({ children }: { children: React.ReactNode }) {
    const pathname = usePathname() || "";
-
-   const NavLink = ({ href, icon: Icon, label }: any) => {
-      const isActive = pathname === href;
-      return (
-         <Link href={href} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all ${isActive ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/20' : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'}`}>
-            <Icon className="w-5 h-5" /> {label}
-         </Link>
-      );
-   };
 
    return (
       <div className="min-h-screen bg-[#020617] p-6 lg:p-12 relative overflow-hidden">
@@ -34,11 +41,11 @@ export default function AccountSettingsLayout({ children }: { children: React.Re
                   </div>
                   
                   <nav className="space-y-1">
-                     <NavLink href="/account/settings" icon={User} label="Profile Coordinates" />
-                     <NavLink href="/account/payments" icon={CreditCard} label="Payments Made" />
-                     <NavLink href="/account/usage" icon={Zap} label="Core API Telemetry" />
-                     <NavLink href="/account/notifications" icon={Bell} label="System Transmissions" />
-                     <NavLink href="/account/billing" icon={CreditCard} label="Upgrade Native Tier" />
+                     <NavLink href="/account/settings" icon={User} label="Profile Coordinates" pathname={pathname} />
+                     <NavLink href="/account/payments" icon={CreditCard} label="Payments Made" pathname={pathname} />
+                     <NavLink href="/account/usage" icon={Zap} label="Core API Telemetry" pathname={pathname} />
+                     <NavLink href="/account/notifications" icon={Bell} label="System Transmissions" pathname={pathname} />
+                     <NavLink href="/account/billing" icon={CreditCard} label="Upgrade Native Tier" pathname={pathname} />
                   </nav>
                </aside>
 

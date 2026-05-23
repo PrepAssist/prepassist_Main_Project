@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { fetchQuestions, Question } from "@/lib/questions";
 import { formatUPSC } from "@/lib/formatUPSC";
 import { Loader2, ListChecks, ChevronRight, ChevronLeft, CheckCircle2, XCircle, FileText, BrainCircuit, Lock } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
 
@@ -23,22 +23,17 @@ export default function UserQuestionBank() {
   const [isLockedOut, setIsLockedOut] = useState<boolean>(false);
   const [activeLanguage, setActiveLanguage] = useState<"English" | "Hindi">("English");
 
-  useEffect(() => {
-    loadLibrary(activeLanguage);
-    initializeUser();
-  }, [activeLanguage]);
-
   const initializeUser = async () => {
-     const { data: { user } } = await supabase.auth.getUser();
+     const user = await getCurrentUser();
      if (user) {
-        setUserId(user.id);
+        setUserId(user.uid);
         try {
-           const profile = await fetchUserProfile(user.id);
+           const profile = await fetchUserProfile(user.uid);
            setUserTier(profile.tier || 'free');
 
            if (profile.tier === 'free') {
               const dateKey = new Date().toISOString().split('T')[0];
-              const localKey = `qbank_attempts_${dateKey}_${user.id}`;
+              const localKey = `qbank_attempts_${dateKey}_${user.uid}`;
               const count = parseInt(localStorage.getItem(localKey) || '0');
               setAttemptCount(count);
               if (count >= 20) {
@@ -58,6 +53,11 @@ export default function UserQuestionBank() {
     setSelectedOption(null);
     setIsRevealed(false);
   };
+
+  useEffect(() => {
+    loadLibrary(activeLanguage);
+    initializeUser();
+  }, [activeLanguage]);
 
   const handleSelect = (option: string) => {
      if (isRevealed) return;

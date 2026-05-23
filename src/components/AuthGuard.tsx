@@ -2,116 +2,90 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { supabase } from "@/lib/supabase";
 import { Loader2 } from "lucide-react";
 import { isAdminEmail } from "@/lib/rbac";
 import { doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { db, auth, adminAuth, adminDb } from "@/lib/firebase";
+import { onAuthStateChanged, User } from "firebase/auth";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() || "";
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
+  const [adminAuthResolved, setAdminAuthResolved] = useState(false);
 
   // The explicitly public pages that completely bypass Authentication locking rules natively.
   const publicRoutes = ["/", "/login", "/admin/login", "/pricing"];
 
   useEffect(() => {
-    const strictAuthCheck = async () => {
-       try {
-          // Robust Session Recovery natively for Web & Mobile
-          const { data, error } = await supabase.auth.getSession();
-          let session = data?.session;
+    const unsubAuth = onAuthStateChanged(auth, (u) => {
+       setUser(u);
+       setAuthResolved(true);
+    });
+    const unsubAdmin = onAuthStateChanged(adminAuth, (u) => {
+       setAdminUser(u);
+       setAdminAuthResolved(true);
+    });
+    return () => { unsubAuth(); unsubAdmin(); };
+  }, []);
 
-          // If getSession is null, try refreshing once to be absolutely sure before lockout
-          if (!session) {
-             const { data: refreshData } = await supabase.auth.refreshSession();
-             session = refreshData?.session;
-          }
-          
-          if (session) {
-             const email = session.user?.email;
-             let userIsAdmin = isAdminEmail(email);
+  useEffect(() => {
+    if (!authResolved || !adminAuthResolved) return;
 
-             if (pathname.startsWith("/admin") && !userIsAdmin && pathname !== "/admin/login") {
-                try {
-                   const userDoc = await getDoc(doc(db, "users", session.user.id));
-                   if (userDoc.exists() && userDoc.data()?.role === "admin") {
-                      userIsAdmin = true;
-                   }
-                } catch (e) {}
+    const checkAccess = async () => {
+      const isPublic = publicRoutes.includes(pathname);
+      const isAdminRoute = pathname.startsWith("/admin");
 
-                if (!userIsAdmin) {
-                   router.push("/admin/login");
-                   return;
-                }
-             }
-             
-             if (pathname === "/admin/login" && userIsAdmin) {
-                router.push("/admin");
-                return;
-             }
+      if (isAdminRoute) {
+        if (pathname === "/admin/login") {
+           if (adminUser) {
+              router.push("/admin");
+              setIsAuthenticated(true);
+           }
+           return;
+        }
 
-             setIsAuthenticated(true);
-          } else {
-             // Final Verification: Only logout if we are absolutely sure there is no local token
-             setIsAuthenticated(false);
-             if (!publicRoutes.includes(pathname)) {
-                if (pathname.startsWith("/admin")) {
-                   router.push("/admin/login");
-                } else {
-                   router.push("/login");
-                }
-             }
-          }
-       } catch (err) {
-          console.error("Auth Guard Error Payload", err);
-          setIsAuthenticated(false);
-          if (!publicRoutes.includes(pathname)) router.push("/login");
-       }
-    };
-
-    strictAuthCheck();
-
-    const { data: authData } = supabase.auth.onAuthStateChange(async (_event: any, session: any) => {
-       if (session) {
-          const email = session.user?.email;
-          let userIsAdmin = isAdminEmail(email);
-
-          if (pathname.startsWith("/admin") && !userIsAdmin && pathname !== "/admin/login") {
+        if (adminUser) {
+           let userIsAdmin = isAdminEmail(adminUser.email);
+           if (!userIsAdmin) {
              try {
-                const userDoc = await getDoc(doc(db, "users", session.user.id));
+                const userDoc = await getDoc(doc(adminDb, "users", adminUser.uid));
                 if (userDoc.exists() && userDoc.data()?.role === "admin") {
-                   userIsAdmin = true;
+                  userIsAdmin = true;
                 }
              } catch (e) {}
-
-             if (!userIsAdmin) {
-                router.push("/admin/login");
-                return;
-             }
-          }
-          // Allowing Admins to access both portals natively without lockout
-
-          setIsAuthenticated(true);
-       } else {
-          setIsAuthenticated(false);
-          if (!publicRoutes.includes(pathname)) {
-             if (pathname.startsWith("/admin")) {
-                router.push("/admin/login");
-             } else {
-                router.push("/login");
-             }
-          }
-       }
-    });
-
-    return () => {
-        if (authData?.subscription) {
-            authData.subscription.unsubscribe();
+           }
+           
+           if (!userIsAdmin) {
+             router.push("/admin/login");
+             setIsAuthenticated(false);
+           } else {
+             setIsAuthenticated(true);
+           }
+        } else {
+           if (!isPublic) {
+             router.push("/admin/login");
+             setIsAuthenticated(false);
+           }
         }
+      } else {
+        // Non-admin route
+        if (user) {
+           setIsAuthenticated(true);
+        } else {
+           if (!isPublic) {
+             router.push("/login");
+             setIsAuthenticated(false);
+           }
+        }
+      }
     };
-  }, [pathname, router]);
+
+    checkAccess();
+  }, [pathname, user, adminUser, authResolved, adminAuthResolved, router]);
 
   // Pass-through explicitly if route is inherently public natively (Landing Page / Login Page)
   if (publicRoutes.includes(pathname)) {

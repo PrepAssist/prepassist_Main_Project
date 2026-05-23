@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
 import { Send, UploadCloud, Database, Sparkles, Loader2, Key, Clock, ArrowRight, BookOpen, Plus, Network, XCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { fetchRagHistory, saveRagHistory, RAGHistoryEntry } from "@/lib/rag_history";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS } from "@/lib/cloud_notes";
@@ -33,12 +33,14 @@ export default function RAGNotesPage() {
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }: any) => {
-       if (data.session?.user) {
-         setUserId(data.session.user.id);
-         loadHistory(data.session.user.id);
+    const initAuth = async () => {
+       const user = await getCurrentUser();
+       if (user) {
+         setUserId(user.uid);
+         loadHistory(user.uid);
        }
-    });
+    };
+    initAuth();
   }, []);
 
   const loadHistory = async (uid: string) => {

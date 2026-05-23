@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
-import { supabase } from '@/lib/supabase';
+
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 
@@ -11,8 +11,14 @@ export async function POST(req: Request) {
       
       if (!token) return NextResponse.json({ error: "Missing Security Token" }, { status: 401 });
 
-      const { data: { user } } = await supabase.auth.getUser(token);
-      if (!user) return NextResponse.json({ error: "Unauthenticated Node." }, { status: 401 });
+      let user;
+      try {
+          const { adminAuth } = await import('@/lib/firebase-admin');
+          const decodedToken = await adminAuth.verifyIdToken(token);
+          user = { id: decodedToken.uid };
+      } catch (e) {
+          return NextResponse.json({ error: "Unauthenticated Node." }, { status: 401 });
+      }
 
       const userDoc = await getDoc(doc(db, "users", user.id));
       if (!userDoc.exists() || userDoc.data().role !== "admin") {
@@ -25,20 +31,22 @@ export async function POST(req: Request) {
          return NextResponse.json({ error: "Missing Target Text or Subject Array (Requires 20+ chars)." }, { status: 400 });
       }
 
-      // Automatically construct the Native 768-Dimensional Vector
+      // Automatically construct the Native Vector
       const vector = await generateUPSCIdentity(text);
 
-      // Push securely to the Supabase Global Postgres Vector Table
-      const { error } = await supabase.from('reference_materials').insert({
-         content: text,
-         subject: subject.toLowerCase(),
-         embedding: vector 
-      });
-
-      if (error) {
-         console.error("Supabase Database Blocked the transaction:", error);
-         return NextResponse.json({ error: `Supabase Core Rejection: ${error.message}` }, { status: 500 });
-      }
+      // Push securely to the Pinecone Global Memory Array
+      const { pinecone } = await import('@/lib/pinecone');
+      const index = pinecone.index('reference-materials');
+      await index.upsert({ records: [{
+         id: crypto.randomUUID(),
+         values: vector,
+         metadata: {
+            content: text,
+            subject: subject.toLowerCase(),
+            timestamp: new Date().toISOString(),
+            type: 'reference_material'
+         }
+      }]});
 
       return NextResponse.json({ success: true, message: "Text Matrix Successfully Appended to Global Memory Array." });
 

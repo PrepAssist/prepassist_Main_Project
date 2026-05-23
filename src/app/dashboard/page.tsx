@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, Suspense } from "react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { motion } from "framer-motion";
 import { FileText, Target, Activity, ArrowRight, BrainCircuit, PenTool, Globe, Cloud, Network, Megaphone, ShieldAlert, Layers } from "lucide-react";
 import Link from "next/link";
@@ -31,14 +31,14 @@ function DashboardContent() {
   const router = useRouter();
 
   useEffect(() => {
-     const getUser = async () => {
-        const { data: { user } } = await supabase.auth.getUser();
+     const fetchUser = async () => {
+        const user = await getCurrentUser();
         if (user) {
-           setUserName(user.user_metadata?.full_name || user.email?.split("@")[0] || "User");
-           setUserId(user.id);
+           setUserName(user.displayName || user.email?.split("@")[0] || "User");
+           setUserId(user.uid);
         }
      };
-     getUser();
+     fetchUser();
      fetchNotices(3).then(setNotices);
      fetchFlashcards("English", 10).then(setFlashcards);
   }, []);

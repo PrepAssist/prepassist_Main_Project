@@ -130,7 +130,7 @@ export default function CalendarPage() {
 
   const saveTask = () => {
     // If To Date is before From Date, fix it
-    let finalStart = formStartDate;
+    const finalStart = formStartDate;
     let finalEnd = formEndDate;
     if (finalEnd < finalStart) {
       finalEnd = finalStart;

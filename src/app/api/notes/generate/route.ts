@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+
 
 export async function POST(req: Request) {
   try {
@@ -21,42 +21,22 @@ export async function POST(req: Request) {
     // --- PHASE 1 & 2: RAG EMBEDDING & RETRIEVAL ---
     let contextPassages = "";
     try {
-       // Authenticate Supabase for Vector DB matching
-       const supabase = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-       );
-
-       // 1. Generate Semantic Embedding Vector of the User's Topic using OpenRouter
-       const embRes = await fetch("https://openrouter.ai/api/v1/embeddings", {
-          method: "POST",
-          headers: {
-             "Authorization": `Bearer ${openRouterKey}`,
-             "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-             model: "openai/text-embedding-3-small", 
-             input: topic
-          })
+       // 1. Generate Semantic Embedding Vector of the User's Topic using Google Embeddings
+       const { generateUPSCIdentity } = await import('@/lib/ai/google-embeddings');
+       const queryVector = await generateUPSCIdentity(topic);
+       
+       // 2. Perform Pinecone Similarity Search
+       const { pinecone } = await import('@/lib/pinecone');
+       const index = pinecone.index('reference-materials');
+       const searchResults = await index.query({
+          vector: queryVector,
+          topK: 3,
+          includeMetadata: true
        });
        
-       if (embRes.ok) {
-          const embData = await embRes.json();
-          const queryVector = embData.data[0].embedding;
-          
-          // 2. Perform Supabase pgvector Similarity Search
-          const { data: documents, error } = await supabase.rpc('match_knowledge', {
-             query_embedding: queryVector,
-             match_threshold: 0.60,
-             match_count: 3
-          });
-          
-          if (!error && documents && documents.length > 0) {
-             contextPassages = documents.map((d: any) => d.content).join("\n\n---\n\n");
-          } else if (error) {
-             // Silently trap schema errors if the user hasn't executed the SQL script yet.
-             console.warn("Supabase RAG RPC Error - Table likely missing. Fallback logic intact.");
-          }
+       const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.60);
+       if (matches && matches.length > 0) {
+          contextPassages = matches.map((d: any) => d.metadata?.content).join("\n\n---\n\n");
        }
     } catch (e) {
        console.warn("RAG Context Extraction Pipeline failed. Defaulting to Generative Fallback.");

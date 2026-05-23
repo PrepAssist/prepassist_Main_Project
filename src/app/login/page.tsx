@@ -1,7 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
+import { auth, db } from "@/lib/firebase";
+import { 
+  signInWithEmailAndPassword, 
+  createUserWithEmailAndPassword, 
+  sendPasswordResetEmail, 
+  signInWithPopup, 
+  GoogleAuthProvider,
+  updateProfile
+} from "firebase/auth";
+import { doc, setDoc, getDoc } from "firebase/firestore";
 import { isAdminEmail } from "@/lib/rbac";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, Lock, ArrowRight, Loader2, User, Phone, MapPin, Eye, EyeOff, BrainCircuit, Target } from "lucide-react";
@@ -46,64 +55,86 @@ export default function LoginPage() {
     setLoading(true);
     setMessage({ text: "", type: "" });
     
-    if (isLogin) {
-      if (isAdminEmail(email)) {
-         setLoading(false);
-         return setMessage({ text: "System Conflict: Administrative accounts must exclusively authenticate via the dedicated Admin Gateway.", type: "error" });
-      }
-
-      // Direct Authentication Array
-      const { error } = await supabase.auth.signInWithPassword({ email, password });
-      if (error) setMessage({ text: error.message, type: "error" });
-      else window.location.href = "/dashboard";
-    } else {
-      // Deep Structural Registration Logic passing Metadata instantly
-      if (password !== confirmPassword) {
-         setLoading(false);
-         return setMessage({ text: "Passwords do not match.", type: "error" });
-      }
-
-      const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
-      if (!passwordRegex.test(password)) {
-         setLoading(false);
-         return setMessage({ text: "Password must contain Upper Case, Lower Case, a Number, and a Special Character (min 8 chars).", type: "error" });
-      }
-
-      const { data, error } = await supabase.auth.signUp({ 
-        email, 
-        password,
-        options: {
-           data: {
-              full_name: fullName,
-              phone_number: phoneNumber,
-              city: city
-           }
+    try {
+      if (isLogin) {
+        if (isAdminEmail(email)) {
+           setLoading(false);
+           return setMessage({ text: "System Conflict: Administrative accounts must exclusively authenticate via the dedicated Admin Gateway.", type: "error" });
         }
-      });
-      
-      if (error) {
-         setMessage({ text: error.message, type: "error" });
+
+        // Direct Authentication Array via Firebase
+        await signInWithEmailAndPassword(auth, email, password);
+        window.location.href = "/dashboard";
       } else {
-         if (data.session) {
-            window.location.href = "/dashboard";
-         } else {
-            setMessage({ text: "Registration completely successful! The system has mapped your metadata. You may now Sign In natively.", type: "success" });
-            setIsLogin(true); // Switch smoothly back to view
-         }
+        // Deep Structural Registration Logic passing Metadata instantly
+        if (password !== confirmPassword) {
+           setLoading(false);
+           return setMessage({ text: "Passwords do not match.", type: "error" });
+        }
+
+        const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
+        if (!passwordRegex.test(password)) {
+           setLoading(false);
+           return setMessage({ text: "Password must contain Upper Case, Lower Case, a Number, and a Special Character (min 8 chars).", type: "error" });
+        }
+
+        const { user } = await createUserWithEmailAndPassword(auth, email, password);
+        
+        // Update Firebase Auth Profile
+        await updateProfile(user, { displayName: fullName });
+
+        // Initialize Firestore Profile
+        await setDoc(doc(db, "users", user.uid), {
+           userId: user.uid,
+           email: user.email,
+           fullName: fullName,
+           phoneNumber: phoneNumber,
+           city: city,
+           credits: 10,
+           tier: "free",
+           role: "student",
+           createdAt: new Date().toISOString()
+        });
+        
+        window.location.href = "/dashboard";
       }
+    } catch (error: any) {
+      console.error("Auth Error:", error);
+      let errorMessage = error.message;
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+        errorMessage = "Invalid login credentials. Please check your email and password.";
+      }
+      setMessage({ text: errorMessage, type: "error" });
+    } finally {
+      setLoading(false);
     }
-    
-    setLoading(false);
   };
 
   const handleGoogleLogin = async () => {
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: `${window.location.origin}/dashboard`
+    try {
+      const provider = new GoogleAuthProvider();
+      const { user } = await signInWithPopup(auth, provider);
+      
+      // Check if Firestore profile exists, if not create it
+      const profileRef = doc(db, "users", user.uid);
+      const profileSnap = await getDoc(profileRef);
+      
+      if (!profileSnap.exists()) {
+        await setDoc(profileRef, {
+           userId: user.uid,
+           email: user.email,
+           fullName: user.displayName || "",
+           credits: 10,
+           tier: "free",
+           role: "student",
+           createdAt: new Date().toISOString()
+        });
       }
-    });
-    if (error) setMessage({ text: error.message, type: "error" });
+      
+      window.location.href = "/dashboard";
+    } catch (error: any) {
+      setMessage({ text: error.message, type: "error" });
+    }
   };
 
   const handleForgotPassword = async (e: React.FormEvent) => {
@@ -113,16 +144,16 @@ export default function LoginPage() {
     }
     setLoading(true);
     setMessage({ text: "", type: "" });
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-       redirectTo: `${window.location.origin}/update-password`
-    });
-    
-    if (error) {
-       setMessage({ text: error.message, type: "error" });
-    } else {
-       setMessage({ text: "Information received. If the email is registered, a password reset link has been dispatched.", type: "success" });
+    try {
+      await sendPasswordResetEmail(auth, email, {
+         url: `${window.location.origin}/login`
+      });
+      setMessage({ text: "Information received. If the email is registered, a password reset link has been dispatched.", type: "success" });
+    } catch (error: any) {
+      setMessage({ text: error.message, type: "error" });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (

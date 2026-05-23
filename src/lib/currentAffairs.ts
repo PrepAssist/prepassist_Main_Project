@@ -1,4 +1,5 @@
-import { supabase } from "./supabase";
+import { db } from "./firebase";
+import { collection, addDoc, getDocs, query, where, orderBy, limit, deleteDoc, doc, serverTimestamp, writeBatch } from "firebase/firestore";
 
 export interface CurrentAffair {
   id?: string;
@@ -14,16 +15,16 @@ export const addCurrentAffair = async (affair: Omit<CurrentAffair, 'id' | 'creat
   try {
     const formattedTags = (affair.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
     
-    const { data, error } = await supabase.from('current_affairs').insert([{
+    const docRef = await addDoc(collection(db, "current_affairs"), {
       title: affair.title,
       source: affair.source,
       content: affair.content,
       tags: formattedTags,
-      publish_date: affair.publishDate
-    }]).select();
+      publishDate: affair.publishDate,
+      createdAt: serverTimestamp()
+    });
     
-    if (error) throw error;
-    return data[0].id;
+    return docRef.id;
   } catch (error) {
     console.error("Error pushing Current Affair to DB:", error);
     throw error;
@@ -32,17 +33,21 @@ export const addCurrentAffair = async (affair: Omit<CurrentAffair, 'id' | 'creat
 
 export const bulkAddCurrentAffairs = async (affairs: Omit<CurrentAffair, 'id' | 'createdAt'>[]) => {
   try {
-    const formattedPayload = affairs.map(affair => ({
-        title: affair.title || "Untitled UPSC Extraction",
-        content: affair.content || "",
-        source: affair.source || "Unknown Publication",
-        tags: (affair.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean),
-        publish_date: affair.publishDate
-    }));
+    const batch = writeBatch(db);
+    
+    affairs.forEach(affair => {
+        const docRef = doc(collection(db, "current_affairs"));
+        batch.set(docRef, {
+            title: affair.title || "Untitled UPSC Extraction",
+            content: affair.content || "",
+            source: affair.source || "Unknown Publication",
+            tags: (affair.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean),
+            publishDate: affair.publishDate,
+            createdAt: serverTimestamp()
+        });
+    });
 
-    const { error } = await supabase.from('current_affairs').insert(formattedPayload);
-
-    if (error) throw error;
+    await batch.commit();
   } catch (error) {
     console.error("Error pushing batch Current Affairs to DB:", error);
     throw error;
@@ -51,21 +56,16 @@ export const bulkAddCurrentAffairs = async (affairs: Omit<CurrentAffair, 'id' | 
 
 export const fetchRecentCurrentAffairs = async (maxResults: number = 10) => {
   try {
-    const { data, error } = await supabase.from('current_affairs')
-       .select('*')
-       .order('created_at', { ascending: false })
-       .limit(maxResults);
-       
-    if (error) throw error;
+    const q = query(
+      collection(db, "current_affairs"), 
+      orderBy("createdAt", "desc"), 
+      limit(maxResults)
+    );
+    const snap = await getDocs(q);
     
-    return (data || []).map(d => ({
+    return snap.docs.map(d => ({
        id: d.id,
-       title: d.title,
-       source: d.source,
-       content: d.content,
-       tags: d.tags || [],
-       publishDate: d.publish_date,
-       createdAt: d.created_at
+       ...d.data()
     })) as CurrentAffair[];
   } catch (error) {
     console.error("Error fetching Current Affairs:", error);
@@ -75,22 +75,45 @@ export const fetchRecentCurrentAffairs = async (maxResults: number = 10) => {
 
 export const fetchAffairsByDate = async (dateStr: string): Promise<CurrentAffair[]> => {
   try {
-    const { data, error } = await supabase.from('current_affairs')
-       .select('*')
-       .eq('publish_date', dateStr)
-       .order('created_at', { ascending: false });
-       
-    if (error) throw error;
+    console.log(`[browser] Initiating Firestore Query for publishDate: ${dateStr}`);
+    
+    // Primary query: strictly match YYYY-MM-DD format
+    const q = query(
+      collection(db, "current_affairs"),
+      where("publishDate", "==", dateStr)
+    );
+    const snap = await getDocs(q);
 
-    return (data || []).map(d => ({
+    let results = snap.docs.map(d => ({
        id: d.id,
-       title: d.title,
-       source: d.source,
-       content: d.content,
-       tags: d.tags || [],
-       publishDate: d.publish_date,
-       createdAt: d.created_at
+       ...d.data()
     })) as CurrentAffair[];
+
+    // Fallback query: If no results found, try DD/MM/YYYY format (common in legacy data)
+    if (results.length === 0 && dateStr.includes('-')) {
+       const [y, m, d] = dateStr.split('-');
+       const fallbackDate = `${d}/${m}/${y}`;
+       console.log(`[browser] No records for ${dateStr}. Attempting legacy fallback: ${fallbackDate}`);
+       
+       const qFallback = query(
+          collection(db, "current_affairs"),
+          where("publishDate", "==", fallbackDate)
+       );
+       const snapFallback = await getDocs(qFallback);
+       results = snapFallback.docs.map(d => ({
+          id: d.id,
+          ...d.data()
+       })) as CurrentAffair[];
+    }
+
+    console.log(`[browser] Query complete. Found ${results.length} articles.`);
+
+    // Sort in memory to avoid requiring a composite index in Firestore
+    return results.sort((a, b) => {
+      const timeA = a.createdAt?.seconds || 0;
+      const timeB = b.createdAt?.seconds || 0;
+      return timeB - timeA;
+    });
   } catch (error) {
     console.error("Error fetching affairs by date: ", error);
     return [];
@@ -100,8 +123,7 @@ export const fetchAffairsByDate = async (dateStr: string): Promise<CurrentAffair
 export const deleteCurrentAffair = async (id: string) => {
   if (!id) throw new Error("Missing ID for deletion directive.");
   try {
-    const { error } = await supabase.from('current_affairs').delete().eq('id', id);
-    if (error) throw error;
+    await deleteDoc(doc(db, "current_affairs", id));
   } catch (error) {
     console.error("Error destroying Current Affair Payload:", error);
     throw error;

@@ -4,7 +4,7 @@ import { useState, use, useEffect } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
 import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2 } from "lucide-react";
 import Image from "next/image";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
 import imageCompression from 'browser-image-compression';
@@ -32,9 +32,9 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   useEffect(() => {
      let unsub = () => {};
      const loadHistory = async () => {
-        const { data: { user } } = await supabase.auth.getUser();
+        const user = await getCurrentUser();
         if (user) {
-           const q = query(collection(db, "users", user.id, "xray_history"), orderBy("createdAt", "desc"));
+           const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
            unsub = onSnapshot(q, (snap) => {
               const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
               // Client-side filtering deliberately avoids Firebase Composite Index requirements
@@ -89,7 +89,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     setParsedData(null);
     
     try {
-      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      const { data: { session }, error: sessionError } = await getCurrentUser();
       if (sessionError || !session?.access_token) {
          alert("Secure User Token missing. Please reload your dashboard.");
          setIsUploading(false);

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
-import { supabase } from '@/lib/supabase';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 // Native Fallback Engine Initialization
@@ -15,32 +14,36 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Sentence not provided.' }, { status: 400 });
     }
 
-    // Phase 1: Native Vector Searching globally against pre-seeded exact matrices.
+    // Phase 1: Native Pinecone Vector Searching globally against pre-seeded exact matrices.
     try {
       const targetVector = await generateUPSCIdentity(sentence);
-      const { data, error } = await supabase.rpc('match_xray_references', {
-        query_embedding: targetVector,
-        match_threshold: 0.80, 
-        match_count: 1
-      });
+      const { pinecone } = await import('@/lib/pinecone');
+      const index = pinecone.index('reference-materials');
 
-      if (!error && data && data.length > 0) {
-        const match = data[0];
+      const searchResults = await index.query({
+         vector: targetVector,
+         topK: 1,
+         includeMetadata: true
+      });
+      const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.80);
+
+      if (matches && matches.length > 0) {
+        const match: any = matches[0].metadata;
         return NextResponse.json({
           match: true,
-          similarity: match.similarity,
-          deep_dive: match.deep_dive,
-          current_affairs: match.current_affairs,
-          prelims_practice: match.prelims_practice,
-          history: "Pre-seeded historical data unavailable. Relies on static semantic arrays.",
-          references: "Refer to core UPSC textbooks or official Constitutional provisions."
+          similarity: matches[0].score,
+          deep_dive: match.deep_dive || match.content || "N/A",
+          current_affairs: match.current_affairs || "N/A",
+          prelims_practice: match.prelims_practice || "N/A",
+          history: match.history || "Pre-seeded historical data unavailable.",
+          references: match.references || "Refer to core UPSC textbooks or official Constitutional provisions."
         });
       }
     } catch (e) {
-      console.log("Vector DB Miss/Error. Triggering Generative AI Fallback Engine.", e);
+      console.log("Pinecone Search Miss/Error. Triggering Generative AI Fallback Engine.", e);
     }
 
-    // Phase 2: Generative AI Dynamic Synthesis (If Supabase misses or errors out)
+    // Phase 2: Generative AI Dynamic Synthesis (If Pinecone misses or errors out)
     if (!apiKey) {
       return NextResponse.json({ error: 'Native Google API Credentials missing for fallback generator.' }, { status: 500 });
     }

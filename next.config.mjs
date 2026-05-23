@@ -1,10 +1,24 @@
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
   typescript: {
     ignoreBuildErrors: true,
+  },
+  images: {
+    qualities: [100, 75],
+  },
+  /**
+   * Explicitly jailing Turbopack watcher to the project root.
+   * This silences the multiple-lockfile warning and prevents the server 
+   * from recursively watching the parent directory, which causes hangs.
+   */
+  turbopack: {
+    root: __dirname,
   },
   async headers() {
     return [

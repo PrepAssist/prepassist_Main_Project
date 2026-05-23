@@ -5,7 +5,7 @@ import { useState, useEffect, useRef } from "react";
 import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { 
   CloudNote, fetchCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS 
@@ -32,6 +32,7 @@ const RichTextEditor = ({ value, onChange, placeholder, className }: { value: st
         />
     )
 };
+
 export default function NotesTracker() {
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [userId, setUserId] = useState<string>(""); 
@@ -68,6 +69,7 @@ export default function NotesTracker() {
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
   const [isAddCoreModalOpen, setIsAddCoreModalOpen] = useState(false);
   const [newCoreSubject, setNewCoreSubject] = useState("");
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -80,13 +82,16 @@ export default function NotesTracker() {
   ];
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }: any) => {
-       if (data.session?.user) {
-          setUserId(data.session.user.id);
-       } else {
-          setUserId("local_guest_tracker");
-       }
-    });
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+           setUserId(user.uid);
+        } else {
+           setUserId("local_guest_tracker");
+        }
+        setIsAuthLoading(false);
+     };
+     initAuth();
   }, []);
 
   useEffect(() => {
@@ -120,7 +125,7 @@ export default function NotesTracker() {
   };
 
   const handleSortNotes = (notes: CloudNote[]) => {
-     let sorted = [...notes];
+     const sorted = [...notes];
      if (sortOption === 'newest') sorted.sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
      if (sortOption === 'az') sorted.sort((a,b) => a.title.localeCompare(b.title));
      if (sortOption === 'sync') sorted.sort((a,b) => (b.lastSyncDate || 0) - (a.lastSyncDate || 0));

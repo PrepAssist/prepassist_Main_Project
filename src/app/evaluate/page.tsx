@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, FileText, AlertCircle, Loader2, ArrowUpCircle, PenTool, Lightbulb, Flame, Award, BookOpen, Clock, RotateCcw, Image as ImageIcon, Check, XCircle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { fetchMainsQuestionById } from "@/lib/mains-questions";
 import { Suspense } from "react";
@@ -30,10 +30,11 @@ function MainsEvaluationContent() {
   const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
-     supabase.auth.getUser().then((response: any) => {
-        const data = response.data;
-        if (data?.user) setUserId(data.user.id);
-     });
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) setUserId(user.uid);
+     };
+     initAuth();
 
      // Natively extract routed Core Question via dynamic ID references securely to bypass Raw String URI crashes
      const mainsId = searchParams.get('mains_id');

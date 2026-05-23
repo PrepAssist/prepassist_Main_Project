@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bookmark, Globe, ArrowRight, Link as LinkIcon, Trash2, X, XCircle, FileText, Loader2, BookOpen, Plus, Search, CheckCircle2 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { fetchSavedWebsites, addSavedWebsite, deleteSavedWebsite, SavedWebsite } from "@/lib/saved_articles";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
 
@@ -29,13 +29,15 @@ export default function SavedArticlesPage() {
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }: any) => {
-       if (data.session?.user) {
-          setUserId(data.session.user.id);
+    const initAuth = async () => {
+       const user = await getCurrentUser();
+       if (user) {
+          setUserId(user.uid);
        } else {
           setUserId("local_guest_tracker");
        }
-    });
+    };
+    initAuth();
   }, []);
 
   useEffect(() => {

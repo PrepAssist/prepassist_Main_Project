@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, X, Send, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 
 export default function SupportWidget() {
   const [isOpen, setIsOpen] = useState(false);
@@ -17,10 +17,10 @@ export default function SupportWidget() {
   const [message, setMessage] = useState<string>("");
 
   useEffect(() => {
-     supabase.auth.getUser().then(({data}) => {
-        if (data.user) {
-           setUserEmail(data.user.email || "No Email Bound");
-           setUserName(data.user.user_metadata?.full_name || data.user.email?.split('@')[0] || "Unknown Client");
+     getCurrentUser().then(user => {
+        if (user) {
+           setUserEmail(user.email || "No Email Bound");
+           setUserName(user.displayName || user.email?.split('@')[0] || "Unknown Client");
         }
      });
   }, []);

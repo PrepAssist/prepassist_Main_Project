@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { getCurrentUser } from "@/lib/auth";
 import { Bell, Loader2, ArrowRight, LayoutList, FileText, CheckCircle2 } from "lucide-react";
 import { motion } from "framer-motion";
 
@@ -12,13 +12,13 @@ export default function UserNotificationsPage() {
    useEffect(() => {
       const fetchNotifications = async () => {
          try {
-            const { data, error } = await supabase
-               .from('notifications')
-               .select('*')
-               .order('created_at', { ascending: false });
-               
-            if (error) throw error;
+            const { collection, getDocs, query, orderBy } = await import("firebase/firestore");
+            const { db } = await import("@/lib/firebase");
             
+            const q = query(collection(db, 'notifications'), orderBy('created_at', 'desc'));
+            const querySnapshot = await getDocs(q);
+            const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                
             setNotifications(data || []);
             
             // Mark all physically extracted arrays as explicitly "Local Read" natively bypassing DB state
@@ -62,7 +62,7 @@ export default function UserNotificationsPage() {
                {loading ? (
                    <div className="p-20 text-center flex flex-col items-center justify-center text-white/50">
                       <Loader2 className="w-8 h-8 animate-spin mb-4 text-indigo-500" />
-                      <p className="text-xs uppercase tracking-widest font-black">Syncing Supabase Transmissions...</p>
+                      <p className="text-xs uppercase tracking-widest font-black">Syncing Firestore Transmissions...</p>
                    </div>
                ) : notifications.length === 0 ? (
                   <div className="p-20 text-center flex flex-col items-center justify-center">

@@ -84,7 +84,7 @@ ${extractedText}`;
     if (!response.ok) throw new Error("AI Clean-Up failed: " + response.statusText);
     const data = await response.json();
     
-    let resultText = data.choices[0]?.message?.content?.trim() || "";
+    const resultText = data.choices[0]?.message?.content?.trim() || "";
     
     return NextResponse.json({ text: resultText });
       

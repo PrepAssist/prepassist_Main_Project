@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
-import { supabase } from '@/lib/supabase';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { deductCredit } from '@/lib/credits';
 import { db } from '@/lib/firebase';
@@ -19,9 +18,12 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Fatal Security Alert: Absolute Identity Missing." }, { status: 401 });
     }
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    
-    if (authError || !user) {
+    let user;
+    try {
+        const { adminAuth } = await import('@/lib/firebase-admin');
+        const decodedToken = await adminAuth.verifyIdToken(token);
+        user = { id: decodedToken.uid };
+    } catch (e) {
         return NextResponse.json({ error: "Identity Verification Failure." }, { status: 401 });
     }
 
@@ -89,29 +91,36 @@ export async function POST(req: Request) {
        const sentences = extractedText.replace(/\n/g, ' ').split(/(?<=[.!?])\s+/);
        const cleanSentences = sentences.map(s => s.trim()).filter(s => s.length > 10).slice(0, 15);
        
-       console.log(`Triggering Native Vector Engine for ${cleanSentences.length} Chunks explicitly for Subject: ${subject}...`);
+       console.log(`Triggering Pinecone Vector Engine for ${cleanSentences.length} Chunks explicitly for Subject: ${subject}...`);
        
+       const { pinecone } = await import('@/lib/pinecone');
+       const index = pinecone.index('reference-materials');
+
        for (let i = 0; i < cleanSentences.length; i++) {
           try {
              const chunk = cleanSentences[i];
              const queryVector = await generateUPSCIdentity(chunk);
              
-             // RPC query with p_subject
-             const { data, error } = await supabase.rpc('match_xray_subject_references', {
-               query_embedding: queryVector,
-               match_threshold: 0.80,
-               match_count: 1,
-               p_subject: subject
+             // Search Pinecone collection 'reference_materials'
+             const searchResults = await index.query({
+               vector: queryVector,
+               topK: 1,
+               filter: {
+                 subject: { $eq: subject.toLowerCase() }
+               },
+               includeMetadata: true
              });
+             
+             const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.75);
 
-             if (!error && data && data.length > 0) {
-               const match = data[0];
-               ragContext += `- Found Match for '${chunk.substring(0, 30)}...':\n`;
-               ragContext += `   Deep Dive: ${match.deep_dive}\n`;
-               ragContext += `   Current Affairs: ${match.current_affairs}\n\n`;
+             if (matches && matches.length > 0) {
+                const match: any = matches[0].metadata;
+                ragContext += `- Found Match for '${chunk.substring(0, 30)}...':\n`;
+                ragContext += `   Deep Dive: ${match.deep_dive || match.content || 'N/A'}\n`;
+                ragContext += `   Current Affairs: ${match.current_affairs || 'N/A'}\n\n`;
              }
           } catch(e) {
-             console.log("Vector DB Miss/Error on chunk iteration.", e);
+             console.log("Pinecone Search Miss/Error on chunk iteration.", e);
           }
        }
     }

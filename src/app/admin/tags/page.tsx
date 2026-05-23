@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Hash, X, Database, Save, Settings, Trash2, Plus, RefreshCw } from "lucide-react";
-import { db } from "@/lib/firebase";
+import { adminDb as db } from "@/lib/firebase";
 import { collection, getDocs, doc, setDoc, deleteDoc } from "firebase/firestore";
 
 interface HashtagModel {
@@ -22,10 +22,6 @@ export default function HashtagOntologyCMS() {
    const [tempTagId, setTempTagId] = useState("");
    const [isEditing, setIsEditing] = useState(false);
 
-   useEffect(() => {
-      fetchTags();
-   }, []);
-
    const fetchTags = async () => {
       setIsLoading(true);
       try {
@@ -40,6 +36,10 @@ export default function HashtagOntologyCMS() {
       }
       setIsLoading(false);
    };
+
+   useEffect(() => {
+      fetchTags();
+   }, []);
 
    const openCreateModal = () => {
       setTempTagId("");

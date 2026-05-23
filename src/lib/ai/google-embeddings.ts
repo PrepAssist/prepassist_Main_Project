@@ -15,7 +15,7 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
       throw new Error("Missing Native Google API Credentials.");
     }
     const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "text-embedding-004" });
+    const model = genAI.getGenerativeModel({ model: "gemini-embedding-2" });
     
     // Adding instruction helps the model focus on academic/educational retrieval
     const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
@@ -27,7 +27,7 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
        throw new Error("No vector sequences extracted natively.");
     }
 
-    // Returns the 768-float array ready for Supabase pgvector insertion
+    // Returns the 768-float array ready for Qdrant vector insertion
     return embedding.values; 
   } catch (error) {
     console.error("Vectorization Semantic Error:", error);

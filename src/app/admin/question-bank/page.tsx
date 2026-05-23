@@ -26,7 +26,7 @@ function parseCSV(text: string): string[][] {
 
   const result: string[][] = [];
   lines.forEach(line => {
-    let row: string[] = [];
+    const row: string[] = [];
     let token = "";
     let inQuotes = false;
     
