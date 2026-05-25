@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import { PDFDocument } from 'pdf-lib';
-import * as PDFParseModule from 'pdf-parse';
-
-// Turbopack Cache Busting Comment: Forced Refresh Sequence 772
-const { PDFParse } = PDFParseModule;
+import { PDFParse } from 'pdf-parse';
+import { CanvasFactory } from 'pdf-parse/worker';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; 
@@ -34,7 +32,7 @@ export async function POST(req: Request) {
     // Use PDFParse for more robust text extraction
     let extractedText = "";
     try {
-       const parser = new PDFParse({ data: finalBuffer });
+       const parser = new PDFParse({ data: new Uint8Array(finalBuffer), CanvasFactory });
        const result = await parser.getText();
        extractedText = result.text || result.pages.map(p => p.text).join('\n');
        await parser.destroy();
