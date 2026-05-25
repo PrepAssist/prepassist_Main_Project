@@ -3,11 +3,12 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bookmark, Globe, ArrowRight, Link as LinkIcon, Trash2, X, XCircle, FileText, Loader2, BookOpen, Plus, Search, CheckCircle2 } from "lucide-react";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { fetchSavedWebsites, addSavedWebsite, deleteSavedWebsite, SavedWebsite } from "@/lib/saved_articles";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
 
 export default function SavedArticlesPage() {
+  const { user, loading: authLoading } = useAuth();
   const [userId, setUserId] = useState<string>("");
   const [websites, setWebsites] = useState<SavedWebsite[]>([]);
   const [newUrl, setNewUrl] = useState("");
@@ -29,16 +30,13 @@ export default function SavedArticlesPage() {
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
 
   useEffect(() => {
-    const initAuth = async () => {
-       const user = await getCurrentUser();
-       if (user) {
-          setUserId(user.uid);
-       } else {
-          setUserId("local_guest_tracker");
-       }
-    };
-    initAuth();
-  }, []);
+     if (user) {
+        setUserId(user.uid);
+     } else if (!authLoading) {
+        setUserId("local_guest_tracker");
+     }
+  }, [user, authLoading]);
+
 
   useEffect(() => {
     if (userId && userId !== "local_guest_tracker") {

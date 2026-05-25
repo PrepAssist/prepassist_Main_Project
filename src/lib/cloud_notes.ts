@@ -1,5 +1,6 @@
 import { db, storage } from "./firebase";
 import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch } from "firebase/firestore";
+
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 
 // Foundational UPSC Classification Nodes
@@ -17,7 +18,6 @@ export interface UpdatePayload {
   source: string;
   date: string;
   excerpt: string;
-  imageUrl?: string;
 }
 
 export interface CloudNote {
@@ -38,30 +38,28 @@ export interface CloudNote {
   disableUpdates?: boolean; // Flag to stop checking for updates
   isStarred?: boolean; // Starred or favorite note
   lastSyncDate?: number; // Epoch tracking when last synced against DB
-  isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
 }
 
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
    const ext = file.name.split('.').pop();
    const cleanName = `${userId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`;
-   const storageRef = ref(storage, `cloud_vault/${cleanName}`);
    
-   await uploadBytes(storageRef, file);
-   const publicUrl = await getDownloadURL(storageRef);
+   const storageRef = ref(storage, `cloud_vault/${cleanName}`);
+   const snapshot = await uploadBytes(storageRef, file);
+   const publicUrl = await getDownloadURL(snapshot.ref);
    
    return publicUrl;
 };
+
 
 export const saveCloudNote = async (note: CloudNote): Promise<string> => {
   try {
     const noteId = note.id || "local_" + Date.now().toString(36);
     
-    const normalizedTags = (note.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
-    
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
-    if (normalizedTags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(normalizedTags);
+    if (note.tags && note.tags.length > 0 && !note.disableUpdates) {
+       activeUpdates = await checkTopicUpdates(note.tags);
     }
 
     const finalNote = {
@@ -69,17 +67,18 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
       id: noteId,
       hasUpdates: activeUpdates.length > 0,
       updatesList: activeUpdates,
-      tags: normalizedTags,
       createdAt: note.createdAt || Date.now(),
       lastSyncDate: activeUpdates.length > 0 ? Date.now() : note.lastSyncDate
     };
     
     // Clean payload of all explicit undefined values to natively prevent Firebase crashing
-    const cleanData = JSON.parse(JSON.stringify(finalNote));
-    const firestorePayload = {
-       ...cleanData,
-       isVerified: false
+    const firestorePayload: any = {
+       ...finalNote,
+       isVerified: false // Explicitly enforce Admin oversight initially via Triage Matrix
     };
+    Object.keys(firestorePayload).forEach(key => {
+       if (firestorePayload[key] === undefined) delete firestorePayload[key];
+    });
 
     // Make it fully sync to Firestore
     await setDoc(doc(db, "cloud_notes", noteId), firestorePayload);
@@ -122,10 +121,11 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
 };
 
 export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayload[]> => {
+   // Intelligence Engine checks rigorously if recent global data maps natively to the explicit User Hashtags
    try {
       if (!tags || tags.length === 0) return [];
 
-      let lowerTags = tags.map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+      let lowerTags = tags.map(t => t.toLowerCase().trim());
       // array-contains-any forces a hard structural limit of exactly 10 parameters natively 
       if (lowerTags.length > 10) lowerTags = lowerTags.slice(0, 10);
       
@@ -145,57 +145,28 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
           getDocs(qGlobalNotes)
       ]);
 
-      const updates: UpdatePayload[] = [];
-      const MATCH_THRESHOLD = 0.85; // Require 85% tag match
+      let updates: UpdatePayload[] = [];
       
       affairsSnap.forEach(doc => {
          const data = doc.data();
-         const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
-         
-         // Calculate structural metadata match percentage
-         let matchCount = 0;
-         lowerTags.forEach(tag => {
-            if (docTags.includes(tag)) matchCount++;
+         updates.push({
+            title: data.title || "Target Synchronization Node",
+            source: data.source || data.sourceType || "Daily Global DB",
+            date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
+            excerpt: data.content ? data.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped securely."
          });
-         
-         // We calculate percentage against the search query's length. 
-         // If they searched 2 tags, 2 must match to pass 85% (100%).
-         const matchPercentage = matchCount / lowerTags.length;
-
-         if (matchPercentage >= MATCH_THRESHOLD) {
-            updates.push({
-               title: data.title || "Target Synchronization Node",
-               source: data.source || data.sourceType || "Daily Global DB",
-               date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
-               excerpt: data.content ? data.content.substring(0, 300) + "..." : "Additional synchronization parameters mapped securely.",
-               imageUrl: data.imageUrl || data.fileUrl
-            });
-         }
       });
 
       notesSnap.forEach(doc => {
          const data = doc.data();
          // Structural Security: ONLY ingest heavily verified nodes approved by Admin Triage OR Global Database explicitly.
-         // Also allow Personal Vault matching if it's related
-         if (data.isVerified === true || data.isStaged === true) {
-             const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
-             
-             let matchCount = 0;
-             lowerTags.forEach(tag => {
-                if (docTags.includes(tag)) matchCount++;
+         if (data.isVerified === true) {
+             updates.push({
+                 title: `[Community Insight] ${data.title || "Subject Note"}`,
+                 source: `Global Database Matrix`,
+                 date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                 excerpt: data.content ? data.content.substring(0, 110) + "..." : "Mapping new database matrix intelligence."
              });
-             
-             const matchPercentage = matchCount / lowerTags.length;
-
-             if (matchPercentage >= MATCH_THRESHOLD) {
-                 updates.push({
-                     title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
-                     source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",
-                     date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                     excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
-                     imageUrl: data.fileUrl || data.imageUrl
-                 });
-             }
          }
       });
 

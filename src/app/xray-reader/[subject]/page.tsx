@@ -4,7 +4,7 @@ import { useState, use, useEffect } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
 import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2 } from "lucide-react";
 import Image from "next/image";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
 import imageCompression from 'browser-image-compression';
@@ -17,6 +17,7 @@ interface XRayReaderProps {
 
 export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   const { subject } = use(params);
+  const { user, loading: authLoading } = useAuth();
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
@@ -30,21 +31,18 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
   // Load Real-time Firebase Extraction History
   useEffect(() => {
-     let unsub = () => {};
-     const loadHistory = async () => {
-        const user = await getCurrentUser();
-        if (user) {
-           const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
-           unsub = onSnapshot(q, (snap) => {
-              const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-              // Client-side filtering deliberately avoids Firebase Composite Index requirements
-              setHistory(docs.filter((d: any) => d.subject === displaySubject));
-           });
-        }
-     };
-     loadHistory();
+     if (authLoading || !user) return;
+     
+     const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
+     const unsub = onSnapshot(q, (snap) => {
+        const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        // Client-side filtering deliberately avoids Firebase Composite Index requirements
+        setHistory(docs.filter((d: any) => d.subject === displaySubject));
+     });
+     
      return () => unsub();
-  }, [displaySubject]);
+  }, [displaySubject, user, authLoading]);
+
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
@@ -84,18 +82,13 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   };
 
   const triggerCrewAIEngine = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || !user) return;
     setIsUploading(true);
     setParsedData(null);
     
     try {
-      const { data: { session }, error: sessionError } = await getCurrentUser();
-      if (sessionError || !session?.access_token) {
-         alert("Secure User Token missing. Please reload your dashboard.");
-         setIsUploading(false);
-         return;
-      }
-
+      const idToken = await user.getIdToken();
+      
       const formData = new FormData();
       formData.append("file", selectedFile);
       formData.append("subject", displaySubject);
@@ -103,10 +96,11 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       const response = await fetch('/api/xray-agent', {
         method: 'POST',
         headers: {
-            "Authorization": `Bearer ${session.access_token}`
+            "Authorization": `Bearer ${idToken}`
         },
         body: formData
       });
+
 
       const data = await response.json();
       if (response.ok) {

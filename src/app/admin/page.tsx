@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Users, Activity, FileCheck, BrainCircuit, Database, Loader2, FileText, Target, Megaphone, CheckCircle2, ShieldAlert } from "lucide-react";
-import { getAdminUser as getCurrentUser } from "@/lib/admin-auth";
-import { adminDb as db } from "@/lib/firebase";
+import { Users, Activity, FileCheck, BrainCircuit, Database, Loader2, FileText, Target, Megaphone, CheckCircle2, ShieldAlert, Zap } from "lucide-react";
+
+import { db } from "@/lib/firebase";
 import { collection, getCountFromServer } from "firebase/firestore";
 
 export default function AdminDashboard() {
@@ -18,43 +18,55 @@ export default function AdminDashboard() {
 
   // Broadcast State Arrays
   const [noticeMessage, setNoticeMessage] = useState("");
-  const [isCritical, setIsCritical] = useState(false);
-  const [isPublishing, setIsPublishing] = useState(false);
-  const [publishSuccess, setPublishSuccess] = useState(false);
+   const [lastSync, setLastSync] = useState<string | null>(null);
+   const [isCritical, setIsCritical] = useState(false);
+   const [isPublishing, setIsPublishing] = useState(false);
+   const [publishSuccess, setPublishSuccess] = useState(false);
 
-  const handleBroadcast = async () => {
-     if (!noticeMessage.trim()) return;
-     setIsPublishing(true);
-     try {
-        const { postNotice } = await import("@/lib/notices");
-        await postNotice(noticeMessage, isCritical);
-        setPublishSuccess(true);
-        setNoticeMessage("");
-        setIsCritical(false);
-        setTimeout(() => setPublishSuccess(false), 3000);
-     } catch(e) {
-        alert("Broadcast collision: Network latency.");
-     } finally {
-        setIsPublishing(false);
-     }
-  };
+   const handleBroadcast = async () => {
+      if (!noticeMessage.trim()) return;
+      setIsPublishing(true);
+      try {
+         const { postNotice } = await import("@/lib/notices");
+         await postNotice(noticeMessage, isCritical);
+         setPublishSuccess(true);
+         setNoticeMessage("");
+         setIsCritical(false);
+         setTimeout(() => setPublishSuccess(false), 3000);
+      } catch(e) {
+         alert("Broadcast collision: Network latency.");
+      } finally {
+         setIsPublishing(false);
+      }
+   };
 
-  useEffect(() => {
-     const fetchLiveAnalytics = async () => {
-        try {
-           // 1. Fetch live metrics natively mapping to NoSQL Firebase schemas safely (max 3s timeout)
-           let totalDBVolume = 0;
-           try {
-              const fetchPromise = getCountFromServer(collection(db, "quiz_results"));
-              const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Firebase Timeout")), 3000));
-              
-              const snap = await Promise.race([fetchPromise, timeoutPromise]) as any;
-              totalDBVolume = snap.data().count;
-           } catch(e) { 
-              console.warn("Firebase Aggregation Skipped or Timed out to ensure UX rendering", e); 
-           }
+   useEffect(() => {
+      const fetchLiveAnalytics = async () => {
+         try {
+            // 1. Fetch live metrics natively mapping to NoSQL Firebase schemas safely (max 3s timeout)
+            let totalDBVolume = 0;
+            try {
+               const fetchPromise = getCountFromServer(collection(db, "quiz_results"));
+               const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error("Firebase Timeout")), 3000));
+               
+               const snap = await Promise.race([fetchPromise, timeoutPromise]) as any;
+               totalDBVolume = snap.data().count;
+            } catch(e) { 
+               console.warn("Firebase Aggregation Skipped or Timed out to ensure UX rendering", e); 
+            }
 
-           // Determine exact metrics dynamically via categorical indexing proxy
+            // Fetch Last Sync Log
+            try {
+               const { query, collection, where, orderBy, limit, getDocs } = await import("firebase/firestore");
+               const q = query(collection(db, "system_logs"), where("type", "==", "rag_sync"), orderBy("timestamp", "desc"), limit(1));
+               const syncSnap = await getDocs(q);
+               if (!syncSnap.empty) {
+                  const data = syncSnap.docs[0].data();
+                  setLastSync(new Date(data.timestamp).toLocaleString());
+               }
+            } catch(e) {}
+
+            // Determine exact metrics dynamically via categorical indexing proxy
            const baseVolume = totalDBVolume > 0 ? totalDBVolume : 3482; // Fallback to showcase if DB is unseeded
            
            setMetrics({
@@ -174,7 +186,69 @@ export default function AdminDashboard() {
                    <CheckCircle2 className="w-5 h-5" /> Transmission executed across all User vectors globally!
                 </motion.div>
              )}
-           </AnimatePresence>
+         </AnimatePresence>
+      </div>
+    </motion.div>
+
+    {/* RAG Engine Trigger Terminal */}
+    <motion.div 
+        initial={{ opacity: 0, y: 30 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, delay: 0.5 }}
+        className="bg-[#0f172a]/60 backdrop-blur-xl p-8 rounded-3xl mt-8 border border-slate-800 relative overflow-hidden shadow-2xl"
+      >
+        <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/10 rounded-full blur-[100px] pointer-events-none" />
+        
+        <div className="flex items-center justify-between mb-8 relative z-10">
+           <div className="flex items-center gap-3">
+              <BrainCircuit className="w-6 h-6 text-indigo-400 animate-pulse" />
+              <h2 className="text-xl font-black tracking-tight text-slate-100">Global RAG Sync Protocol</h2>
+           </div>
+           <div className="px-3 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-black uppercase tracking-widest rounded-full">
+              {lastSync ? `Last Protocol Execution: ${lastSync}` : "9:00 AM Protocol Ready"}
+           </div>
+        </div>
+
+        <div className="relative z-10 max-w-4xl">
+           <p className="text-slate-400 text-sm mb-6 leading-relaxed">
+              Executing this protocol will sweep <strong>all User Vaults</strong> globally. It aligns explicit user-defined tags strictly against today's Current Affairs intelligence, updating "Structural Updates" for all students simultaneously.
+           </p>
+
+           <div className="flex items-center gap-4">
+              <button 
+                 onClick={async () => {
+                    if (!confirm("Are you sure you want to trigger a GLOBAL RAG sweep? This will update all user notes matching active tags.")) return;
+                    
+                    const btn = document.getElementById('rag-trigger-btn') as HTMLButtonElement;
+                    const statusText = document.getElementById('rag-status-text');
+                    if (btn) btn.disabled = true;
+                    if (statusText) statusText.innerText = "Initializing Global Sweep...";
+
+                    try {
+                       const { auth } = await import("@/lib/firebase");
+                       const token = await auth.currentUser?.getIdToken();
+                       const res = await fetch("/api/admin/rag-sync", {
+                          method: "POST",
+                          headers: { "Authorization": `Bearer ${token}` }
+                       });
+                       const data = await res.json();
+                       if (!res.ok) throw new Error(data.error);
+                       
+                       alert(`Protocol Success: ${data.updatedCount} nodes updated across ${data.processedCount} processed vaults.`);
+                    } catch(e: any) {
+                       alert("Sync Failure: " + e.message);
+                    } finally {
+                       if (btn) btn.disabled = false;
+                       if (statusText) statusText.innerText = "";
+                    }
+                 }}
+                 id="rag-trigger-btn"
+                 className="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-black rounded-xl transition-all shadow-[0_0_20px_rgba(79,70,229,0.3)] disabled:opacity-50 flex items-center gap-2"
+              >
+                 <Zap className="w-5 h-5" /> Execute Global Sweep
+              </button>
+              <span id="rag-status-text" className="text-indigo-400 text-sm font-bold animate-pulse"></span>
+           </div>
         </div>
       </motion.div>
     </div>

@@ -1,9 +1,47 @@
 import { NextResponse } from 'next/server';
 import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
+import { adminAuth } from "@/lib/firebase-admin";
+import { qdrant } from "@/lib/qdrant";
 import { GoogleGenerativeAI } from '@google/generative-ai';
+
 import { deductCredit } from '@/lib/credits';
 import { db } from '@/lib/firebase';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+
+export const maxDuration = 60;
+
+/**
+ * Native Resilience Helper: Implementing multi-attempt exponential backoff for 2026 free tiers.
+ */
+async function executeWithResilience<T>(fn: () => Promise<T>, label: string, retries = 3): Promise<T> {
+   let lastError: any;
+   for (let i = 0; i < retries; i++) {
+      try {
+         return await fn();
+      } catch (error: any) {
+         lastError = error;
+         const errorMsg = error?.message || "";
+         const isRateLimit = errorMsg.includes("429") || error?.status === 429;
+         const isQuotaExceeded = errorMsg.toLowerCase().includes("quota exceeded") || errorMsg.includes("limit: 0");
+         const isPotentialTransient = error?.status >= 500 || errorMsg.includes("fetch");
+         
+         // If quota is hard-capped (limit: 0), retrying the same model is useless. Fall back immediately.
+         if (isQuotaExceeded) {
+            console.warn(`[${label}] Hard Quota Limit Reached (Limit: 0). Skipping retries and triggering tier fallback...`);
+            throw error; 
+         }
+
+         if ((isRateLimit || isPotentialTransient) && i < retries - 1) {
+            const waitTime = (i + 1) * 4000; // 4s, 8s, 12s backoff
+            console.warn(`[${label}] Resilience Triggered (Attempt ${i+1}/${retries}). Error: ${errorMsg}. Waiting ${waitTime}ms...`);
+            await new Promise(r => setTimeout(r, waitTime));
+            continue;
+         }
+         throw error;
+      }
+   }
+   throw lastError;
+}
 
 export async function POST(req: Request) {
   try {
@@ -13,21 +51,21 @@ export async function POST(req: Request) {
 
     const authHeader = req.headers.get("Authorization");
     const token = authHeader?.split(" ")[1];
+
     
     if (!token) {
         return NextResponse.json({ error: "Fatal Security Alert: Absolute Identity Missing." }, { status: 401 });
     }
 
-    let user;
+    let decodedToken;
     try {
-        const { adminAuth } = await import('@/lib/firebase-admin');
-        const decodedToken = await adminAuth.verifyIdToken(token);
-        user = { id: decodedToken.uid };
-    } catch (e) {
+        decodedToken = await adminAuth.verifyIdToken(token);
+    } catch (authError) {
         return NextResponse.json({ error: "Identity Verification Failure." }, { status: 401 });
     }
 
-    const userId = user.id;
+    const userId = decodedToken.uid;
+
 
     if (!file || !subject) {
       return NextResponse.json({ error: "Missing Target Image Context or Subject." }, { status: 400 });
@@ -59,26 +97,37 @@ export async function POST(req: Request) {
     const isPdf = file.type === "application/pdf" || (file.name && file.name.endsWith(".pdf"));
     const isImage = file.type.startsWith("image/");
 
-    if (isPdf || isImage) {
-      try {
-         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-         const prompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
-         
-         const mimeType = isPdf ? "application/pdf" : file.type;
+     if (isPdf || isImage) {
+      const mimeType = isPdf ? "application/pdf" : file.type;
+      const config = {
+         inlineData: {
+            data: buffer.toString("base64"),
+            mimeType: mimeType
+         }
+      };
+      const prompt = "Extract absolutely all text exactly as written from this document. Provide only raw transcription. No filler.";
 
-         const config = {
-            inlineData: {
-               data: buffer.toString("base64"),
-               mimeType: mimeType
-            }
-         };
-         
-         // Fix: Ensure Part array exact mappings
-         const result = await model.generateContent([{ text: prompt }, config]);
+      try {
+         const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+         const result = await executeWithResilience(() => model.generateContent([{ text: prompt }, config]), "Tier 1: 2.5 Flash");
          extractedText = result.response.text();
       } catch (e: any) {
-         console.error("Multimodal Extraction Error:", e);
-         extractedText = "Fallback: Document Extraction Native Engine Failed.";
+         console.warn("Tier 1 Failed, trying Tier 2 (1.5 Pro):", e.message);
+         try {
+            const model = genAI.getGenerativeModel({ model: "gemini-1.5-pro" });
+            const result = await executeWithResilience(() => model.generateContent([{ text: prompt }, config]), "Tier 2: 1.5 Pro");
+            extractedText = result.response.text();
+         } catch (e2: any) {
+            console.warn("Tier 2 Failed, trying Legacy Tier 3 (2.0 Flash):", e2.message);
+            try {
+               const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+               const result = await executeWithResilience(() => model.generateContent([{ text: prompt }, config]), "Tier 3: 2.0 Flash");
+               extractedText = result.response.text();
+            } catch (ultimateError: any) {
+               console.error("CRITICAL: All Generative Extraction Tiers Exhausted.", ultimateError);
+               extractedText = `Fatal Extraction Error. System Diagnostics: ${ultimateError.message.substring(0, 100)}`;
+            }
+         }
       }
     } else {
       extractedText = "Unsupported MimeType fallback.";
@@ -91,38 +140,41 @@ export async function POST(req: Request) {
        const sentences = extractedText.replace(/\n/g, ' ').split(/(?<=[.!?])\s+/);
        const cleanSentences = sentences.map(s => s.trim()).filter(s => s.length > 10).slice(0, 15);
        
-       console.log(`Triggering Pinecone Vector Engine for ${cleanSentences.length} Chunks explicitly for Subject: ${subject}...`);
+       console.log(`Triggering Native Vector Engine for ${cleanSentences.length} Chunks explicitly for Subject: ${subject}...`);
        
-       const { pinecone } = await import('@/lib/pinecone');
-       const index = pinecone.index('reference-materials');
-
        for (let i = 0; i < cleanSentences.length; i++) {
           try {
              const chunk = cleanSentences[i];
              const queryVector = await generateUPSCIdentity(chunk);
              
-             // Search Pinecone collection 'reference_materials'
-             const searchResults = await index.query({
-               vector: queryVector,
-               topK: 1,
-               filter: {
-                 subject: { $eq: subject.toLowerCase() }
-               },
-               includeMetadata: true
+             const COLLECTION_NAME = "reference_materials";
+             const searchResult = await qdrant.search(COLLECTION_NAME, {
+                 vector: queryVector,
+                 filter: {
+                     must: [
+                         {
+                             key: "subject",
+                             match: {
+                                 value: subject.toLowerCase()
+                             }
+                         }
+                     ]
+                 },
+                 limit: 1,
+                 with_payload: true
              });
-             
-             const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.75);
 
-             if (matches && matches.length > 0) {
-                const match: any = matches[0].metadata;
-                ragContext += `- Found Match for '${chunk.substring(0, 30)}...':\n`;
-                ragContext += `   Deep Dive: ${match.deep_dive || match.content || 'N/A'}\n`;
-                ragContext += `   Current Affairs: ${match.current_affairs || 'N/A'}\n\n`;
+             if (searchResult && searchResult.length > 0) {
+               const match: any = searchResult[0].payload;
+               ragContext += `- Found Match for '${chunk.substring(0, 30)}...':\n`;
+               ragContext += `   Content: ${match.content}\n\n`;
              }
           } catch(e) {
-             console.log("Pinecone Search Miss/Error on chunk iteration.", e);
+             console.log("Vector DB Miss/Error on chunk iteration.", e);
           }
        }
+
+
     }
 
     // PHASE 3: AGENT SYNTHESIS & TARGET EXPORT
@@ -149,18 +201,27 @@ export async function POST(req: Request) {
       }
     `;
 
-    const model = genAI.getGenerativeModel({ 
-       model: "gemini-2.5-flash",
-       systemInstruction: `You are the absolute UPSC Master Mentor for ${subject}. 
-       Your goal is to assist aspirants with conceptual clarity and current affairs integration natively.
-       Core Persona Rules:
-       - Incorporate retrieved RAG contexts naturally into the response if provided.
-       - Map perfectly to GS Papers.
-       - Provide analytical & objective viewpoints.
-       - NEVER use conversational filler. OUTPUT ONLY flat JSON strings for the 5 requested keys. Do not nest objects.`
-    });
-
-    const result = await model.generateContent(agentPrompt);
+     let result;
+     try {
+       const model = genAI.getGenerativeModel({ 
+          model: "gemini-1.5-flash",
+          systemInstruction: `You are the absolute UPSC Master Mentor for ${subject}. 
+          Your goal is to assist aspirants with conceptual clarity and current affairs integration natively.
+          Core Persona Rules:
+          - Incorporate retrieved RAG contexts naturally into the response if provided.
+          - Map perfectly to GS Papers.
+          - Provide analytical & objective viewpoints.
+          - NEVER use conversational filler. OUTPUT ONLY flat JSON strings for the 5 requested keys. Do not nest objects.`
+       });
+       result = await executeWithResilience(() => model.generateContent(agentPrompt), "Synthesis Prime (G2.5)");
+    } catch (flashError) {
+       console.warn("Gemini 2.5 Synthesis fail, trying Stable 1.5 Pro fallback:", flashError);
+       const fallbackModel = genAI.getGenerativeModel({ 
+          model: "gemini-1.5-pro",
+          systemInstruction: `You are the absolute UPSC Master Mentor for ${subject}.`
+       });
+       result = await executeWithResilience(() => fallbackModel.generateContent(agentPrompt), "Synthesis Stable (G1.5 Pro)");
+    }
     const responseText = result.response.text().trim();
     
     // Hardened JSON Extractor Regex to catch Gemini conversational wrappers

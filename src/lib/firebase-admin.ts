@@ -1,36 +1,21 @@
 import * as admin from 'firebase-admin';
-import fs from 'fs';
 import path from 'path';
 
 if (!admin.apps.length) {
-  const serviceAccountPath = path.resolve(process.cwd(), 'gcp-key.json');
-  let credential;
+  try {
+    const serviceAccountPath = process.env.GOOGLE_APPLICATION_CREDENTIALS 
+      ? path.resolve(process.cwd(), 'prepassist-web-v2', process.env.GOOGLE_APPLICATION_CREDENTIALS)
+      : path.resolve(process.cwd(), 'prepassist-web-v2/gcp-key.json');
 
-  if (fs.existsSync(serviceAccountPath)) {
-    const fileContent = fs.readFileSync(serviceAccountPath, 'utf8');
-    credential = admin.credential.cert(JSON.parse(fileContent));
-  } else if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
-    credential = admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY));
-  }
-
-  if (credential) {
     admin.initializeApp({
-      credential,
-      storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
+      credential: admin.credential.cert(serviceAccountPath),
     });
+  } catch (error) {
+    console.error('Firebase admin initialization error', error);
   }
 }
 
-let adminDb: admin.firestore.Firestore | any = null;
-let adminAuth: admin.auth.Auth | any = null;
-let adminStorage: admin.storage.Storage | any = null;
+export const adminAuth = admin.auth();
+export const adminDb = admin.firestore();
+export const adminStorage = admin.storage();
 
-try {
-  adminDb = admin.firestore();
-  adminAuth = admin.auth();
-  adminStorage = admin.storage();
-} catch (e) {
-  console.warn("Firebase Admin failed to initialize during build. Ensure FIREBASE_SERVICE_ACCOUNT_KEY is set in Vercel.");
-}
-
-export { adminDb, adminAuth, adminStorage };

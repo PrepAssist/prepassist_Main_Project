@@ -7,10 +7,9 @@ import {
   createUserWithEmailAndPassword, 
   sendPasswordResetEmail, 
   signInWithPopup, 
-  GoogleAuthProvider,
-  updateProfile
+  GoogleAuthProvider 
 } from "firebase/auth";
-import { doc, setDoc, getDoc } from "firebase/firestore";
+import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { isAdminEmail } from "@/lib/rbac";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, Lock, ArrowRight, Loader2, User, Phone, MapPin, Eye, EyeOff, BrainCircuit, Target } from "lucide-react";
@@ -23,7 +22,7 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ text: "", type: "" }); // type: "error" | "success"
 
-  // Form Fields natively matching the DB Schema
+  // Form Fields
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -31,11 +30,9 @@ export default function LoginPage() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [city, setCity] = useState("");
   
-  // Custom visibility toggle parameters
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Dynamically catch Route Queries routing users instantly to Registration Mode securely
   useEffect(() => {
     if (typeof window !== "undefined") {
        const params = new URLSearchParams(window.location.search);
@@ -44,7 +41,7 @@ export default function LoginPage() {
        }
        const refParams = params.get("ref");
        if (refParams) {
-          setIsLogin(false); // Force switch to Registration
+          setIsLogin(false);
           localStorage.setItem("referralPayload", refParams);
        }
     }
@@ -59,52 +56,39 @@ export default function LoginPage() {
       if (isLogin) {
         if (isAdminEmail(email)) {
            setLoading(false);
-           return setMessage({ text: "System Conflict: Administrative accounts must exclusively authenticate via the dedicated Admin Gateway.", type: "error" });
+           return setMessage({ text: "System Conflict: Administrative accounts must authenticate via Admin Gateway.", type: "error" });
         }
 
-        // Direct Authentication Array via Firebase
         await signInWithEmailAndPassword(auth, email, password);
         window.location.href = "/dashboard";
       } else {
-        // Deep Structural Registration Logic passing Metadata instantly
         if (password !== confirmPassword) {
            setLoading(false);
            return setMessage({ text: "Passwords do not match.", type: "error" });
         }
 
-        const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
-        if (!passwordRegex.test(password)) {
-           setLoading(false);
-           return setMessage({ text: "Password must contain Upper Case, Lower Case, a Number, and a Special Character (min 8 chars).", type: "error" });
-        }
-
-        const { user } = await createUserWithEmailAndPassword(auth, email, password);
-        
-        // Update Firebase Auth Profile
-        await updateProfile(user, { displayName: fullName });
+        const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+        const user = userCredential.user;
 
         // Initialize Firestore Profile
         await setDoc(doc(db, "users", user.uid), {
-           userId: user.uid,
-           email: user.email,
-           fullName: fullName,
-           phoneNumber: phoneNumber,
-           city: city,
-           credits: 10,
-           tier: "free",
-           role: "student",
-           createdAt: new Date().toISOString()
+          userId: user.uid,
+          email: user.email,
+          fullName: fullName,
+          phoneNumber: phoneNumber,
+          city: city,
+          credits: 10,
+          tier: 'free',
+          role: 'student',
+          createdAt: serverTimestamp()
         });
-        
+
         window.location.href = "/dashboard";
       }
     } catch (error: any) {
-      console.error("Auth Error:", error);
-      let errorMessage = error.message;
-      if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
-        errorMessage = "Invalid login credentials. Please check your email and password.";
-      }
-      setMessage({ text: errorMessage, type: "error" });
+      console.error("Auth System Error:", error);
+      const errCode = error.code ? `(${error.code}) ` : "";
+      setMessage({ text: `${errCode}${error.message}`, type: "error" });
     } finally {
       setLoading(false);
     }
@@ -113,48 +97,44 @@ export default function LoginPage() {
   const handleGoogleLogin = async () => {
     try {
       const provider = new GoogleAuthProvider();
-      const { user } = await signInWithPopup(auth, provider);
-      
-      // Check if Firestore profile exists, if not create it
-      const profileRef = doc(db, "users", user.uid);
-      const profileSnap = await getDoc(profileRef);
-      
-      if (!profileSnap.exists()) {
-        await setDoc(profileRef, {
-           userId: user.uid,
-           email: user.email,
-           fullName: user.displayName || "",
-           credits: 10,
-           tier: "free",
-           role: "student",
-           createdAt: new Date().toISOString()
-        });
-      }
-      
+      const result = await signInWithPopup(auth, provider);
+      const user = result.user;
+
+      // Ensure profile exists in Firestore
+      await setDoc(doc(db, "users", user.uid), {
+        userId: user.uid,
+        email: user.email,
+        fullName: user.displayName || "",
+        credits: 10,
+        tier: 'free',
+        role: 'student',
+        createdAt: serverTimestamp()
+      }, { merge: true });
+
       window.location.href = "/dashboard";
     } catch (error: any) {
-      setMessage({ text: error.message, type: "error" });
+      console.error("Google Auth Error:", error);
+      const errCode = error.code ? `(${error.code}) ` : "";
+      setMessage({ text: `${errCode}${error.message}`, type: "error" });
     }
   };
 
   const handleForgotPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) {
-       return setMessage({ text: "Please enter your registered email address.", type: "error" });
+       return setMessage({ text: "Please enter your email.", type: "error" });
     }
     setLoading(true);
-    setMessage({ text: "", type: "" });
     try {
-      await sendPasswordResetEmail(auth, email, {
-         url: `${window.location.origin}/login`
-      });
-      setMessage({ text: "Information received. If the email is registered, a password reset link has been dispatched.", type: "success" });
+      await sendPasswordResetEmail(auth, email);
+      setMessage({ text: "Password reset link has been dispatched.", type: "success" });
     } catch (error: any) {
       setMessage({ text: error.message, type: "error" });
     } finally {
       setLoading(false);
     }
   };
+
 
   return (
     <div className="min-h-screen bg-[#020617] flex font-sans overflow-hidden">

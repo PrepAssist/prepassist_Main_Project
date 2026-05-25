@@ -14,15 +14,15 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "System Auth Missing Secure Identity Token." }, { status: 401 });
       }
 
-      let user;
+      let decodedToken;
       try {
-          const decodedToken = await adminAuth.verifyIdToken(token);
-          user = { id: decodedToken.uid };
-      } catch (e) {
+          decodedToken = await adminAuth.verifyIdToken(token);
+      } catch (authError) {
           return NextResponse.json({ error: "Identity Verification Failure." }, { status: 401 });
       }
 
-      const userId = user.id;
+      const userId = decodedToken.uid;
+
 
       if (!messages || !Array.isArray(messages)) {
          return NextResponse.json({ error: "Invalid payload matrices." }, { status: 400 });

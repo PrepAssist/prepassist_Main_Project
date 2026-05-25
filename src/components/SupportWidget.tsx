@@ -3,9 +3,10 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, X, Send, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 
 export default function SupportWidget() {
+  const { user, loading: authLoading } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -17,13 +18,12 @@ export default function SupportWidget() {
   const [message, setMessage] = useState<string>("");
 
   useEffect(() => {
-     getCurrentUser().then(user => {
-        if (user) {
-           setUserEmail(user.email || "No Email Bound");
-           setUserName(user.displayName || user.email?.split('@')[0] || "Unknown Client");
-        }
-     });
-  }, []);
+     if (user) {
+        setUserEmail(user.email || "No Email Bound");
+        setUserName(user.displayName || user.email?.split('@')[0] || "Unknown Client");
+     }
+  }, [user]);
+
 
   const handleSubmit = async (e: React.FormEvent) => {
      e.preventDefault();

@@ -98,7 +98,7 @@ export default function XrayDrawer({
              <div className="p-6 bg-indigo-900 text-white">
                 <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-2 block">Target Sequence</span>
                 <p className="text-indigo-50 font-serif leading-relaxed line-clamp-3">
-                  &quot;{targetSentence}&quot;
+                  "{targetSentence}"
                 </p>
              </div>
 

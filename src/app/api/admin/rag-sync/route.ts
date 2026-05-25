@@ -1,262 +1,113 @@
-import { NextResponse } from "next/server";
-import { adminDb } from "@/lib/firebase-admin";
-import { CloudNote, UpdatePayload } from "@/lib/cloud_notes";
-import { generateUPSCIdentity } from "@/lib/ai/google-embeddings";
-import { pinecone } from "@/lib/pinecone";
+import { NextResponse } from 'next/server';
+import { adminAuth, adminDb } from '@/lib/firebase-admin';
+import { isAdminEmail } from '@/lib/rbac';
 
-// UPSC Stop-words to prevent junk matches - AGGRESSIVELY FILTER BROAD TERMS
-const STOP_WORDS = new Set([
-   "the", "this", "that", "with", "from", "for", "and", "but", "not", "study", "notes", "upsc", "ias", "exam", "preparation", "test", "topic", "current", "affairs", "sync", "update", "updates", "data", "info", "information", "result", "results", "analysis", "point", "points", "process", "overview", "introduction", "conclusion", "context", "background", "factor", "factors", "impact", "effects", "details", "important", "major", "recent", "global", "national", "regional",
-   "india", "indian", "government", "central", "state", "states", "policy", "policies", "system", "systems", "report", "reports", "minister", "ministry", "board", "commission", "department", "news", "article", "source", "provide", "provides", "including", "across", "within"
-]);
-
-function generateDynamicHashtags(title: string, content: string, existingTags: string[] = []) {
-   const cleanedExisting = (existingTags || []).map(t => t.replace(/^#/, '').toLowerCase().trim());
-   const titleWords = title.toLowerCase().split(/\s+/)
-      .map(w => w.replace(/[^a-z]/g, ''))
-      .filter(w => w.length > 4 && !STOP_WORDS.has(w));
-   
-   const contentKeywords = extractKeywords(content, 5);
-   
-   // Merge into a unique, normalized hashtag set (namespace)
-   return Array.from(new Set([...cleanedExisting, ...titleWords, ...contentKeywords])).filter(Boolean);
-}
-
-function extractKeywords(text: string, count: number = 8) {
-   if (!text) return [];
-   const words = text.toLowerCase().split(/\s+/)
-      .map(w => w.replace(/[^a-z]/g, ''))
-      .filter(w => w.length > 4 && !STOP_WORDS.has(w));
-   
-   const freq: Record<string, number> = {};
-   words.forEach(w => freq[w] = (freq[w] || 0) + 1);
-   
-   return Object.entries(freq)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, count)
-      .map(e => e[0]);
-}
-
-async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, potentialMatches: UpdatePayload[]) {
-   if (potentialMatches.length === 0) return [];
-   
+export async function POST(req: Request) {
    try {
-      const prompt = `
-         You are a UPSC Metadata Architect. Your task is to verify if potential updates are TRULY related to a study note using a flexible Metadata Array strategy.
-         
-         ### STUDY NOTE (Master Metadata):
-         Title: ${noteTitle}
-         Content: ${noteContent.substring(0, 1000)}
-         
-         ### CANDIDATE UPDATES (Metadata Pool):
-         ${potentialMatches.map((m, i) => `[ID: ${i}] ${m.title}\nSource/Tags: ${m.source}\nContent: ${m.excerpt.substring(0, 800)}`).join('\n\n')}
-         
-         ### FLEXIBLE MATCHING PROTOCOL (75% RELEVANCE):
-         1. **Multi-Category Mapping**: Check for overlaps in the metadata array (e.g., #economy, #prelims, #2026). If the study note mentions "Economy" and the update is tagged "#economy", it is a strong match.
-         2. **Broad-to-Specific Bridge**: Allow flexible subject mapping (e.g. "Climate Change" matches "Environment" namespace) but only if the specific content overlap is 75% or higher.
-         3. **Snippet Synthesis**: Extract ONLY the specific 1-3 sentences that represent the updated data or factual point.
-         4. **Source Verification**: Ensure the source is correctly identified from the candidate's metadata.
-         
-         OUTPUT ONLY A VALID JSON ARRAY. Format: [{"id": 0, "snippet": "Specific metadata-aligned data point..."}]
-      `;
+      const authHeader = req.headers.get("Authorization");
+      const token = authHeader?.split(" ")[1];
+      
+      if (!token) return NextResponse.json({ error: "Missing Security Token" }, { status: 401 });
 
-      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-         method: "POST",
-         headers: { 
-            "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`, 
-            "Content-Type": "application/json" 
-         },
-         body: JSON.stringify({
-            model: "openai/gpt-4o-mini",
-            messages: [{ role: "user", content: prompt }],
-            temperature: 0.1
-         })
+      const decodedToken = await adminAuth.verifyIdToken(token);
+      if (!decodedToken) return NextResponse.json({ error: "Unauthenticated Node." }, { status: 401 });
+
+      const userDoc = await adminDb.collection('users').doc(decodedToken.uid).get();
+      const userData = userDoc.exists ? userDoc.data() : null;
+      const isAssignedAdmin = userData?.role === "admin";
+      const isStaticAdmin = isAdminEmail(decodedToken.email);
+
+      if (!isAssignedAdmin && !isStaticAdmin) {
+          return NextResponse.json({ error: "Insufficient Matrix Clearance." }, { status: 403 });
+      }
+
+      console.log('--- Starting Global RAG Sync Protocol ---');
+      
+      // 1. Fetch all Cloud Notes
+      const notesSnap = await adminDb.collection('cloud_notes').get();
+      
+      console.log(`Analyzing ${notesSnap.size} target nodes...`);
+
+      let totalUpdated = 0;
+      const batchSize = 100;
+      let currentBatch = adminDb.batch();
+      let batchCount = 0;
+
+      for (const noteDoc of notesSnap.docs) {
+         const note = noteDoc.data();
+         
+         // Skip only if explicitly disabled
+         if (note.disableUpdates === true) continue;
+         
+         // Aggregate tags: Explicit Tags + Subject + Title Keywords
+         let tags = note.tags || [];
+         if (note.subject) tags.push(note.subject);
+         
+         // Intelligence: Extract meaningful keywords from title (length > 3)
+         const titleKeywords = note.title ? note.title.split(/[\s,:-]+/).filter((w: string) => w.length > 3) : [];
+         tags = [...new Set([...tags, ...titleKeywords])];
+
+         if (tags.length === 0) continue;
+
+         // Check for updates in current_affairs
+         const lowerTags = tags.map((t: string) => t.toLowerCase().trim()).slice(0, 10);
+         const affairsSnap = await adminDb.collection('current_affairs')
+            .where('tags', 'array-contains-any', lowerTags)
+            .get();
+
+         if (!affairsSnap.empty) {
+            const updates = affairsSnap.docs.map(doc => {
+               const data = doc.data();
+               return {
+                  title: data.title || "Target Synchronization Node",
+                  source: data.source || data.sourceType || "Daily Global DB",
+                  date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
+                  excerpt: data.content ? data.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped."
+               };
+            });
+
+            // Update the note
+            currentBatch.update(noteDoc.ref, {
+               hasUpdates: true,
+               updatesList: updates,
+               lastSyncDate: Date.now()
+            });
+
+            batchCount++;
+            totalUpdated++;
+
+            if (batchCount >= batchSize) {
+               await currentBatch.commit();
+               currentBatch = adminDb.batch();
+               batchCount = 0;
+            }
+         }
+      }
+
+      if (batchCount > 0) {
+         await currentBatch.commit();
+      }
+
+      console.log(`--- RAG Sync Complete: ${totalUpdated} nodes updated ---`);
+      
+      // Persist absolute execution telemetry for the 9:00 AM Protocol Audit Matrix
+      await adminDb.collection('system_logs').add({
+         type: 'rag_sync',
+         timestamp: Date.now(),
+         updatedCount: totalUpdated,
+         processedCount: notesSnap.size,
+         executedBy: decodedToken.email || decodedToken.uid
       });
 
-      if (!res.ok) return potentialMatches.slice(0, 3); // Fallback to raw if AI fails
+      return NextResponse.json({ 
+         success: true, 
+         message: `RAG Sync Protocol Executed. ${totalUpdated} user notes synchronized with global intelligence.`,
+         processedCount: notesSnap.size,
+         updatedCount: totalUpdated
+      });
 
-      const data = await res.json();
-      const rawOutput = data.choices?.[0]?.message?.content || "[]";
-      const cleanedOutput = rawOutput.replace(/```json/g, '').replace(/```/g, '').trim();
-      const verified = JSON.parse(cleanedOutput);
-
-      return verified.map((v: { id: number; snippet: string }) => ({
-         ...potentialMatches[v.id],
-         excerpt: v.snippet
-      }));
-   } catch (e) {
-      console.error("[AI Verification Failed]", e);
-      return potentialMatches.slice(0, 3);
+   } catch (error: any) {
+      console.error("Global RAG Sync Panic:", error);
+      return NextResponse.json({ error: `Sync System Crash: ${error.message}` }, { status: 500 });
    }
-}
-
-export async function POST() {
-  try {
-    console.log("[RAG Sync] Initializing Qdrant Relevance Pipeline...");
-    
-    // FETCH ONLY NOTES (Vault/Affairs are migrated to Qdrant)
-    const [notesSnap, vaultSnap] = await Promise.all([
-       adminDb.collection("cloud_notes").get(),
-       adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
-    ]);
-
-    const allMasterNotes = notesSnap.docs
-       .map(d => ({ id: d.id, ...d.data() } as CloudNote))
-       .filter(n => !n.isStaged)
-       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0))
-       .slice(0, 5); // Process in batches of 5 to prevent timeouts
-    const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
-    
-    let purgeCount = 0;
-
-    // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
-    for (const vNote of stagedVaultRaw) {
-       if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource")) {
-          await adminDb.collection("cloud_notes").doc(vNote.id!).delete();
-          purgeCount++;
-       }
-    }
-
-    // --- PHASE 3: IRONCLAD MATCHING WITH QDRANT ---
-    const batch = adminDb.batch();
-    let updatedCount = 0;
-
-    for (const note of allMasterNotes) {
-       if (note.disableUpdates) continue;
-
-       const noteSubject = (note.subject || "").toLowerCase().trim();
-       const searchNamespaces = generateDynamicHashtags(note.title, note.content || "", note.tags);
-       
-       if (searchNamespaces.length === 0 && !noteSubject) continue;
-
-       // Pinecone vector match with Caching to save API costs
-       const textToEmbed = `${note.title}\n${(note.content || "").substring(0, 1000)}`;
-       let vector: number[] = (note as any).embedding;
-       if (!vector) {
-           try {
-              vector = await generateUPSCIdentity(textToEmbed);
-           } catch (e) {
-              console.warn("Failed to generate vector for note:", note.title);
-              continue;
-           }
-       }
-
-       const matchedNews: UpdatePayload[] = [];
-       const matchedVault: UpdatePayload[] = [];
-
-       // 1. SCAN NEWS FROM PINECONE (75% Threshold)
-       const affairsIndex = pinecone.index('current-affairs');
-       const affairsQuery = await affairsIndex.query({
-          vector,
-          topK: 3,
-          includeMetadata: true
-       });
-       const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.70);
-
-       for (const res of affairsResults) {
-          const payload = res.metadata as any;
-          if (!payload) continue;
-
-          const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
-          const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
-
-          // Relaxed tag enforcement: Semantic similarity is primary
-          // if (searchNamespaces.length > 0 && tags.length > 0 && !hasTagOverlap) {
-          //    continue;
-          // }
-
-          matchedNews.push({
-             title: payload.title || payload.metadata?.title || "Global Update",
-             source: `[Global News] ${payload.source || payload.metadata?.source || "Current Affairs"}`,
-             date: (payload.publish_date || payload.publishDate || payload.created_at || payload.metadata?.created_at || new Date().toISOString().split('T')[0]),
-             excerpt: payload.content ? payload.content.substring(0, 5000) : "Context synchronized.",
-             imageUrl: payload.imageUrl || payload.fileUrl || payload.metadata?.imageUrl
-          });
-       }
-
-       // 2. SCAN VAULT FROM PINECONE (75% Threshold)
-       const vaultIndex = pinecone.index('knowledge-base');
-       const vaultQuery = await vaultIndex.query({
-          vector,
-          topK: 2,
-          includeMetadata: true
-       });
-       
-       // 3. SCAN PERSONAL CLOUD VAULT FROM PINECONE (75% Threshold)
-       const personalVaultIndex = pinecone.index('cloud-vault');
-       const personalVaultQuery = await personalVaultIndex.query({
-          vector,
-          topK: 2,
-          filter: { userId: note.userId || "unknown" },
-          includeMetadata: true
-       });
-
-       const rawVaultMatches = [...(vaultQuery.matches || []), ...(personalVaultQuery.matches || [])];
-       const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.70);
-
-       for (const res of vaultResults) {
-          const payload = res.metadata as any;
-          if (!payload) continue;
-          
-          const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
-          const vaultSubject = (payload.subject || payload.metadata?.subject || "").toLowerCase().trim();
-          
-          const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
-          
-          // Relaxed tag enforcement: Semantic similarity is primary
-          // if (searchNamespaces.length > 0 && tags.length > 0 && !hasTagOverlap) {
-          //    continue;
-          // }
-
-          // STRICT SUBJECT ENFORCEMENT
-          const isSubjectMismatch = noteSubject && vaultSubject && 
-                                  noteSubject !== vaultSubject && 
-                                  !noteSubject.includes("uncategorized") && 
-                                  !vaultSubject.includes("uncategorized");
-
-          if (!isSubjectMismatch) {
-             matchedVault.push({
-                title: `[Vault Data] ${payload.title || payload.metadata?.title || "Data Insight"}`,
-                source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,
-                date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Synced",
-                excerpt: payload.content || "[Empty Record]",
-                imageUrl: payload.fileUrl || payload.metadata?.fileUrl 
-             });
-          }
-       }
-
-       const combinedRaw = [...matchedVault, ...matchedNews];
-        
-       // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
-       const finalCombined = combinedRaw.length > 0 
-          ? await verifyAndSnippetMatches(note.title, note.content || "", combinedRaw)
-          : [];
-
-       let syncPayload: any = {
-          hasUpdates: finalCombined.length > 0,
-          updatesList: finalCombined,
-          lastSyncDate: Date.now()
-       };
-       if (!note.embedding && vector) syncPayload.embedding = vector; // Cache the vector to save costs
-       
-       // Strip undefined values to prevent Firestore crashes
-       syncPayload = JSON.parse(JSON.stringify(syncPayload));
-
-       batch.update(adminDb.collection("cloud_notes").doc(note.id!), syncPayload);
-       updatedCount++;
-    }
-
-    if (updatedCount > 0) await batch.commit();
-
-    return NextResponse.json({ 
-       success: true, 
-       processed: allMasterNotes.length, 
-       updated: updatedCount,
-       purged: purgeCount
-    });
-
-  } catch (error: unknown) {
-    console.error("[RAG Sync] Pipeline Crash:", error);
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
-  }
 }

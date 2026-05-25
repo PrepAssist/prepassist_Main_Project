@@ -25,13 +25,12 @@ ${existingContent}
 ${updatesString}
 
 INSTRUCTIONS:
-1. Meticulously synthesize all provided updates (Global News & Vault Data) into the existing notes.
-2. If the existing notes have logical sections (e.g., ### Headers), interweave new updates into their corresponding sections based on context.
-3. If an update introduces a new dimension, create a professional "### Contemporary Context" or specific sub-header to house it.
-4. Prioritize factual density and academic depth; bold key terms and use clean bullet points for readability.
-5. Ensure the final document flows as a single, cohesive, and deeply exhaustive study manual.
-6. Explicitly retain the student's original foundational information; do not summarize the original notes away.
-7. OUTPUT STRICTLY THE RAW MARKDOWN TEXT. NO INTRODUCTIONS, NO CODE BLOCKS, NO CONVERSATIONAL CHATTER.`;
+1. Meticulously read the extracted new constraints natively.
+2. Interweave and synthesize the new critical data seamlessly into the parent logical structure of the 'Existing Core Notes'. 
+3. Explicitly retain the exact original Markdown formatting (### Headers, **bolding**, lists) from the user's base payload natively. Do not erase their original intelligence.
+4. If the new updates introduce fresh angles, seamlessly generate a "### Contemporary Context" or explicit sub-header gracefully mapping it.
+5. The final output must read naturally as one single, deeply exhaustive academic study matrix precisely.
+6. OUTPUT STRICTLY THE RAW MARKDOWN TEXT AND NOTHING ELSE. DO NOT WRAP IN INTERNAL CODE BLOCKS OR CHATTER.`;
 
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",

@@ -1,12 +1,8 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
 /**
- * Validating Native Google Engine Connectivity dynamically to bypass ES6 hoisting limits.
- */
-
-/**
- * Generates a 768-dimension vector using text-embedding-004.
- * Prepend a task-specific instruction to optimize for UPSC academic context.
+ * Native UPSC Identity Vectorization: Converting chunks into high-dimension semantic tensors.
+ * We prioritize the stable text-embedding-004 engine for UPSC retrieval precision.
  */
 export async function generateUPSCIdentity(text: string): Promise<number[]> {
   try {
@@ -14,22 +10,37 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
     if (!apiKey) {
       throw new Error("Missing Native Google API Credentials.");
     }
-    const genAI = new GoogleGenerativeAI(apiKey);
-    const model = genAI.getGenerativeModel({ model: "gemini-embedding-2" });
-    
+
     // Adding instruction helps the model focus on academic/educational retrieval
     const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
 
-    const result = await model.embedContent(taskText);
-    const embedding = result.embedding;
-    
-    if (!embedding.values) {
-       throw new Error("No vector sequences extracted natively.");
+    // We use direct REST fetch for maximum reliability across SDK versions
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-embedding-2:embedContent?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "models/gemini-embedding-2",
+        content: { parts: [{ text: taskText }] },
+        output_dimensionality: 3072
+      })
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text();
+      console.error("Direct Embedding API Error:", errorBody);
+      throw new Error(`Native Embedding Fetch Failed: ${errorBody.substring(0, 100)}`);
     }
 
-    // Returns the 768-float array ready for Qdrant vector insertion
-    return embedding.values; 
-  } catch (error) {
+    const data = await response.json();
+    const embeddingValues = data.embedding?.values;
+
+    if (!embeddingValues) {
+      throw new Error("No vector sequences extracted natively from direct REST fetch.");
+    }
+
+    // Returns the 3072-float array ready for Qdrant Vector insertion
+    return embeddingValues;
+  } catch (error: any) {
     console.error("Vectorization Semantic Error:", error);
     throw new Error("Failed to generate vector semantic signature.");
   }

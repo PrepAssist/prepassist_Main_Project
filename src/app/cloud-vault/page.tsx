@@ -2,34 +2,30 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, CloudNote, formatBytes } from "@/lib/cloud_notes";
+import { useAuth } from "@/lib/useAuth";
+import { fetchCloudNotes, deleteCloudNote, CloudNote, formatBytes } from "@/lib/cloud_notes";
 import { storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
 import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive } from "lucide-react";
 
 export default function CloudVaultManager() {
+   const { user, loading: authLoading } = useAuth();
    const [notes, setNotes] = useState<CloudNote[]>([]);
-   const [userId, setUserId] = useState<string | null>(null);
    const [isLoading, setIsLoading] = useState(true);
    const [isDeleting, setIsDeleting] = useState<string | null>(null);
    const [searchQuery, setSearchQuery] = useState("");
    const [sortBy, setSortBy] = useState<"date" | "size">("date");
-   const [categoryFilter, setCategoryFilter] = useState<"all" | "raw" | "tracker">("all");
 
    useEffect(() => {
+      if (authLoading) return;
+      if (!user) {
+         window.location.href = "/login";
+         return;
+      }
+
       const initVault = async () => {
-         const { auth } = await import("@/lib/firebase");
-         const user = auth.currentUser;
-         if (!user) {
-            window.location.href = "/login";
-            return;
-         }
-         
-         const uid = user.uid;
-         setUserId(uid);
-         
          try {
-            const data = await fetchCloudNotes(uid);
+            const data = await fetchCloudNotes(user.uid);
             setNotes(data);
          } catch (e) {
             console.error("Failed to hydrate Vault Data.");
@@ -38,46 +34,29 @@ export default function CloudVaultManager() {
       };
       
       initVault();
-   }, []);
+   }, [user, authLoading]);
 
-   const getWeight = (n: CloudNote) => n.fileSizeBytes || 102400;
 
    const handleDeleteNode = async (note: CloudNote) => {
       if (!confirm("Are you absolutely sure you want to permanently purge this document from your Cloud Database? This is non-reversible.")) return;
       
       setIsDeleting(note.id || "processing");
       
-      const freedSpace = getWeight(note);
-
       try {
          if (note.fileUrl) {
             try {
-               if (note.fileUrl.includes("firebasestorage") || note.fileUrl.includes("google")) {
-                  // Attempt standard Firebase delete if it looks like a cloud URL
+               if (note.fileUrl.includes("firebasestorage")) {
                   const fileRef = ref(storage, note.fileUrl);
                   await deleteObject(fileRef);
                }
+
             } catch (storageError) {
                console.error("Storage Purge Missed/Skipped:", storageError);
             }
          }
 
-         if (note.isStaged) {
-            // Delete completely if it's a raw staged note
-            await deleteCloudNote(note);
-            setNotes(prev => prev.filter(n => n.id !== note.id));
-         } else if (note.id && userId) {
-            // It's a Notes Tracker note with a file. We only purge the physical file to save space.
-            await bulkUpdateCloudNotes(userId, [note.id], { fileUrl: "", fileSizeBytes: 0 });
-            setNotes(prev => prev.map(n => n.id === note.id ? { ...n, fileUrl: "", fileSizeBytes: 0 } : n));
-         }
-
-         // Show success metric to user
-         if (freedSpace > 0) {
-            alert(`Success! You have freed ${formatBytes(freedSpace)} of Cloud Space.`);
-         } else {
-            alert(`Node purged successfully.`);
-         }
+         await deleteCloudNote(note);
+         setNotes(prev => prev.filter(n => n.id !== note.id));
       } catch (e: any) {
          alert("Failed to securely purge data: " + e.message);
       }
@@ -87,15 +66,11 @@ export default function CloudVaultManager() {
 
    const totalUploads = notes.length;
    const documentNodesCount = notes.filter(n => n.type === 'file').length;
+   
+   const getWeight = (n: CloudNote) => n.fileSizeBytes || 102400;
 
    // Execution Array: Natively combine filter string with sorting schema
    let displayedNotes = [...notes];
-   if (categoryFilter === "raw") {
-      displayedNotes = displayedNotes.filter(n => n.isStaged || n.type === 'file');
-   } else if (categoryFilter === "tracker") {
-      displayedNotes = displayedNotes.filter(n => !n.isStaged && n.type === 'text');
-   }
-
    if (sortBy === "size") {
       displayedNotes.sort((a, b) => getWeight(b) - getWeight(a));
    } else {
@@ -147,29 +122,6 @@ export default function CloudVaultManager() {
          <div className="max-w-[1600px] mx-auto px-6 lg:px-10 mt-10">
             
             {/* Control Bar */}
-            <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-4 bg-white p-2 md:p-3 rounded-2xl border border-slate-200 shadow-sm">
-               <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto custom-scrollbar px-2">
-                  <button 
-                     onClick={() => setCategoryFilter("all")}
-                     className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all shrink-0 ${categoryFilter === 'all' ? 'bg-slate-800 text-white shadow-md' : 'bg-transparent text-slate-500 hover:bg-slate-100'}`}
-                  >
-                     All Data
-                  </button>
-                  <button 
-                     onClick={() => setCategoryFilter("raw")}
-                     className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all shrink-0 ${categoryFilter === 'raw' ? 'bg-indigo-600 text-white shadow-md' : 'bg-transparent text-slate-500 hover:bg-slate-100'}`}
-                  >
-                     Raw Uploads
-                  </button>
-                  <button 
-                     onClick={() => setCategoryFilter("tracker")}
-                     className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all shrink-0 ${categoryFilter === 'tracker' ? 'bg-emerald-600 text-white shadow-md' : 'bg-transparent text-slate-500 hover:bg-slate-100'}`}
-                  >
-                     Notes Tracker
-                  </button>
-               </div>
-            </div>
-
             <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-8 bg-white p-2 md:p-3 rounded-2xl border border-slate-200 shadow-sm">
                <div className="relative w-full md:w-[400px] flex-1">
                   <Search className="w-5 h-5 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -305,24 +257,14 @@ export default function CloudVaultManager() {
                                     </button>
                                  )}
 
-                                 {!note.isStaged && !note.fileUrl ? (
-                                    <button 
-                                       disabled
-                                       className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-slate-300 cursor-not-allowed"
-                                       title="Tracker Notes must be deleted from the Notes Tracker interface"
-                                    >
-                                       <Trash2 className="w-4 h-4" />
-                                    </button>
-                                 ) : (
-                                    <button 
-                                       onClick={() => handleDeleteNode(note)}
-                                       disabled={isDeleting === note.id}
-                                       className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-all shadow-sm group-hover:shadow-md disabled:opacity-50 disabled:cursor-wait"
-                                       title="Purge Node Permanently"
-                                    >
-                                       {isDeleting === note.id ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <Trash2 className="w-4 h-4" />}
-                                    </button>
-                                 )}
+                                 <button 
+                                    onClick={() => handleDeleteNode(note)}
+                                    disabled={isDeleting === note.id}
+                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-all shadow-sm group-hover:shadow-md disabled:opacity-50 disabled:cursor-wait"
+                                    title="Purge Node Permanently"
+                                 >
+                                    {isDeleting === note.id ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <Trash2 className="w-4 h-4" />}
+                                 </button>
                               </div>
 
                            </motion.div>

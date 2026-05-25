@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, FileText, AlertCircle, Loader2, ArrowUpCircle, PenTool, Lightbulb, Flame, Award, BookOpen, Clock, RotateCcw, Image as ImageIcon, Check, XCircle } from "lucide-react";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { deductCredit } from "@/lib/credits";
 import { fetchMainsQuestionById } from "@/lib/mains-questions";
 import { Suspense } from "react";
@@ -12,6 +12,7 @@ import { useSearchParams } from "next/navigation";
 
 function MainsEvaluationContent() {
   const searchParams = useSearchParams();
+  const { user, loading: authLoading } = useAuth();
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [inputType, setInputType] = useState<"text" | "upload">("upload");
   const [wordLimit, setWordLimit] = useState<number>(250);
@@ -30,13 +31,10 @@ function MainsEvaluationContent() {
   const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
-     const initAuth = async () => {
-        const user = await getCurrentUser();
-        if (user) setUserId(user.uid);
-     };
-     initAuth();
+     if (user) setUserId(user.uid);
+  }, [user]);
 
-     // Natively extract routed Core Question via dynamic ID references securely to bypass Raw String URI crashes
+  useEffect(() => {
      const mainsId = searchParams.get('mains_id');
      if (mainsId) {
         fetchMainsQuestionById(mainsId).then(data => {

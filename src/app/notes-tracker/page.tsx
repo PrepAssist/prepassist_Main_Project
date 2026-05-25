@@ -5,42 +5,22 @@ import { useState, useEffect, useRef } from "react";
 import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { 
   CloudNote, fetchCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS 
 } from "@/lib/cloud_notes";
 import { deductCredit } from "@/lib/credits";
 
-const RichTextEditor = ({ value, onChange, placeholder, className }: { value: string, onChange: (v: string) => void, placeholder: string, className: string }) => {
-    const ref = useRef<HTMLDivElement>(null);
-    useEffect(() => {
-        if (ref.current && document.activeElement !== ref.current) {
-             ref.current.innerHTML = value || "";
-        }
-    }, [value]);
-    return (
-        <div 
-           ref={ref}
-           contentEditable
-           onBlur={(e) => onChange(e.currentTarget.innerHTML)}
-           onInput={(e) => onChange(e.currentTarget.innerHTML)}
-           className={`${className} overflow-y-auto custom-scrollbar empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400`}
-           data-placeholder={placeholder}
-           dangerouslySetInnerHTML={{ __html: value || "" }}
-           style={{ minHeight: '10rem' }}
-        />
-    )
-};
-
 export default function NotesTracker() {
+  const { user, loading: authLoading } = useAuth();
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [userId, setUserId] = useState<string>(""); 
   
   // Core Data State
   const [allNotes, setNotes] = useState<CloudNote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  
+
   // View State
   const [activeSubject, setActiveSubject] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -69,7 +49,6 @@ export default function NotesTracker() {
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
   const [isAddCoreModalOpen, setIsAddCoreModalOpen] = useState(false);
   const [newCoreSubject, setNewCoreSubject] = useState("");
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -82,17 +61,13 @@ export default function NotesTracker() {
   ];
 
   useEffect(() => {
-     const initAuth = async () => {
-        const user = await getCurrentUser();
-        if (user) {
-           setUserId(user.uid);
-        } else {
-           setUserId("local_guest_tracker");
-        }
-        setIsAuthLoading(false);
-     };
-     initAuth();
-  }, []);
+     if (user) {
+        setUserId(user.uid);
+     } else if (!authLoading) {
+        setUserId("local_guest_tracker");
+     }
+  }, [user, authLoading]);
+
 
   useEffect(() => {
     if (userId) {
@@ -110,7 +85,7 @@ export default function NotesTracker() {
   const loadVault = async () => {
     setIsLoading(true);
     try {
-      const dbNotes = (await fetchCloudNotes(userId)).filter(n => !n.isStaged);
+      const dbNotes = await fetchCloudNotes(userId);
       setNotes(dbNotes);
     } catch(e) {
       console.error(e);
@@ -125,7 +100,7 @@ export default function NotesTracker() {
   };
 
   const handleSortNotes = (notes: CloudNote[]) => {
-     const sorted = [...notes];
+     let sorted = [...notes];
      if (sortOption === 'newest') sorted.sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
      if (sortOption === 'az') sorted.sort((a,b) => a.title.localeCompare(b.title));
      if (sortOption === 'sync') sorted.sort((a,b) => (b.lastSyncDate || 0) - (a.lastSyncDate || 0));
@@ -236,24 +211,6 @@ export default function NotesTracker() {
           if (viewingNote && viewingNote.id === noteItem.id) setViewingNote(null);
       } catch (err: any) {
           alert("Merge Engine Crash: " + err.message);
-      } finally {
-          setIsMerging(false);
-      }
-   };
-
-   const executeIgnore = async (noteItem: CloudNote) => {
-      setIsMerging(true);
-      try {
-          await saveCloudNote({
-              ...noteItem,
-              hasUpdates: false,
-              updatesList: [],
-              lastSyncDate: Date.now()
-          });
-          await loadVault();
-          setShowBlockchainUpdates(null);
-      } catch (err) {
-          alert("Ignore Sync Failed.");
       } finally {
           setIsMerging(false);
       }
@@ -488,8 +445,8 @@ export default function NotesTracker() {
                                   <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{note.title}</h4>
                                </div>
                                
-                               <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
+                               <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
+                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-4 mt-auto">
@@ -690,7 +647,7 @@ export default function NotesTracker() {
                                      )}
                                   </button>
                                </div>
-                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
+                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
                             </div>
                          )}
 
@@ -706,7 +663,7 @@ export default function NotesTracker() {
                                   </button>
                                </div>
                                {cameraImage && <div className="p-2 border border-[#E5E0D8] rounded-xl bg-gray-50"><img src={cameraImage} className="max-h-48 object-contain mx-auto rounded-lg"/></div>}
-                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="OCR Mapping resolves here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
+                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="OCR Mapping resolves here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
                             </div>
                          )}
 
@@ -718,12 +675,12 @@ export default function NotesTracker() {
                                      {isProcessing ? <Loader2 className="animate-spin w-4 h-4"/> : "Scrape DOM"}
                                   </button>
                                </div>
-                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="HTML structurally translates here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
+                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="HTML structurally translates here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
                             </div>
                          )}
 
                          {activeMode === 'text' && (
-                             <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Write absolute mastery..." className="w-full h-64 bg-transparent outline-none text-[#333] font-medium text-base" />
+                            <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="Write absolute mastery..." className="w-full h-64 bg-transparent outline-none text-[#333] font-medium text-base resize-none"/>
                          )}
                       </div>
                    </div>
@@ -772,7 +729,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
+                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-4 mt-auto">
@@ -902,32 +859,28 @@ export default function NotesTracker() {
                    </div>
 
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
-                      {/<[a-z][\s\S]*>/i.test(viewingNote.content) ? (
-                         <div className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base" dangerouslySetInnerHTML={{ __html: viewingNote.content }} />
-                      ) : (
-                         <div className="prose prose-orange max-w-none text-[#333] whitespace-pre-wrap font-sans leading-loose text-base">
-                            {viewingNote.content.split('\n').map((line, idx) => {
-                               if (line.trim().startsWith('### ')) return <strong key={idx} className="block text-lg font-black text-[#2A2A2A] mt-5 mb-1">{line.replace(/^\s*###\s*/, '')}</strong>;
-                               if (line.trim().startsWith('## ')) return <strong key={idx} className="block text-xl font-black text-[#2A2A2A] mt-6 mb-2">{line.replace(/^\s*##\s*/, '')}</strong>;
-                               if (line.trim().startsWith('# ')) return <strong key={idx} className="block text-2xl font-black text-[#2A2A2A] mt-8 mb-3">{line.replace(/^\s*#\s*/, '')}</strong>;
-                               
-                               if (line.includes('**')) {
-                                  const parts = line.split(/(\*\*.*?\*\*)/g);
-                                  return (
-                                     <span key={idx} className="block min-h-[1.5rem]">
-                                        {parts.map((p, i) => 
-                                           p.startsWith('**') && p.endsWith('**') 
-                                              ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
-                                              : p
-                                        )}
-                                     </span>
-                                  );
-                               }
-                               
-                               return <span key={idx} className="block min-h-[1.5rem]">{line}</span>;
-                            })}
-                         </div>
-                      )}
+                      <div className="prose prose-orange max-w-none text-[#333] whitespace-pre-wrap font-sans leading-loose text-base">
+                         {viewingNote.content.split('\n').map((line, idx) => {
+                            if (line.trim().startsWith('### ')) return <strong key={idx} className="block text-lg font-black text-[#2A2A2A] mt-5 mb-1">{line.replace(/^\s*###\s*/, '')}</strong>;
+                            if (line.trim().startsWith('## ')) return <strong key={idx} className="block text-xl font-black text-[#2A2A2A] mt-6 mb-2">{line.replace(/^\s*##\s*/, '')}</strong>;
+                            if (line.trim().startsWith('# ')) return <strong key={idx} className="block text-2xl font-black text-[#2A2A2A] mt-8 mb-3">{line.replace(/^\s*#\s*/, '')}</strong>;
+                            
+                            if (line.includes('**')) {
+                               const parts = line.split(/(\*\*.*?\*\*)/g);
+                               return (
+                                  <span key={idx} className="block min-h-[1.5rem]">
+                                     {parts.map((p, i) => 
+                                        p.startsWith('**') && p.endsWith('**') 
+                                           ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
+                                           : p
+                                     )}
+                                  </span>
+                               );
+                            }
+                            
+                            return <span key={idx} className="block min-h-[1.5rem]">{line}</span>;
+                         })}
+                      </div>
                       
                       {/* Appended Global Updates internally within Modal */}
                       {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
@@ -945,11 +898,6 @@ export default function NotesTracker() {
                                            <span className="text-xs font-black text-white bg-[#F97316] px-2 py-1 rounded shadow-sm shrink-0">{update.date}</span>
                                         </div>
                                         <p className="text-[#8B5A2B]/90 text-sm font-medium leading-relaxed pl-3">{update.excerpt}</p>
-                                        {update.imageUrl && (
-                                           <div className="mt-3 pl-3">
-                                              <img src={update.imageUrl} alt={update.title} className="w-full h-40 object-cover rounded-lg border border-[#F97316]/10" />
-                                           </div>
-                                        )}
                                         <div className="mt-3 pt-3 border-t border-[#E5E0D8] pl-3">
                                            <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {update.source}</span>
                                         </div>
@@ -971,12 +919,11 @@ export default function NotesTracker() {
           {showBlockchainUpdates && (
              <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-6 pt-16">
                 <motion.div initial={{scale:0.95, y:20}} animate={{scale:1, y:0}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-4xl max-h-[85vh] overflow-hidden shadow-2xl relative flex flex-col border border-[#E5E0D8]">
-                    <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
-                       <div>
-                          <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-0 leading-tight">{showBlockchainUpdates.title}</h2>
-                          <p className="text-xs font-bold text-[#F97316] uppercase tracking-[0.2em] mb-2 mt-1">Updates Synchronization</p>
-                          <p className="text-[11px] font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
-                       </div>
+                   <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
+                      <div>
+                         <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-1">Blockchain Updates Sync</h2>
+                         <p className="text-sm font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
+                      </div>
                       <button onClick={() => setShowBlockchainUpdates(null)} className="p-3 bg-[#F3EFE9] text-[#2A2A2A] rounded-full hover:bg-[#E5E0D8] hover:text-[#F97316] transition-colors">
                          <Plus className="w-6 h-6 rotate-45"/>
                       </button>
@@ -996,43 +943,7 @@ export default function NotesTracker() {
                                      <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
                                      <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                   </div>
-                                  <div className="flex items-center gap-2 mb-3">
-                                     {update.source?.toLowerCase().includes("vault") || update.title.includes("[Vault Data]") ? (
-                                        <span className="text-[10px] font-black bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full border border-purple-200">PERSONAL VAULT</span>
-                                     ) : (
-                                        <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
-                                     )}
-                                     <button 
-                                        onClick={(e) => {
-                                           e.stopPropagation();
-                                           const newList = showBlockchainUpdates.updatesList?.filter((_, i) => i !== idx) || [];
-                                           setShowBlockchainUpdates({...showBlockchainUpdates, updatesList: newList});
-                                        }}
-                                        className="ml-auto text-[#A89F91] hover:text-red-500 transition-colors"
-                                        title="Ignore this update"
-                                     >
-                                        <XCircle className="w-4 h-4" />
-                                     </button>
-                                  </div>
-
-                                  <div className="bg-[#F9F7F4] p-5 rounded-xl border border-[#E5E0D8] mb-4 shadow-inner">
-                                     <p className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words">{update.excerpt}</p>
-                                  </div>
-                                  
-                                  {update.imageUrl && !update.imageUrl.toLowerCase().endsWith('.pdf') ? (
-                                     <div className="mb-4">
-                                        <img src={update.imageUrl} alt={update.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
-                                     </div>
-                                  ) : (
-                                     (update.source?.toLowerCase().includes("vault") || update.title.includes("[Vault Data]")) && (!update.excerpt || update.excerpt.includes("Note:")) && (
-                                        <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
-                                           <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
-                                              <FileText className="w-6 h-6 text-[#F97316]" />
-                                           </div>
-                                           <p className="text-xs font-bold text-[#8B5A2B]">Staged Vault Document</p>
-                                        </div>
-                                     )
-                                  )}
+                                  <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4">{update.excerpt}</p>
                                   <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {update.source}</span>
                                   </div>
@@ -1048,14 +959,9 @@ export default function NotesTracker() {
                          <p className="text-[10px] font-black uppercase text-[#8B5A2B] tracking-widest mb-1.5">Action Cost</p>
                          <p className="text-xs font-bold text-[#F97316] bg-[#FDF4ED] border border-[#F97316]/20 px-3 py-1.5 rounded-md inline-block">0.5 AI Credits</p>
                       </div>
-                      <div className="flex items-center gap-3">
-                         <button onClick={() => executeIgnore(showBlockchainUpdates)} disabled={isMerging} className="px-6 py-3.5 bg-[#F3EFE9] hover:bg-[#E5E0D8] text-[#8B5A2B] rounded-xl font-black text-xs uppercase tracking-widest transition-all">
-                            Ignore All
-                         </button>
-                         <button onClick={() => executeMerge(showBlockchainUpdates)} disabled={isMerging} className="px-8 py-3.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
-                            {isMerging ? <Loader2 className="w-5 h-5 animate-spin"/> : "Summarize & Merge Updates"}
-                         </button>
-                      </div>
+                      <button onClick={() => executeMerge(showBlockchainUpdates)} disabled={isMerging} className="px-8 py-3.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
+                         {isMerging ? <Loader2 className="w-5 h-5 animate-spin"/> : "Summarize & Merge Updates"}
+                      </button>
                    </div>
                 </motion.div>
              </motion.div>

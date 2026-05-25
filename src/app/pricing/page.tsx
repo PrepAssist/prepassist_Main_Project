@@ -2,7 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { Check, Star, Zap, CreditCard, Loader2, ListTree, Target, PenTool, Database } from "lucide-react";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { fetchUserProfile, addCredits } from "@/lib/credits";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
@@ -20,6 +20,7 @@ const DODO_PRODUCTS = {
 function PricingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { user, loading: authLoading } = useAuth();
   const [userId, setUserId] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
   const [currentCredits, setCurrentCredits] = useState<number | null>(null);
@@ -30,23 +31,22 @@ function PricingContent() {
   const [selectedPack, setSelectedPack] = useState(40);
   const topUpPricing = {
      40: { price: 99, dodoId: DODO_PRODUCTS.pack_50, purchaseId: 'topup_40' },
-     100: { price: 199, dodoId: DODO_PRODUCTS.pack_120, purchaseId: 'topup_100' },
+     100: { price: 199, dodoId: DODO_PRODUCTS.pack_120, purchaseId: 'topup_120' },
      260: { price: 499, dodoId: DODO_PRODUCTS.pack_300, purchaseId: 'topup_260' }
   };
 
   useEffect(() => {
-     const initAuth = async () => {
-        const user = await getCurrentUser();
-        if (user) {
-           setUserId(user.uid);
-           setUserEmail(user.email || "");
-           const profile = await fetchUserProfile(user.uid);
+     if (authLoading) return;
+     if (user) {
+        setUserId(user.uid);
+        setUserEmail(user.email || "");
+        fetchUserProfile(user.uid).then(profile => {
            setCurrentCredits(profile.credits);
            setCurrentTier(profile.tier);
-        }
-     };
-     initAuth();
-  }, []);
+        });
+     }
+  }, [user, authLoading]);
+
 
   const handleTopUp = async () => {
      if (!userId) return alert("Please authenticate first.");
