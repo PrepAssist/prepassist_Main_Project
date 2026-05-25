@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server';
 import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
-import { qdrant, ensureCollection } from '@/lib/qdrant';
 import crypto from 'crypto';
-
 
 export async function POST(req: Request) {
    try {
@@ -20,7 +18,6 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "Insufficient Matrix Clearance." }, { status: 403 });
       }
 
-
       const { text, subject } = await req.json();
 
       if (!text || !subject || text.length < 20) {
@@ -30,28 +27,22 @@ export async function POST(req: Request) {
       // Automatically construct the Native 3072-Dimensional Vector
       const vector = await generateUPSCIdentity(text);
 
-      // PENDING: Qdrant Vector Integration for Admin X-Ray Ingestion
-      const COLLECTION_NAME = "reference_materials";
-      await ensureCollection(COLLECTION_NAME, 3072);
+      // Push securely to the Pinecone Global Memory Array
+      const { pinecone } = await import('@/lib/pinecone');
+      const index = pinecone.index('reference-materials');
 
-      await qdrant.upsert(COLLECTION_NAME, {
-          wait: true,
-          points: [
-              {
-                  id: crypto.randomUUID(),
-                  vector: vector,
-                  payload: {
-                      content: text,
-                      subject: subject.toLowerCase(),
-                      timestamp: new Date().toISOString()
-                  }
-              }
-          ]
-      });
+      await index.upsert([{
+          id: crypto.randomUUID(),
+          values: vector,
+          metadata: {
+              content: text,
+              subject: subject.toLowerCase(),
+              timestamp: new Date().toISOString(),
+              type: 'reference_material'
+          }
+      }]);
 
-      return NextResponse.json({ success: true, message: "Text Matrix Successfully Appended to Qdrant Global Memory Array." });
-
-
+      return NextResponse.json({ success: true, message: "Text Matrix Successfully Appended to Pinecone Global Memory Array." });
 
    } catch (error: any) {
       console.error("Admin Vectorization System Error:", error);

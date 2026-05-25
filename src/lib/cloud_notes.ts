@@ -14,6 +14,7 @@ export const OTHER_SUBJECTS = ["Physics", "Chemistry", "Mathematics", "Statistic
 export type NoteType = 'text' | 'file' | 'camera' | 'url';
 
 export interface UpdatePayload {
+  id?: string;
   title: string;
   source: string;
   date: string;
@@ -38,6 +39,7 @@ export interface CloudNote {
   disableUpdates?: boolean; // Flag to stop checking for updates
   isStarred?: boolean; // Starred or favorite note
   lastSyncDate?: number; // Epoch tracking when last synced against DB
+  processedUpdateIds?: string[]; // The list of update IDs that have been processed (merged or ignored)
 }
 
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
@@ -59,7 +61,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
     if (note.tags && note.tags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(note.tags);
+       activeUpdates = await checkTopicUpdates(note.tags, note.processedUpdateIds);
     }
 
     const finalNote = {
@@ -120,7 +122,7 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
   }
 };
 
-export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayload[]> => {
+export const checkTopicUpdates = async (tags: string[] = [], processedIds: string[] = []): Promise<UpdatePayload[]> => {
    // Intelligence Engine checks rigorously if recent global data maps natively to the explicit User Hashtags
    try {
       if (!tags || tags.length === 0) return [];
@@ -146,10 +148,13 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
       ]);
 
       let updates: UpdatePayload[] = [];
+      const filterIds = processedIds || [];
       
       affairsSnap.forEach(doc => {
+         if (filterIds.includes(doc.id)) return;
          const data = doc.data();
          updates.push({
+            id: doc.id,
             title: data.title || "Target Synchronization Node",
             source: data.source || data.sourceType || "Daily Global DB",
             date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
@@ -158,10 +163,12 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
       });
 
       notesSnap.forEach(doc => {
+         if (filterIds.includes(doc.id)) return;
          const data = doc.data();
          // Structural Security: ONLY ingest heavily verified nodes approved by Admin Triage OR Global Database explicitly.
          if (data.isVerified === true) {
              updates.push({
+                 id: doc.id,
                  title: `[Community Insight] ${data.title || "Subject Note"}`,
                  source: `Global Database Matrix`,
                  date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],

@@ -38,7 +38,7 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
       throw new Error("No vector sequences extracted natively from direct REST fetch.");
     }
 
-    // Returns the 3072-float array ready for Qdrant Vector insertion
+    // Returns the 3072-float array ready for Pinecone Vector insertion
     return embeddingValues;
   } catch (error: any) {
     console.error("Vectorization Semantic Error:", error);

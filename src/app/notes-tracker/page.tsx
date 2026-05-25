@@ -176,6 +176,34 @@ export default function NotesTracker() {
      }
   };
 
+  const executeIgnore = async (noteItem: CloudNote) => {
+      if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+      setIsMerging(true);
+      
+      try {
+          const updatedProcessedIds = [
+              ...(noteItem.processedUpdateIds || []),
+              ...(noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[]
+          ];
+
+          await saveCloudNote({
+              ...noteItem,
+              hasUpdates: false,
+              updatesList: [],
+              processedUpdateIds: updatedProcessedIds,
+              lastSyncDate: Date.now()
+          });
+
+          await loadVault();
+          setShowBlockchainUpdates(null);
+          if (viewingNote && viewingNote.id === noteItem.id) setViewingNote(null);
+      } catch (err: any) {
+          alert("Ignore Updates Failed: " + err.message);
+      } finally {
+          setIsMerging(false);
+      }
+  };
+
   const executeMerge = async (noteItem: CloudNote) => {
       if (userId === "local_guest_tracker") return alert("Secure Authentication Required. Please login to execute AI merging sequences natively.");
       setIsMerging(true);
@@ -198,11 +226,17 @@ export default function NotesTracker() {
           const data = await res.json();
           if (!res.ok) throw new Error(data.error);
 
+          const updatedProcessedIds = [
+              ...(noteItem.processedUpdateIds || []),
+              ...(noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[]
+          ];
+
           await saveCloudNote({
               ...noteItem,
               content: data.mergedText,
               hasUpdates: false,
               updatesList: [],
+              processedUpdateIds: updatedProcessedIds,
               lastSyncDate: Date.now()
           });
 
@@ -954,14 +988,19 @@ export default function NotesTracker() {
                    </div>
 
                    {/* Embedded Summarization Control Core */}
-                   <div className="p-6 border-t border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between mt-auto">
-                      <div className="text-left">
+                   <div className="p-6 border-t border-[#E5E0D8] bg-white shrink-0 flex flex-col sm:flex-row items-center justify-between gap-4 mt-auto">
+                      <div className="text-left w-full sm:w-auto">
                          <p className="text-[10px] font-black uppercase text-[#8B5A2B] tracking-widest mb-1.5">Action Cost</p>
-                         <p className="text-xs font-bold text-[#F97316] bg-[#FDF4ED] border border-[#F97316]/20 px-3 py-1.5 rounded-md inline-block">0.5 AI Credits</p>
+                         <p className="text-xs font-bold text-[#F97316] bg-[#FDF4ED] border border-[#F97316]/20 px-3 py-1.5 rounded-md inline-block">0.5 AI Credits (Merge Only)</p>
                       </div>
-                      <button onClick={() => executeMerge(showBlockchainUpdates)} disabled={isMerging} className="px-8 py-3.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
-                         {isMerging ? <Loader2 className="w-5 h-5 animate-spin"/> : "Summarize & Merge Updates"}
-                      </button>
+                      <div className="flex gap-3 w-full sm:w-auto justify-end">
+                         <button onClick={() => executeIgnore(showBlockchainUpdates)} disabled={isMerging} className="px-6 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-black text-sm uppercase tracking-widest transition-all disabled:opacity-50">
+                            Ignore Updates
+                         </button>
+                         <button onClick={() => executeMerge(showBlockchainUpdates)} disabled={isMerging} className="px-8 py-3.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
+                            {isMerging ? <Loader2 className="w-5 h-5 animate-spin"/> : "Summarize & Merge Updates"}
+                         </button>
+                      </div>
                    </div>
                 </motion.div>
              </motion.div>

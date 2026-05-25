@@ -225,8 +225,8 @@ export default function AdminDashboard() {
                     if (statusText) statusText.innerText = "Initializing Global Sweep...";
 
                     try {
-                       const { auth } = await import("@/lib/firebase");
-                       const token = await auth.currentUser?.getIdToken();
+                       const { adminAuth } = await import("@/lib/firebase");
+                       const token = await adminAuth.currentUser?.getIdToken();
                        const res = await fetch("/api/admin/rag-sync", {
                           method: "POST",
                           headers: { "Authorization": `Bearer ${token}` }
