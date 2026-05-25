@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Calendar as CalendarIcon, FileText, ChevronRight, Hash, X, ChevronLeft, Loader2, BookOpen, LayoutGrid, List } from "lucide-react";
 import { fetchAffairsByDate, fetchRecentCurrentAffairs, CurrentAffair } from "@/lib/currentAffairs";
 
+
 // Formatter to securely inject bold headings and structural readability 
 const StructuralContentElement = ({ content }: { content: string }) => {
    if (!content) return null;
@@ -38,8 +39,14 @@ const StructuralContentElement = ({ content }: { content: string }) => {
 };
 
 export default function DailyNewsUserPanel() {
-  const [selectedDate, setSelectedDate] = useState<string>("");
-  const [selectedSource, setSelectedSource] = useState("All");
+  const [selectedDate, setSelectedDate] = useState<string>(() => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = String(now.getMonth() + 1).padStart(2, '0');
+    const day = String(now.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  });
+  const [selectedSource, setSelectedSource] = useState<string>("All");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [articles, setArticles] = useState<CurrentAffair[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -47,46 +54,30 @@ export default function DailyNewsUserPanel() {
 
   const filteredArticles = selectedSource === "All" ? articles : articles.filter(a => a.source.toLowerCase() === selectedSource.toLowerCase());
 
+  useEffect(() => {
+    loadArticles(selectedDate);
+  }, [selectedDate]);
+
   const loadArticles = async (date: string) => {
     setIsLoading(true);
-    
     try {
-      let data;
-      if (!date) {
-         // Fetch recent global feed (up to 50 articles)
-         data = await fetchRecentCurrentAffairs(50);
-      } else {
-         const today = new Date();
-         const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-         
-         if (date > todayStr) {
-            setArticles([]);
-            setIsLoading(false);
-            return;
-         }
-         data = await fetchAffairsByDate(date);
+      let data = await fetchAffairsByDate(date);
+      
+      // Fallback logic: If target date is empty, fetch the most recent data array globally
+      if (data.length === 0) {
+         console.log("No news for selected date. Fetching latest available fallback.");
+         data = await fetchRecentCurrentAffairs(10);
       }
       
-      // Deduplication before setting state
-      const seen = new Set();
-      const uniqueData = data.filter(item => {
-         const id = item.id || item.title;
-         if (seen.has(id)) return false;
-         seen.add(id);
-         return true;
-      });
-
-      setArticles(uniqueData);
-    } catch (err) {
-      console.error("Failed to load articles:", err);
+      setArticles(data);
+    } catch (error) {
+      console.error("Critical Load Failure:", error);
     } finally {
       setIsLoading(false);
     }
   };
 
-  useEffect(() => {
-    loadArticles(selectedDate);
-  }, [selectedDate]);
+
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-800 font-sans overflow-x-hidden selection:bg-indigo-500/20">
@@ -102,9 +93,9 @@ export default function DailyNewsUserPanel() {
                 <h1 className="text-3xl md:text-5xl font-extrabold text-slate-900 tracking-tight">
                    Daily News Analysis
                 </h1>
-                 <p className="text-slate-500 font-medium md:text-lg max-w-2xl">
-                    {selectedDate ? `Strict chronological analysis for ${selectedDate}.` : 'Comprehensive feed of the latest updates.'}
-                 </p>
+                <p className="text-slate-500 font-medium md:text-lg max-w-2xl">
+                   UPSC-focused editorial extractions. Currently showing strictly <span className="text-indigo-600 font-bold">Live Data</span> for <span className="text-indigo-600 font-black px-2 py-1 bg-indigo-50 rounded-lg">{new Date(selectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>.
+                </p>
              </div>
              
              {/* Layout Controller (Top Right Corner via flex-end) */}
@@ -129,23 +120,12 @@ export default function DailyNewsUserPanel() {
             
             {/* Date Selection Card */}
             <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-5 flex flex-col justify-center min-w-[300px] shrink-0">
-               <div className="flex items-center justify-between mb-3">
-                  <label className="flex items-center gap-2 text-slate-500 text-[10px] font-bold uppercase tracking-widest">
-                     <CalendarIcon className="w-4 h-4 text-indigo-500" /> 1. Filter by Date
-                  </label>
-                  {selectedDate && (
-                     <button 
-                        onClick={() => setSelectedDate("")}
-                        className="text-[10px] font-black uppercase text-indigo-600 hover:text-indigo-700 transition-colors"
-                     >
-                        Clear Filter
-                     </button>
-                  )}
-               </div>
+               <label className="flex items-center gap-2 text-slate-500 text-[10px] font-bold uppercase tracking-widest mb-3">
+                  <CalendarIcon className="w-4 h-4 text-indigo-500" /> 1. Select Target Date
+               </label>
                <input 
                   type="date"
-                  max={new Date().toISOString().split('T')[0]}
-                  value={selectedDate || ""}
+                  value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="w-full bg-slate-50 text-slate-900 font-semibold rounded-xl px-4 py-3 border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all shadow-inner"
                />
@@ -186,10 +166,10 @@ export default function DailyNewsUserPanel() {
                   <p className="font-bold tracking-widest uppercase text-xs text-slate-400">Loading analysis...</p>
                </div>
             ) : filteredArticles.length === 0 ? (
-               <motion.div initial={{opacity:0}} animate={{opacity:1}} className="flex flex-col items-center justify-center py-16 text-center border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50 p-8">
+               <motion.div initial={{opacity:0}} animate={{opacity:1}} className="flex flex-col items-center justify-center h-[40vh] text-center border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50">
                   <FileText className="w-12 h-12 text-slate-300 mb-4" />
-                  <h3 className="text-xl font-bold text-slate-600">No Specific Records for this Date</h3>
-                  <p className="text-slate-400 mt-2 font-medium text-sm max-w-sm">We don't have recorded extractions for this day. Please try selecting another date from the calendar.</p>
+                  <h3 className="text-xl font-bold text-slate-600">No Articles Found</h3>
+                  <p className="text-slate-400 mt-2 font-medium text-sm">Please select a different date or publication source.</p>
                </motion.div>
             ) : (
                <div className={viewMode === "grid" ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" : "flex flex-col gap-6"}>
@@ -230,7 +210,7 @@ export default function DailyNewsUserPanel() {
                               {viewMode === "grid" && (
                                  <div className="prose prose-sm max-w-none text-slate-600 mb-6">
                                     <p className="leading-relaxed font-medium line-clamp-3">
-                                      {article.content?.replace(/(\*\*|#)/g, '') || "No content summary available."}
+                                      {article.content.replace(/(\*\*|#)/g, '')}
                                     </p>
                                  </div>
                               )}

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { Send, Bot, User as UserIcon, Loader2, Sparkles, ChevronRight, BookOpen, AlertCircle } from "lucide-react";
 
 // Structure matches Google GenAI SDK expectation
@@ -26,6 +26,7 @@ const formatAIResponse = (text: string) => {
 };
 
 export default function AIMentorPage() {
+   const { user, loading: authLoading } = useAuth();
    const [messages, setMessages] = useState<ChatMessage[]>([]);
    const [input, setInput] = useState("");
    const [isGenerating, setIsGenerating] = useState(false);
@@ -34,21 +35,19 @@ export default function AIMentorPage() {
    const scrollRef = useRef<HTMLDivElement>(null);
 
    useEffect(() => {
-      const authSync = async () => {
-         const user = await getCurrentUser();
-         if (user) {
-            setUserId(user.uid);
-            // Inject initial Greeting
-            setMessages([{
-               role: "model",
-               parts: [{ text: "### Greetings, Aspirant.\nI am the PrepAssist Core Mentor. How can I assist you with your UPSC Strategy, Syllabus Analysis, or Conceptual doubt clearing today?" }]
-            }]);
-         } else {
-            window.location.href = "/login";
-         }
-      };
-      authSync();
-   }, []);
+      if (authLoading) return;
+      if (user) {
+         setUserId(user.uid);
+         // Inject initial Greeting
+         setMessages([{
+            role: "model",
+            parts: [{ text: "### Greetings, Aspirant.\nI am the PrepAssist Core Mentor. How can I assist you with your UPSC Strategy, Syllabus Analysis, or Conceptual doubt clearing today?" }]
+         }]);
+      } else {
+         window.location.href = "/login";
+      }
+   }, [user, authLoading]);
+
 
    useEffect(() => {
       // Auto scroll to bottom
@@ -70,17 +69,14 @@ export default function AIMentorPage() {
       setErrorParam(null);
 
       try {
-         const user = await getCurrentUser();
          if (!user) throw new Error("Missing Secure Identity.");
-
-         // Get the ID token for API authentication
-         const token = await user.getIdToken();
+         const idToken = await user.getIdToken();
 
          const res = await fetch("/api/agent", {
             method: "POST",
             headers: { 
                "Content-Type": "application/json",
-               "Authorization": `Bearer ${token}`
+               "Authorization": `Bearer ${idToken}`
             },
             // We explicitly filter out the initial UI Greeting because Gemini strictly requires 'user' as the first chronological payload in the matrix.
             body: JSON.stringify({ 

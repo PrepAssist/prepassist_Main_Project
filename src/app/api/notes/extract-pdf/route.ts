@@ -1,4 +1,9 @@
 import { NextResponse } from 'next/server';
+import { PDFDocument } from 'pdf-lib';
+import * as PDFParseModule from 'pdf-parse';
+
+// Turbopack Cache Busting Comment: Forced Refresh Sequence 772
+const { PDFParse } = PDFParseModule;
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; 
@@ -18,9 +23,7 @@ export async function POST(req: Request) {
     let finalBuffer = buffer;
 
     // Proactive XRef Reconstruction Engine
-    // pdf-lib natively sanitizes and rebuilds complex or broken XRef headers inside the PDF
     try {
-       const { PDFDocument } = await import('pdf-lib');
        const tempDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
        const rebuiltBytes = await tempDoc.save();
        finalBuffer = Buffer.from(rebuiltBytes);
@@ -28,15 +31,18 @@ export async function POST(req: Request) {
        console.warn("PDF-lib reconstruction skipped:", rebuildErr);
     }
 
-    const PDFParser = (await import("pdf2json")).default;
-    let extractedText = await new Promise<string>((resolve, reject) => {
-       const pdfParser = new PDFParser(null, 1);
-       pdfParser.on("pdfParser_dataError", (errData: any) => reject(errData.parserError));
-       pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
-       
-       // Run extraction on the chemically cleaned and structurally repaired binary
-       pdfParser.parseBuffer(finalBuffer);
-    });
+    // Use PDFParse for more robust text extraction
+    let extractedText = "";
+    try {
+       const parser = new PDFParse({ data: finalBuffer });
+       const result = await parser.getText();
+       extractedText = result.text || result.pages.map(p => p.text).join('\n');
+       await parser.destroy();
+    } catch (parseErr: any) {
+       console.error("Primary PDF Parse failed, attempting fallback:", parseErr);
+       // Last resort fallback for extremely damaged files
+       extractedText = finalBuffer.toString('binary').replace(/[^\x20-\x7E\n\r\t]/g, ' ');
+    }
 
     if (!extractedText || extractedText.trim().length < 50) {
        throw new Error("No readable text found. Ensure the PDF is not purely scanned images without OCR.");
@@ -84,7 +90,7 @@ ${extractedText}`;
     if (!response.ok) throw new Error("AI Clean-Up failed: " + response.statusText);
     const data = await response.json();
     
-    const resultText = data.choices[0]?.message?.content?.trim() || "";
+    let resultText = data.choices[0]?.message?.content?.trim() || "";
     
     return NextResponse.json({ text: resultText });
       

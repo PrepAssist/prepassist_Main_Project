@@ -1,27 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { fetchCreditUsageHistory, CreditUsageRecord } from "@/lib/credits";
 import { Zap, Clock, Loader2, ArrowRight, Activity, TrendingDown } from "lucide-react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 
 export default function CreditUsageLedgerPage() {
+   const { user, loading: authLoading } = useAuth();
    const [usageRecords, setUsageRecords] = useState<CreditUsageRecord[]>([]);
    const [loading, setLoading] = useState(true);
 
    useEffect(() => {
-      const loadUsage = async () => {
-         const user = await getCurrentUser();
-         if (user) {
-            const records = await fetchCreditUsageHistory(user.uid);
+      if (authLoading) return;
+      if (user) {
+         fetchCreditUsageHistory(user.uid).then(records => {
             setUsageRecords(records);
-         }
+            setLoading(false);
+         });
+      } else {
          setLoading(false);
-      };
-      loadUsage();
-   }, []);
+      }
+   }, [user, authLoading]);
+
 
    if (loading) return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center text-white/50 space-y-4">

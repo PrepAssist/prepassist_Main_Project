@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, BrainCircuit, Activity, Globe } from "lucide-react";
 import { saveQuizResult } from "@/lib/quiz";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { deductCredit } from "@/lib/credits";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -32,6 +32,9 @@ const UPSC_TIPS = [
 
 export default function InteractiveQuizEngine() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?.uid;
+
   
   // Upload State
   const [file, setFile] = useState<File | null>(null);
@@ -54,7 +57,6 @@ export default function InteractiveQuizEngine() {
   const [tipIndex, setTipIndex] = useState(0);
   const [abortController, setAbortController] = useState<AbortController | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
   const [insufficientCredits, setInsufficientCredits] = useState(false);
 
   useEffect(() => {
@@ -62,17 +64,8 @@ export default function InteractiveQuizEngine() {
         const saved = localStorage.getItem("prepAssistActiveQuiz");
         if (saved) setHasSavedSession(true);
      }
-     const fetchUser = async () => {
-        try {
-           const user = await getCurrentUser();
-           if (user) setUserId(user.uid);
-        } catch (authError: any) {
-           console.log("Auth Fetch Error:", authError.message);
-        }
-     };
-
-     fetchUser();
   }, []);
+
 
   useEffect(() => {
      if (isProcessing) {
@@ -176,31 +169,8 @@ export default function InteractiveQuizEngine() {
        if (!userId) throw new Error("Authentication required to utilize premium PDF Extraction.");
        await deductCredit(userId, 5, "PDF Data Extraction");
 
-       let fileToSend: File | Blob = file;
-
-       // Safety Check for Vercel 4.5MB Gateway Payload Limit
-       if (file.size > 4 * 1024 * 1024) {
-         console.log(`Large PDF detected (${file.size} bytes). Slicing to 10 pages for stable uplink...`);
-         try {
-            const { PDFDocument } = await import("pdf-lib");
-            const arrayBuffer = await file.arrayBuffer();
-            const pdfDoc = await PDFDocument.load(arrayBuffer);
-            const totalPages = pdfDoc.getPageCount();
-            
-            if (totalPages > 10) {
-               const newPdf = await PDFDocument.create();
-               const copiedPages = await newPdf.copyPages(pdfDoc, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-               copiedPages.forEach(p => newPdf.addPage(p));
-               const slicedPdfBytes = await newPdf.save();
-               fileToSend = new Blob([slicedPdfBytes], { type: 'application/pdf' });
-            }
-         } catch (sliceErr) {
-            console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
-         }
-       }
-
        const formData = new FormData();
-       formData.append("pdf", fileToSend, file.name);
+       formData.append("pdf", file);
        formData.append("language", selectedLanguage);
        
        const res = await fetch("/api/quiz/process-pdf", {
@@ -269,8 +239,9 @@ export default function InteractiveQuizEngine() {
         try {
           const accuracy = Math.round((correctCount / questions.length) * 100);
           await saveQuizResult({
-            userId: "guest_user",
+            userId: userId || "guest_user",
             totalQuestions: questions.length,
+
             correctAnswers: correctCount,
             wrongAnswers: wrongCount,
             accuracy
@@ -391,7 +362,7 @@ export default function InteractiveQuizEngine() {
                     <>
                       <UploadCloud className="w-16 h-16 text-slate-300 mb-6 group-hover:text-indigo-400 transition-colors" />
                       <span className="font-black text-xl text-slate-700">Drag & Drop PDF Routine</span>
-                      <span className="text-sm font-medium text-slate-400 mt-2">Minimum 90 Questions per sync limits.</span>
+                      <span className="text-sm font-medium text-slate-400 mt-2">Max 50 Questions per sync limits.</span>
                     </>
                   )}
                 </label>

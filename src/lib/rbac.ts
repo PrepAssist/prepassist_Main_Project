@@ -1,7 +1,8 @@
 export const ADMIN_EMAILS = [
   "admin@prepassist.com",
   "founder@prepassist.com",
-  "support@prepassist.com"
+  "support@prepassist.com",
+  "business8281@gmail.com"
 ];
 
 /**

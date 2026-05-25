@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
 import { Send, UploadCloud, Database, Sparkles, Loader2, Key, Clock, ArrowRight, BookOpen, Plus, Network, XCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { deductCredit } from "@/lib/credits";
 import { fetchRagHistory, saveRagHistory, RAGHistoryEntry } from "@/lib/rag_history";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS } from "@/lib/cloud_notes";
 
 export default function RAGNotesPage() {
+  const { user, loading: authLoading } = useAuth();
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
   
@@ -33,15 +34,13 @@ export default function RAGNotesPage() {
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const initAuth = async () => {
-       const user = await getCurrentUser();
-       if (user) {
-         setUserId(user.uid);
-         loadHistory(user.uid);
-       }
-    };
-    initAuth();
-  }, []);
+     if (authLoading) return;
+     if (user) {
+        setUserId(user.uid);
+        loadHistory(user.uid);
+     }
+  }, [user, authLoading]);
+
 
   const loadHistory = async (uid: string) => {
     const hist = await fetchRagHistory(uid);

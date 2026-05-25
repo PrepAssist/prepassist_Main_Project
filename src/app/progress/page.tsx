@@ -11,16 +11,16 @@ export default function CumulativeProgressDashboard() {
   const [activeFilter, setActiveFilter] = useState<string>("All Sources");
   const [isLoading, setIsLoading] = useState(true);
 
+  useEffect(() => {
+    loadProgress();
+  }, []);
+
   const loadProgress = async () => {
     setIsLoading(true);
     const data = await fetchUserProgress("guest_user");
     setHistory(data);
     setIsLoading(false);
   };
-
-  useEffect(() => {
-    loadProgress();
-  }, []);
 
   if (isLoading) {
      return (

@@ -1,4 +1,3 @@
-/* eslint-disable */
 const { listAllMockTestsRef, getUserStudySessionsRef, createDiscussionPostRef, recordTestAttemptRef, connectorConfig } = require('../index.cjs.js');
 const { validateArgs, CallerSdkTypeEnum } = require('firebase/data-connect');
 const { useDataConnectQuery, useDataConnectMutation, validateReactArgs } = require('@tanstack-query-firebase/react/data-connect');

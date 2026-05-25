@@ -46,6 +46,16 @@
   //     ]
   //   },
   // ]
-  "indexes": [],
+  "indexes": [
+    {
+      "collectionGroup": "current_affairs",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "publishDate", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    }
+  ],
+
   "fieldOverrides": []
 }

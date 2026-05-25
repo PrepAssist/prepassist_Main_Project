@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { qdrant, ensureCollection } from "@/lib/qdrant";
+import { generateUPSCIdentity } from "@/lib/ai/google-embeddings";
+import crypto from 'crypto';
 
 
 export async function POST(req: Request) {
@@ -6,28 +9,32 @@ export async function POST(req: Request) {
     const { text, sourceName } = await req.json();
     if (!text) return NextResponse.json({ error: "No text payload provided" }, { status: 400 });
 
-    const openRouterKey = process.env.OPENROUTER_API_KEY;
-    if (!openRouterKey) throw new Error("Missing OpenRouter Key for Embeddings");
+    // Ensure Collection exists (3072d for Google text-embedding-004)
+    const COLLECTION_NAME = "knowledge_base";
+    await ensureCollection(COLLECTION_NAME, 3072);
 
-    // 1. Mathematically map the textual context into semantic arrays natively.
-    const { generateUPSCIdentity } = await import('@/lib/ai/google-embeddings');
+    // 1. Mathematically map the textual context into Float(3072) Arrays natively.
     const vector = await generateUPSCIdentity(text);
 
-    // 2. Inject Context string and its semantic vector explicitly into the Pinecone Vault
-    const { pinecone } = await import('@/lib/pinecone');
-    const index = pinecone.index('reference-materials');
-    await index.upsert({ records: [{
-        id: crypto.randomUUID(),
-        values: vector,
-        metadata: {
-            content: text,
-            source: sourceName || "Direct RAG Inject",
-            timestamp: new Date().toISOString(),
-            type: 'knowledge_base'
-        }
-    }]});
+    // 2. Inject Context string and its semantic vector explicitly into the Qdrant Vault
+    await qdrant.upsert(COLLECTION_NAME, {
+        wait: true,
+        points: [
+            {
+                id: crypto.randomUUID(),
+                vector: vector,
+                payload: {
+                    content: text,
+                    source: sourceName || "Direct RAG Inject",
+                    timestamp: new Date().toISOString()
+                }
+            }
+        ]
+    });
 
-    return NextResponse.json({ success: true, message: "Fact securely vectorized and stored in Pinecone Vault." });
+    return NextResponse.json({ success: true, message: "Fact securely vectorized and stored in Qdrant Vault." });
+
+
   } catch (error: any) {
     console.error("Vector Seeding API Error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });

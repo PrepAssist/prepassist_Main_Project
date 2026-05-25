@@ -23,101 +23,41 @@ export async function addQuestion(data: Omit<Question, 'id' | 'createdAt'>) {
 }
 
 export async function bulkAddQuestions(questions: Omit<Question, 'id' | 'createdAt'>[]) {
-  // Firestore Batch limit is 500 operations. We chunk the array to prevent crashes.
-  const CHUNK_SIZE = 450; 
+  const batch = writeBatch(db);
+  const colRef = collection(db, "question_bank");
   
-  for (let i = 0; i < questions.length; i += CHUNK_SIZE) {
-    const chunk = questions.slice(i, i + CHUNK_SIZE);
-    const batch = writeBatch(db);
-    const colRef = collection(db, "question_bank");
-    
-    chunk.forEach(q => {
-      const docRef = doc(colRef);
-      batch.set(docRef, { ...q, createdAt: Timestamp.now() });
-    });
+  questions.forEach(q => {
+    const docRef = doc(colRef);
+    batch.set(docRef, { ...q, createdAt: Timestamp.now() });
+  });
 
-    await batch.commit();
-    console.log(`Injected chunk ${i / CHUNK_SIZE + 1} of ${Math.ceil(questions.length / CHUNK_SIZE)}`);
-  }
+  await batch.commit();
 }
 
 export async function fetchQuestions(maxResults = 50, language = 'English'): Promise<Question[]> {
-  try {
-    let q;
-    if (language === 'Hindi') {
-      q = query(
-        collection(db, "question_bank"),
-        where("language", "==", "Hindi"),
-        limit(maxResults)
-      );
-    } else {
-      // For English, fetch a larger batch to filter legacy undefined docs client-side
-      q = query(
-        collection(db, "question_bank"),
-        limit(maxResults * 5)
-      );
-    }
-    
-    const snap = await getDocs(q);
-    
-    let results = snap.docs.map(doc => ({
-      id: doc.id,
-      ...(doc.data() as Omit<Question, 'id'>)
-    }));
-
-    // Filter by language (English or Hindi)
-    results = results.filter(q => {
-      const docLang = q.language || 'English';
-      return docLang === language;
-    });
-
-    // Randomize and slice to requested amount
-    return results.sort(() => Math.random() - 0.5).slice(0, maxResults);
-  } catch (error) {
-    console.error("Error fetching questions:", error);
-    return [];
-  }
-}
-
-import { onSnapshot } from "firebase/firestore";
-
-export function subscribeQuestions(maxResults = 50, language = 'English', callback: (questions: Question[]) => void) {
-  let q;
-  if (language === 'Hindi') {
-    q = query(
-      collection(db, "question_bank"),
-      where("language", "==", "Hindi"),
-      limit(maxResults)
-    );
-  } else {
-    q = query(
-      collection(db, "question_bank"),
-      limit(maxResults * 5)
-    );
-  }
+  // Broad query natively catching legacy documents lacking the 'language' field
+  const q = query(
+     collection(db, "question_bank"), 
+     limit(maxResults * 3) // overfetch to ensure filter saturation
+  );
   
-  return onSnapshot(q, (snap) => {
-    let results = snap.docs.map(doc => ({
-      id: doc.id,
-      ...(doc.data() as Omit<Question, 'id'>)
-    }));
+  const snap = await getDocs(q);
+  
+  let results = snap.docs.map(doc => ({
+    id: doc.id,
+    ...(doc.data() as Omit<Question, 'id'>)
+  }));
 
-    results = results.filter(q => {
-       const docLang = q.language || 'English';
-       return docLang === language;
-    });
-
-    results = results.sort((a: any, b: any) => {
-       const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.getTime ? a.createdAt.getTime() : 0);
-       const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.getTime ? b.createdAt.getTime() : 0);
-       return timeB - timeA;
-    }).slice(0, maxResults);
-
-    callback(results);
-  }, (error) => {
-    console.error("Live subscription failed:", error);
-    callback([]);
+  // Safely map legacy missing-language questions strictly to English natively
+  results = results.filter(q => {
+     const docLang = q.language || 'English';
+     return docLang === language;
   });
+
+  // Shrink back to max limit and randomize locally
+  results = results.slice(0, maxResults).sort(() => Math.random() - 0.5);
+
+  return results;
 }
 
 export async function deleteQuestion(id: string): Promise<void> {

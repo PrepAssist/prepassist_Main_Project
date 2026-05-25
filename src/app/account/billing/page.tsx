@@ -2,7 +2,7 @@
 
 import { useState, useEffect, Suspense } from "react";
 import { Check, Star, Zap, CreditCard, Loader2, Bot, ScanSearch, FileText } from "lucide-react";
-import { getCurrentUser } from "@/lib/auth";
+import { useAuth } from "@/lib/useAuth";
 import { fetchUserProfile } from "@/lib/credits";
 import { redeemPromocode } from "@/lib/promocodes";
 import { useRouter } from "next/navigation";
@@ -17,6 +17,7 @@ const DODO_PRODUCTS = {
 
 function AccountBillingContent() {
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const [userId, setUserId] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
   const [currentCredits, setCurrentCredits] = useState<number | null>(null);
@@ -34,18 +35,17 @@ function AccountBillingContent() {
   };
 
   useEffect(() => {
-     const initAuth = async () => {
-        const user = await getCurrentUser();
-        if (user) {
-           setUserId(user.uid);
-           setUserEmail(user.email || "");
-           const profile = await fetchUserProfile(user.uid);
+     if (authLoading) return;
+     if (user) {
+        setUserId(user.uid);
+        setUserEmail(user.email || "");
+        fetchUserProfile(user.uid).then(profile => {
            setCurrentCredits(profile.credits);
            setCurrentTier(profile.tier);
-        }
-     };
-     initAuth();
-  }, []);
+        });
+     }
+  }, [user, authLoading]);
+
 
   const handleTopUp = async () => {
      if (!userId) return alert("Please authenticate first.");

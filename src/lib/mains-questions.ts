@@ -45,31 +45,6 @@ export async function fetchMainsQuestions(language: "English" | "Hindi"): Promis
   }
 }
 
-import { onSnapshot } from "firebase/firestore";
-
-export function subscribeMainsQuestions(language: "English" | "Hindi", callback: (questions: MainsQuestion[]) => void) {
-  const q = query(
-    collection(db, "mains_questions"),
-    where("language", "==", language)
-  );
-  
-  return onSnapshot(q, (snap) => {
-    const questions = snap.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    })) as MainsQuestion[];
-    
-    callback(questions.sort((a: any, b: any) => {
-       const timeA = a.createdAt?.toMillis ? a.createdAt.toMillis() : (a.createdAt?.getTime ? a.createdAt.getTime() : 0);
-       const timeB = b.createdAt?.toMillis ? b.createdAt.toMillis() : (b.createdAt?.getTime ? b.createdAt.getTime() : 0);
-       return timeB - timeA;
-    }));
-  }, (error) => {
-    console.error("Crash executing Mains Question subscription:", error);
-    callback([]);
-  });
-}
-
 export async function fetchMainsQuestionById(id: string): Promise<MainsQuestion | null> {
   try {
     const docRef = doc(db, "mains_questions", id);
