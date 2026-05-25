@@ -2,7 +2,7 @@
 
 import { useState, useRef } from "react";
 import { Database, UploadCloud, Loader2, BookOpen, AlertCircle, CheckCircle2, FileText, Zap, MousePointerClick } from "lucide-react";
-import { auth } from "@/lib/firebase";
+import { adminAuth } from "@/lib/firebase";
 
 export default function XRayLibraryCommander() {
    const [subject, setSubject] = useState("polity");
@@ -45,7 +45,7 @@ export default function XRayLibraryCommander() {
       setIsInjecting(true);
       setUploadProgress(50);
       try {
-         const user = auth.currentUser;
+         const user = adminAuth.currentUser;
          if (!user) throw new Error("Missing Secure Identity.");
          const idToken = await user.getIdToken();
 
@@ -79,7 +79,7 @@ export default function XRayLibraryCommander() {
       setResponseMessage({ text: "Routing massive matrix through Gemini Deep Parser... Please wait.", type: 'success' });
 
       try {
-         const user = auth.currentUser;
+         const user = adminAuth.currentUser;
          if (!user) throw new Error("Missing Secure Identity.");
          const idToken = await user.getIdToken();
 
@@ -157,7 +157,7 @@ export default function XRayLibraryCommander() {
             <div className="glass bg-[#0f172a] border border-white/10 rounded-3xl p-8 relative shadow-2xl flex flex-col">
                <h2 className="text-2xl font-black text-white mb-2">Dual Node Ingestor Engine</h2>
                <p className="text-slate-400 text-sm font-medium mb-6">
-                  Natively convert standard external text blocks directly into identical semantic matrices securely cached in Qdrant. Select the active upload pipeline natively.
+                  Natively convert standard external text blocks directly into identical semantic matrices securely cached in Pinecone. Select the active upload pipeline natively.
                </p>
 
                <div className="flex bg-black/40 rounded-xl p-1 mb-6 border border-white/5">

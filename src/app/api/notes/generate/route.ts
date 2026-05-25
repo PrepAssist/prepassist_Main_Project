@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { qdrant } from "@/lib/qdrant";
 import { generateUPSCIdentity } from "@/lib/ai/google-embeddings";
 
 
@@ -24,23 +23,24 @@ export async function POST(req: Request) {
     // --- PHASE 1 & 2: RAG EMBEDDING & RETRIEVAL ---
     let contextPassages = "";
     try {
-       const COLLECTION_NAME = "knowledge_base";
-       
        // 1. Generate Semantic Embedding Vector of the User's Topic
        const queryVector = await generateUPSCIdentity(topic);
        
-       // 2. Perform Qdrant Similarity Search
-       const searchResult = await qdrant.search(COLLECTION_NAME, {
-           vector: queryVector,
-           limit: 3,
-           with_payload: true
+       // 2. Perform Pinecone Similarity Search
+       const { pinecone } = await import('@/lib/pinecone');
+       const index = pinecone.index('reference-materials');
+       const searchResults = await index.query({
+          vector: queryVector,
+          topK: 3,
+          includeMetadata: true
        });
        
-       if (searchResult && searchResult.length > 0) {
-           contextPassages = searchResult.map((res: any) => res.payload.content).join("\n\n---\n\n");
+       const matches = (searchResults.matches || []).filter((m: any) => (m.score || 0) >= 0.60);
+       if (matches && matches.length > 0) {
+           contextPassages = matches.map((d: any) => d.metadata?.content).join("\n\n---\n\n");
        }
     } catch (e) {
-       console.warn("Qdrant RAG Context Extraction Pipeline failed. Defaulting to Generative Fallback.");
+       console.warn("Pinecone RAG Context Extraction Pipeline failed. Defaulting to Generative Fallback.");
     }
 
 
