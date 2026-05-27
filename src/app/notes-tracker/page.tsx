@@ -14,6 +14,79 @@ import { deductCredit } from "@/lib/credits";
 import { db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 
+const parseBoldText = (text: string) => {
+   const parts = text.split(/(\*\*.*?\*\*)/g);
+   return parts.map((p, i) => 
+      p.startsWith('**') && p.endsWith('**') 
+         ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
+         : p
+   );
+};
+
+const formatUpdateText = (text: string) => {
+   if (!text) return null;
+   return text.split('\n').map((line, idx) => {
+      const trimmed = line.trim();
+      
+      // Headline formats
+      if (trimmed.startsWith('### ')) {
+         return (
+            <strong key={idx} className="block text-base font-black text-[#2A2A2A] mt-4 mb-1.5">
+               {trimmed.replace(/^\s*###\s*/, '')}
+            </strong>
+         );
+      }
+      if (trimmed.startsWith('## ')) {
+         return (
+            <strong key={idx} className="block text-lg font-black text-[#2A2A2A] mt-5 mb-2">
+               {trimmed.replace(/^\s*##\s*/, '')}
+            </strong>
+         );
+      }
+      if (trimmed.startsWith('# ')) {
+         return (
+            <strong key={idx} className="block text-xl font-black text-[#2A2A2A] mt-6 mb-2.5">
+               {trimmed.replace(/^\s*#\s*/, '')}
+            </strong>
+         );
+      }
+
+      // Point-wise formats (e.g. starting with - or * or numbered list like 1.)
+      if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+         const cleanLine = trimmed.replace(/^[-*]\s+/, '');
+         return (
+            <span key={idx} className="flex items-start gap-2 pl-2 min-h-[1.5rem] my-1">
+               <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#F97316] shrink-0" />
+               <span className="flex-1 text-[#4A4A4A]">{parseBoldText(cleanLine)}</span>
+            </span>
+         );
+      }
+
+      const numberedMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
+      if (numberedMatch) {
+         const num = numberedMatch[1];
+         const cleanLine = numberedMatch[2];
+         return (
+            <span key={idx} className="flex items-start gap-2 pl-2 min-h-[1.5rem] my-1">
+               <span className="font-bold text-[#F97316] shrink-0">{num}.</span>
+               <span className="flex-1 text-[#4A4A4A]">{parseBoldText(cleanLine)}</span>
+            </span>
+         );
+      }
+
+      // Inline bold text parsing (**bold**)
+      if (line.includes('**')) {
+         return (
+            <span key={idx} className="block min-h-[1.5rem] my-0.5 text-[#4A4A4A]">
+               {parseBoldText(line)}
+            </span>
+         );
+      }
+
+      return <span key={idx} className="block min-h-[1.5rem] my-0.5 text-[#4A4A4A]">{line}</span>;
+   });
+};
+
 export default function NotesTracker() {
   const { user, loading: authLoading } = useAuth();
   const [insufficientCredits, setInsufficientCredits] = useState(false);
@@ -966,23 +1039,24 @@ export default function NotesTracker() {
                                       const isExpanded = !!expandedUpdates[updateKey];
                                       return (
                                          <div key={idx} className="bg-white p-5 rounded-xl border border-[#F97316]/10 shadow-sm relative overflow-hidden">
-                                            <div className="absolute top-0 left-0 w-1 h-full bg-[#F97316]/60"></div>
+                                   <div className="absolute top-0 left-0 w-1 h-full bg-[#F97316]/60"></div>
                                             <div className="flex justify-between items-start mb-2 pl-3">
                                                <h5 className="text-base font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
                                                <span className="text-xs font-black text-white bg-[#F97316] px-2 py-1 rounded shadow-sm shrink-0">{update.date}</span>
                                             </div>
-                                            <div className="text-[#8B5A2B]/90 text-sm font-medium leading-relaxed pl-3 mb-2">
+                                            <div className="text-[#666666] text-sm font-medium leading-relaxed mb-3">
                                                {loadingContents[updateKey] ? (
                                                   <div className="flex items-center gap-2 py-2 text-orange-500/80 font-bold">
                                                      <Loader2 className="w-4 h-4 animate-spin" />
                                                      <span>Loading full update content...</span>
                                                   </div>
                                                ) : (
-                                                  <div className="whitespace-pre-wrap">
-                                                     {isExpanded 
-                                                        ? (update.content || fetchedContents[updateKey] || update.excerpt) 
-                                                        : update.excerpt
-                                                     }
+                                                  <div className="whitespace-pre-wrap font-sans">
+                                                     {formatUpdateText(
+                                                        isExpanded 
+                                                           ? (update.content || fetchedContents[updateKey] || update.excerpt) 
+                                                           : update.excerpt
+                                                     )}
                                                   </div>
                                                )}
                                             </div>
@@ -1052,11 +1126,12 @@ export default function NotesTracker() {
                                                <span>Loading full update content...</span>
                                             </div>
                                          ) : (
-                                            <div className="whitespace-pre-wrap">
-                                               {isExpanded 
-                                                  ? (update.content || fetchedContents[updateKey] || update.excerpt) 
-                                                  : update.excerpt
-                                               }
+                                            <div className="whitespace-pre-wrap font-sans">
+                                               {formatUpdateText(
+                                                  isExpanded 
+                                                     ? (update.content || fetchedContents[updateKey] || update.excerpt) 
+                                                     : update.excerpt
+                                               )}
                                             </div>
                                          )}
                                       </div>
