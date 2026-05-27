@@ -19,6 +19,7 @@ export interface UpdatePayload {
   source: string;
   date: string;
   excerpt: string;
+  content?: string;
 }
 
 export interface CloudNote {
@@ -158,7 +159,8 @@ export const checkTopicUpdates = async (tags: string[] = [], processedIds: strin
             title: data.title || "Target Synchronization Node",
             source: data.source || data.sourceType || "Daily Global DB",
             date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
-            excerpt: data.content ? data.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped securely."
+            excerpt: data.content ? data.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped securely.",
+            content: data.content || ""
          });
       });
 
@@ -172,7 +174,8 @@ export const checkTopicUpdates = async (tags: string[] = [], processedIds: strin
                  title: `[Community Insight] ${data.title || "Subject Note"}`,
                  source: `Global Database Matrix`,
                  date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                 excerpt: data.content ? data.content.substring(0, 110) + "..." : "Mapping new database matrix intelligence."
+                 excerpt: data.content ? data.content.substring(0, 110) + "..." : "Mapping new database matrix intelligence.",
+                 content: data.content || ""
              });
          }
       });

@@ -168,7 +168,8 @@ export async function POST(req: Request) {
                      title: c.title,
                      source: `${c.source} (${matchPercentage}% Match)`,
                      date: c.date,
-                     excerpt: c.content ? c.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped."
+                     excerpt: c.content ? c.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped.",
+                     content: c.content || ""
                   });
                }
             } catch (err: any) {
@@ -180,7 +181,8 @@ export async function POST(req: Request) {
                      title: c.title,
                      source: `${c.source} (${Math.round(tagRatio * 100)}% Tag Match)`,
                      date: c.date,
-                     excerpt: c.content ? c.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped."
+                     excerpt: c.content ? c.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped.",
+                     content: c.content || ""
                   });
                }
             }

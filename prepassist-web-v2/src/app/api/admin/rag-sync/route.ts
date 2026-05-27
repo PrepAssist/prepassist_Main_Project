@@ -160,17 +160,14 @@ export async function POST() {
           const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
           const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
 
-          // Relaxed tag enforcement: Semantic similarity is primary
-          // if (searchNamespaces.length > 0 && tags.length > 0 && !hasTagOverlap) {
-          //    continue;
-          // }
-
           matchedNews.push({
              title: payload.title || payload.metadata?.title || "Global Update",
              source: `[Global News] ${payload.source || payload.metadata?.source || "Current Affairs"}`,
              date: (payload.publish_date || payload.publishDate || payload.created_at || payload.metadata?.created_at || new Date().toISOString().split('T')[0]),
              excerpt: payload.content ? payload.content.substring(0, 5000) : "Context synchronized.",
-             imageUrl: payload.imageUrl || payload.fileUrl || payload.metadata?.imageUrl
+             imageUrl: payload.imageUrl || payload.fileUrl || payload.metadata?.imageUrl,
+             id: res.id,
+             content: payload.content || ""
           });
        }
 
@@ -203,11 +200,6 @@ export async function POST() {
           
           const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
           
-          // Relaxed tag enforcement: Semantic similarity is primary
-          // if (searchNamespaces.length > 0 && tags.length > 0 && !hasTagOverlap) {
-          //    continue;
-          // }
-
           // STRICT SUBJECT ENFORCEMENT
           const isSubjectMismatch = noteSubject && vaultSubject && 
                                   noteSubject !== vaultSubject && 
@@ -220,7 +212,9 @@ export async function POST() {
                 source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,
                 date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Synced",
                 excerpt: payload.content || "[Empty Record]",
-                imageUrl: payload.fileUrl || payload.metadata?.fileUrl 
+                imageUrl: payload.fileUrl || payload.metadata?.fileUrl,
+                id: res.id,
+                content: payload.content || ""
              });
           }
        }
