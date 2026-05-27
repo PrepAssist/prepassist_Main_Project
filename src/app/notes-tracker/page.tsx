@@ -8,9 +8,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/lib/useAuth";
 import { 
   CloudNote, fetchCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes,
-  CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS 
+  CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
 import { deductCredit } from "@/lib/credits";
+import { db } from "@/lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
 
 export default function NotesTracker() {
   const { user, loading: authLoading } = useAuth();
@@ -41,6 +43,9 @@ export default function NotesTracker() {
   const [isMerging, setIsMerging] = useState(false);
   const [noteTags, setNoteTags] = useState("");
   const [showBlockchainUpdates, setShowBlockchainUpdates] = useState<CloudNote | null>(null);
+  const [expandedUpdates, setExpandedUpdates] = useState<Record<string, boolean>>({});
+  const [fetchedContents, setFetchedContents] = useState<Record<string, string>>({});
+  const [loadingContents, setLoadingContents] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [optionalSubject, setOptionalSubject] = useState<string | null>(null);
   const [isOptionalModalOpen, setIsOptionalModalOpen] = useState(false);
@@ -249,6 +254,38 @@ export default function NotesTracker() {
           setIsMerging(false);
       }
    };
+
+  const handleToggleExpand = async (update: UpdatePayload, uniqueKey: string) => {
+     if (expandedUpdates[uniqueKey]) {
+        setExpandedUpdates(prev => ({ ...prev, [uniqueKey]: false }));
+        return;
+     }
+
+     setExpandedUpdates(prev => ({ ...prev, [uniqueKey]: true }));
+
+     if (!update.content && !fetchedContents[uniqueKey] && update.id) {
+        setLoadingContents(prev => ({ ...prev, [uniqueKey]: true }));
+        try {
+           const isCommunity = update.title.startsWith("[Community Insight]") || 
+                               update.source.includes("Global Cloud Vault") || 
+                               update.source.includes("Global Database Matrix");
+           const collectionName = isCommunity ? "cloud_notes" : "current_affairs";
+           const docRef = doc(db, collectionName, update.id);
+           const docSnap = await getDoc(docRef);
+           if (docSnap.exists()) {
+              const fullContent = docSnap.data().content || "";
+              setFetchedContents(prev => ({ ...prev, [uniqueKey]: fullContent }));
+           } else {
+              setFetchedContents(prev => ({ ...prev, [uniqueKey]: "Content no longer available." }));
+           }
+        } catch (err) {
+           console.error("Failed to fetch full update content:", err);
+           setFetchedContents(prev => ({ ...prev, [uniqueKey]: "Failed to load content." }));
+        } finally {
+           setLoadingContents(prev => ({ ...prev, [uniqueKey]: false }));
+        }
+     }
+  };
 
   const extractPDFContent = async () => {
      if (!activeFile) return alert("Select a PDF first.");
@@ -919,24 +956,52 @@ export default function NotesTracker() {
                       {/* Appended Global Updates internally within Modal */}
                       {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
                          <div className="mt-16 pt-8 border-t-2 border-dashed border-[#F97316]/30">
-                            <div className="bg-[#FDF4ED] rounded-2xl p-6 border border-[#F97316]/20">
+                         <div className="bg-[#FDF4ED] rounded-2xl p-6 border border-[#F97316]/20">
                                <h4 className="text-sm font-black text-[#F97316] uppercase tracking-widest mb-6 flex items-center gap-2">
                                   <BellRing className="w-5 h-5"/> Global Synchronized Updates
                                </h4>
                                <div className="space-y-4">
-                                  {viewingNote.updatesList.map((update, idx) => (
-                                     <div key={idx} className="bg-white p-5 rounded-xl border border-[#F97316]/10 shadow-sm relative overflow-hidden">
-                                        <div className="absolute top-0 left-0 w-1 h-full bg-[#F97316]/60"></div>
-                                        <div className="flex justify-between items-start mb-2 pl-3">
-                                           <h5 className="text-base font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
-                                           <span className="text-xs font-black text-white bg-[#F97316] px-2 py-1 rounded shadow-sm shrink-0">{update.date}</span>
-                                        </div>
-                                        <p className="text-[#8B5A2B]/90 text-sm font-medium leading-relaxed pl-3">{update.excerpt}</p>
-                                        <div className="mt-3 pt-3 border-t border-[#E5E0D8] pl-3">
-                                           <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {update.source}</span>
-                                        </div>
-                                     </div>
-                                  ))}
+                                   {viewingNote.updatesList.map((update, idx) => {
+                                      const updateKey = `viewing-${update.id || idx}`;
+                                      const isExpanded = !!expandedUpdates[updateKey];
+                                      return (
+                                         <div key={idx} className="bg-white p-5 rounded-xl border border-[#F97316]/10 shadow-sm relative overflow-hidden">
+                                            <div className="absolute top-0 left-0 w-1 h-full bg-[#F97316]/60"></div>
+                                            <div className="flex justify-between items-start mb-2 pl-3">
+                                               <h5 className="text-base font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
+                                               <span className="text-xs font-black text-white bg-[#F97316] px-2 py-1 rounded shadow-sm shrink-0">{update.date}</span>
+                                            </div>
+                                            <div className="text-[#8B5A2B]/90 text-sm font-medium leading-relaxed pl-3 mb-2">
+                                               {loadingContents[updateKey] ? (
+                                                  <div className="flex items-center gap-2 py-2 text-orange-500/80 font-bold">
+                                                     <Loader2 className="w-4 h-4 animate-spin" />
+                                                     <span>Loading full update content...</span>
+                                                  </div>
+                                               ) : (
+                                                  <div className="whitespace-pre-wrap">
+                                                     {isExpanded 
+                                                        ? (update.content || fetchedContents[updateKey] || update.excerpt) 
+                                                        : update.excerpt
+                                                     }
+                                                  </div>
+                                               )}
+                                            </div>
+
+                                            {update.id && (
+                                               <button 
+                                                  onClick={() => handleToggleExpand(update, updateKey)}
+                                                  className="ml-3 text-xs font-black text-[#F97316] hover:text-[#D95F0E] transition-colors underline underline-offset-2 mb-3 cursor-pointer"
+                                               >
+                                                  {isExpanded ? "Show Less" : "Read Full Content"}
+                                               </button>
+                                            )}
+
+                                            <div className="mt-3 pt-3 border-t border-[#E5E0D8] pl-3">
+                                               <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {update.source}</span>
+                                            </div>
+                                         </div>
+                                      );
+                                   })}
                                </div>
                             </div>
                          </div>
@@ -965,25 +1030,53 @@ export default function NotesTracker() {
                    
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
                       <div className="relative pl-6 border-l-4 border-[#E5E0D8] space-y-12">
-                         {showBlockchainUpdates.updatesList?.map((update, idx) => (
-                            <div key={idx} className="relative">
-                               {/* Chain Element */}
-                               <div className="absolute -left-[37px] top-4 w-6 h-6 rounded-full bg-[#F97316] border-4 border-[#FDFCFB] shadow-sm flex items-center justify-center">
-                                  <div className="w-1.5 h-1.5 bg-white rounded-full"></div>
-                               </div>
-                               
-                               <div className="bg-white p-6 rounded-2xl border border-[#D1C8B8] shadow-sm hover:shadow-md hover:border-[#F97316]/40 transition-all">
-                                  <div className="flex justify-between items-start mb-3">
-                                     <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
-                                     <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
-                                  </div>
-                                  <p className="text-[#666666] text-sm font-medium leading-relaxed mb-4">{update.excerpt}</p>
-                                  <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
-                                     <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {update.source}</span>
-                                  </div>
-                               </div>
-                            </div>
-                         ))}
+                          {showBlockchainUpdates.updatesList?.map((update, idx) => {
+                             const updateKey = `blockchain-${update.id || idx}`;
+                             const isExpanded = !!expandedUpdates[updateKey];
+                             return (
+                                <div key={idx} className="relative">
+                                   {/* Chain Element */}
+                                   <div className="absolute -left-[37px] top-4 w-6 h-6 rounded-full bg-[#F97316] border-4 border-[#FDFCFB] shadow-sm flex items-center justify-center">
+                                      <div className="w-1.5 h-1.5 bg-white rounded-full"></div>
+                                   </div>
+                                   
+                                   <div className="bg-white p-6 rounded-2xl border border-[#D1C8B8] shadow-sm hover:shadow-md hover:border-[#F97316]/40 transition-all">
+                                      <div className="flex justify-between items-start mb-3">
+                                         <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
+                                         <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
+                                      </div>
+                                      <div className="text-[#666666] text-sm font-medium leading-relaxed mb-3">
+                                         {loadingContents[updateKey] ? (
+                                            <div className="flex items-center gap-2 py-2 text-orange-500/80 font-bold">
+                                               <Loader2 className="w-4 h-4 animate-spin" />
+                                               <span>Loading full update content...</span>
+                                            </div>
+                                         ) : (
+                                            <div className="whitespace-pre-wrap">
+                                               {isExpanded 
+                                                  ? (update.content || fetchedContents[updateKey] || update.excerpt) 
+                                                  : update.excerpt
+                                               }
+                                            </div>
+                                         )}
+                                      </div>
+
+                                      {update.id && (
+                                         <button 
+                                            onClick={() => handleToggleExpand(update, updateKey)}
+                                            className="text-xs font-black text-[#F97316] hover:text-[#D95F0E] transition-colors underline underline-offset-2 mb-3 cursor-pointer"
+                                         >
+                                            {isExpanded ? "Show Less" : "Read Full Content"}
+                                         </button>
+                                      )}
+
+                                      <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
+                                         <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {update.source}</span>
+                                      </div>
+                                   </div>
+                                </div>
+                             );
+                          })}
                       </div>
                    </div>
 
