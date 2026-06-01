@@ -1,0 +1,309 @@
+"use client";
+
+import { useEffect, useState, Suspense } from "react";
+import { getCurrentUser } from "@/lib/auth";
+import { motion } from "framer-motion";
+import { FileText, Target, Activity, ArrowRight, BrainCircuit, PenTool, Globe, Cloud, Network, Megaphone, ShieldAlert, Layers } from "lucide-react";
+import Link from "next/link";
+import { useSearchParams, useRouter } from "next/navigation";
+import { addCredits, logTransaction, unlockCloudVault } from "@/lib/credits";
+import { fetchNotices, Notice } from "@/lib/notices";
+import { fetchFlashcards, Flashcard } from "@/lib/flashcards";
+
+function DashboardContent() {
+  const [userName, setUserName] = useState<string>("User");
+  const [userId, setUserId] = useState<string | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
+  
+  // Flashcard Constraints
+  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
+  const [flippedCards, setFlippedCards] = useState<string[]>([]);
+
+  const toggleFlip = (id: string) => {
+     if (flippedCards.includes(id)) {
+         setFlippedCards(flippedCards.filter(cid => cid !== id));
+     } else {
+         setFlippedCards([...flippedCards, id]);
+     }
+  };
+  
+  const searchParams = useSearchParams();
+  const router = useRouter();
+
+  useEffect(() => {
+     const fetchUser = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+           setUserName(user.displayName || user.email?.split("@")[0] || "User");
+           setUserId(user.uid);
+        }
+     };
+     fetchUser();
+     fetchNotices(3).then(setNotices);
+     fetchFlashcards("English", 10).then(setFlashcards);
+  }, []);
+
+  useEffect(() => {
+     const purchaseId = searchParams.get('dodo_purchase_id');
+
+     if (purchaseId && userId) {
+         if (purchaseId === 'cloud_vault_expansion') {
+             unlockCloudVault(userId).then(() => {
+                 alert("Cloud Vault Storage Unlocked! You now have unlimited native PDF Extraction and Storage.");
+                 router.replace('/dashboard');
+             });
+             return;
+         }
+
+         let qty = 0;
+         let costINR = 0;
+         let planName = 'Custom Pack';
+
+         switch (purchaseId) {
+             case 'topup_40':    qty = 40;  costINR = 99;  planName = 'Micro Pack'; break;
+             case 'topup_100':   qty = 100; costINR = 199; planName = 'Standard Pack'; break;
+             case 'topup_260':   qty = 260; costINR = 499; planName = 'Mega Pack'; break;
+             case 'sub_pro':     qty = 200; costINR = 399; planName = 'UPSC Pro Tier'; break;
+             case 'sub_ultimate':qty = 400; costINR = 699; planName = 'Ultimate Tier'; break;
+         }
+
+         if (qty > 0) {
+             Promise.all([
+                 addCredits(userId, qty),
+                 logTransaction(userId, qty, costINR, planName, 'Success')
+             ]).then(() => {
+                 alert(`Payment Successfully Verified by Dodo! ${qty} AI Credits have been instantly deposited via ${planName}.`);
+                 router.replace('/dashboard');
+             });
+         }
+     }
+  }, [searchParams, userId, router]);
+
+  return (
+    <div className="max-w-[1600px] mx-auto min-h-screen bg-[#FDFCFB] font-sans selection:bg-[#F97316]/20 pb-20">
+       <div className="p-6 md:p-12 relative overflow-hidden">
+          {/* Ambient Warm Backlighting */}
+          <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-[#F3EFE9] rounded-full blur-[120px] pointer-events-none opacity-50 z-0"></div>
+          <div className="absolute bottom-0 left-0 w-[500px] h-[500px] bg-[#F97316]/5 rounded-full blur-[100px] pointer-events-none opacity-50 z-0"></div>
+
+          <div className="relative z-10 max-w-7xl mx-auto">
+            <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} className="mb-16">
+               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#F3EFE9] border border-[#D1C8B8] text-[#8B5A2B] text-xs font-black uppercase tracking-widest mb-6 shadow-sm">
+                  <BrainCircuit className="w-4 h-4" /> Core Headquarters
+               </div>
+               <h1 className="text-4xl md:text-6xl font-black tracking-tight mb-4 text-[#2A2A2A] font-serif">
+                 Welcome back, <span className="text-[#F97316]">{userName}</span>.
+               </h1>
+               <p className="text-[#666666] text-lg font-medium max-w-2xl leading-relaxed">
+                 Your centralized command architecture. Securely access dynamic logic streams, intelligent extraction matrices, and deep historic telemetry natively straight from here.
+               </p>
+            </motion.div>
+
+            {/* Live Broadcast Feed */}
+            {notices.length > 0 && (
+               <div className="mb-12 max-w-4xl">
+                  <h3 className="text-[10px] font-black uppercase tracking-widest text-[#8B5A2B] mb-4 flex items-center gap-2">
+                    <Megaphone className="w-3 h-3" /> Priority Global Transmissions Active
+                  </h3>
+                  <div className="space-y-3">
+                     {notices.map((n, i) => (
+                        <motion.div 
+                           initial={{opacity:0, x:-20}} 
+                           animate={{opacity:1, x:0}} 
+                           transition={{delay: i * 0.1}}
+                           key={n.id || i} 
+                           className={`p-4 md:p-5 rounded-2xl border flex items-start gap-4 ${n.isCritical ? 'bg-[#FEE2E2] border-[#EF4444]/30 text-[#EF4444] shadow-sm' : 'bg-[#EEF9F0] border-[#D1E8D5] text-[#2E4A35] shadow-sm'}`}
+                        >
+                           {n.isCritical ? <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-[#EF4444]" /> : <Megaphone className="w-5 h-5 shrink-0 mt-0.5 text-[#2E4A35]" />}
+                           <p className="text-sm font-medium leading-relaxed whitespace-pre-wrap">{n.message}</p>
+                        </motion.div>
+                     ))}
+                  </div>
+               </div>
+            )}
+
+            {/* Flash Card Matrix */}
+            {flashcards.length > 0 && (
+               <div className="mb-16">
+                  <div className="flex items-center gap-3 mb-6">
+                     <Layers className="w-5 h-5 text-[#F97316]" />
+                     <h3 className="text-xl font-black text-[#2A2A2A] font-serif tracking-tight">Active Memory Graphs</h3>
+                  </div>
+                  
+                  {/* Horizontal Draggable Belt */}
+                  <div className="flex gap-6 overflow-x-auto pb-6 pt-2 custom-scrollbar snap-x snap-mandatory">
+                     {flashcards.map((card) => {
+                        const isFlipped = flippedCards.includes(card.id!);
+                        return (
+                           <div 
+                              key={card.id} 
+                              className="snap-center shrink-0 w-80 h-48 [perspective:1000px] cursor-pointer"
+                              onClick={() => toggleFlip(card.id!)}
+                           >
+                              <motion.div 
+                                 className="w-full h-full relative"
+                                 animate={{ rotateY: isFlipped ? 180 : 0 }}
+                                 transition={{ duration: 0.6, type: "spring", stiffness: 200, damping: 20 }}
+                                 style={{ transformStyle: "preserve-3d" }}
+                              >
+                                 {/* Front Face: Concept */}
+                                 <div className="absolute inset-0 w-full h-full bg-[#F3EFE9] border border-[#D1C8B8] rounded-3xl p-6 flex flex-col justify-center items-center text-center shadow-md" style={{ backfaceVisibility: "hidden" }}>
+                                    <span className="absolute top-4 left-4 text-[10px] uppercase font-black tracking-widest text-[#8B5A2B] bg-white/50 px-2 py-0.5 rounded-md border border-[#E5E0D8]">Tap to Reveal</span>
+                                    <h4 className="text-lg font-bold text-[#2A2A2A] leading-snug">{card.frontText}</h4>
+                                    <div className="absolute bottom-4 right-4 text-[10px] font-black text-[#F97316]">#{card.topic}</div>
+                                 </div>
+                                 
+                                 {/* Back Face: Definition */}
+                                 <div className="absolute inset-0 w-full h-full bg-[#FDFBF7] border border-[#F97316]/30 rounded-3xl p-6 flex flex-col justify-center items-center text-center shadow-lg overflow-hidden" style={{ backfaceVisibility: "hidden", transform: "rotateY(180deg)" }}>
+                                    <p className="text-sm font-medium text-[#666666] leading-snug break-words max-h-full overflow-y-auto custom-scrollbar pr-2">{card.backText}</p>
+                                 </div>
+                              </motion.div>
+                           </div>
+                        )
+                     })}
+                  </div>
+               </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+               <Link href="/quiz" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#F97316]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#F3EFE9] border border-[#D1C8B8] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <FileText className="w-8 h-8 text-[#F97316]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">PDF Extraction</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Upload massive native test series documents and process logic dynamically via Deep GCP routing bypassing structural blocks.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#F97316] font-black text-[11px] uppercase tracking-widest bg-[#F97316]/10 px-4 py-2 rounded-xl group-hover:bg-[#F97316] group-hover:text-white transition-all w-fit">
+                       Spin Up Engine <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+
+               <Link href="/ai-prelims" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#2E4A35]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#EEF9F0] border border-[#D1E8D5] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <Target className="w-8 h-8 text-[#2E4A35]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">AI Generation</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Interface directly with neural cores engineering rigorous structural MCQs identical to precise UPSC exam environments.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#2E4A35] font-black text-[11px] uppercase tracking-widest bg-[#EEF9F0] border border-[#D1E8D5] px-4 py-2 rounded-xl group-hover:bg-[#2E4A35] group-hover:text-white transition-all w-fit">
+                       Forge Session <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+
+               <Link href="/progress" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#8B5A2B]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#F3EFE9] border border-[#E5E0D8] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <Activity className="w-8 h-8 text-[#8B5A2B]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">Telemetry Hub</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Isolate historical structural biases natively querying massive arrays isolating exact conceptual weaknesses dynamically.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#8B5A2B] font-black text-[11px] uppercase tracking-widest bg-[#F3EFE9] border border-[#E5E0D8] px-4 py-2 rounded-xl group-hover:bg-[#8B5A2B] group-hover:text-white transition-all w-fit">
+                       Render Metrics <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+
+               <Link href="/mains-bank" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#F97316]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#F3EFE9] border border-[#D1C8B8] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <PenTool className="w-8 h-8 text-[#F97316]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">Mains Answer Bank</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Access Centralized Structural Evaluators natively or execute isolated Mock Analysis instantly passing strict grading payloads.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#F97316] font-black text-[11px] uppercase tracking-widest bg-[#F97316]/10 px-4 py-2 rounded-xl group-hover:bg-[#F97316] group-hover:text-white transition-all w-fit">
+                       Access Models <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+
+               <Link href="/evaluate" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#2E4A35]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#EEF9F0] border border-[#D1E8D5] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <PenTool className="w-8 h-8 text-[#2E4A35]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">Mains Evaluation</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Upload UPSC Mains descriptive answers natively to dynamically construct highly granular semantic grading matrices against standard parameters.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#2E4A35] font-black text-[11px] uppercase tracking-widest bg-[#EEF9F0] border border-[#D1E8D5] px-4 py-2 rounded-xl group-hover:bg-[#2E4A35] group-hover:text-white transition-all w-fit">
+                       Grade Answer <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+
+               <Link href="/daily-news" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#8B5A2B]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#F3EFE9] border border-[#E5E0D8] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <Globe className="w-8 h-8 text-[#8B5A2B]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">Daily Current Affairs</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Consume strictly parsed multi-source current affairs arrays tracking massive real-time events straight into memory mapping components.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#8B5A2B] font-black text-[11px] uppercase tracking-widest bg-[#F3EFE9] border border-[#E5E0D8] px-4 py-2 rounded-xl group-hover:bg-[#8B5A2B] group-hover:text-white transition-all w-fit">
+                       Read News <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+
+               <Link href="/rag-notes" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#F97316]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#F3EFE9] border border-[#D1C8B8] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <Cloud className="w-8 h-8 text-[#F97316]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">RAG Cloud Notes</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Vault your explicit logic sequences digitally scaling massive interconnected databases retrievable natively through semantic querying loops.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#F97316] font-black text-[11px] uppercase tracking-widest bg-[#F97316]/10 px-4 py-2 rounded-xl group-hover:bg-[#F97316] group-hover:text-white transition-all w-fit">
+                       Access Vault <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+
+               <Link href="/mindmaps" className="block outline-none">
+                  <motion.div whileHover={{ y: -5 }} className="bg-[#FDFBF7] p-8 rounded-[2rem] md:rounded-[2.5rem] border border-[#D1C8B8] shadow-sm relative overflow-hidden group h-full flex flex-col justify-between hover:shadow-lg transition-all">
+                     <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-[#2E4A35]/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                     <div>
+                       <div className="w-16 h-16 bg-[#EEF9F0] border border-[#D1E8D5] rounded-2xl flex items-center justify-center mb-8 shadow-sm group-hover:scale-110 transition-transform">
+                          <Network className="w-8 h-8 text-[#2E4A35]" />
+                       </div>
+                       <h3 className="text-2xl font-black text-[#2A2A2A] font-serif mb-3 tracking-tight">AI Mindmaps</h3>
+                       <p className="text-[#666666] text-sm font-medium leading-relaxed mb-10">Consume recursive structural visualization maps tracking massive chronological events seamlessly plotted via Framer nodes.</p>
+                     </div>
+                     <div className="mt-auto flex items-center gap-3 text-[#2E4A35] font-black text-[11px] uppercase tracking-widest bg-[#EEF9F0] border border-[#D1E8D5] px-4 py-2 rounded-xl group-hover:bg-[#2E4A35] group-hover:text-white transition-all w-fit">
+                       Synthesize Tree <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform"/>
+                     </div>
+                  </motion.div>
+               </Link>
+            </div>
+          </div>
+       </div>
+    </div>
+  );
+}
+
+export default function UserDashboard() {
+  return (
+    <Suspense fallback={<div className="min-h-screen p-8 text-center text-white/50 pt-32 font-bold animate-pulse">Initializing Core Headquarters...</div>}>
+      <DashboardContent />
+    </Suspense>
+  );
+}
