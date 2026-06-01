@@ -116,7 +116,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      
      return (
        <div className="flex flex-col">
-          <button onClick={() => setIsExpanded(!isExpanded)} className={`flex items-center justify-between px-4 py-3 rounded-xl font-bold text-sm transition-all w-full text-left ${isChildActive ? 'text-indigo-400' : 'text-white/50 hover:text-white hover:bg-white/5'}`}>
+          <button onClick={() => setIsExpanded(!isExpanded)} className={`!flex !items-center !justify-between px-4 py-3 rounded-xl font-bold text-sm transition-all w-full !text-left ${isChildActive ? 'text-indigo-400' : 'text-white/50 hover:text-white hover:bg-white/5'}`}>
             <div className="flex items-center gap-3">
               <Icon className="w-5 h-5" /> {label}
             </div>
@@ -143,9 +143,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen bg-white flex">
       {/* Sidebar Navigation Matrix */}
       <aside className="fixed left-0 top-0 h-screen w-72 bg-[#020617] flex flex-col z-50 shadow-[20px_0_50px_rgba(0,0,0,0.5)] border-r border-white/5">
-        <div className="h-24 flex items-center px-8 border-b border-white/5">
-           <Link href="/dashboard" className="p-0 transition-transform">
-             <Image src="/logo.jpeg" quality={100} alt="PrepAssist Branding" width={140} height={45} className="object-contain" priority/>
+        <div className="h-24 flex items-center px-8 border-b border-white/5 bg-transparent shrink-0">
+           <Link href="/dashboard" className="flex items-center justify-center bg-white px-3 py-1.5 rounded-xl hover:scale-105 transition-all duration-300 w-36 h-10 shadow-sm border border-white/10 overflow-hidden">
+             <Image src="/logo.jpeg" quality={100} alt="PrepAssist Branding" width={110} height={32} className="object-contain max-h-full max-w-full" priority/>
            </Link>
         </div>
         
