@@ -7,9 +7,11 @@ import {
   createUserWithEmailAndPassword, 
   sendPasswordResetEmail, 
   signInWithPopup, 
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider 
 } from "firebase/auth";
-import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, setDoc, getDoc, serverTimestamp } from "firebase/firestore";
 import { isAdminEmail } from "@/lib/rbac";
 import { motion, AnimatePresence } from "framer-motion";
 import { Mail, Lock, ArrowRight, Loader2, User, Phone, MapPin, Eye, EyeOff, BrainCircuit, Target } from "lucide-react";
@@ -45,6 +47,29 @@ export default function LoginPage() {
           localStorage.setItem("referralPayload", refParams);
        }
     }
+  }, []);
+
+  // Handle Google Login redirect results gracefully for mobile and webview users
+  useEffect(() => {
+    const handleRedirectResultFlow = async () => {
+      try {
+        const result = await getRedirectResult(auth);
+        if (result?.user) {
+          setLoading(true);
+          await handleSuccessfulLogin(result.user);
+        }
+      } catch (error: any) {
+        console.error("Redirect auth error:", error);
+        let errorMsg = error.message;
+        if (error.code === "auth/unauthorized-domain") {
+          errorMsg = `Google Auth Error: The domain '${window.location.hostname}' is not authorized in your Firebase Project. Please add it to your Firebase Console under Auth -> Settings -> Authorized Domains.`;
+        }
+        setMessage({ text: errorMsg, type: "error" });
+      } finally {
+        setLoading(false);
+      }
+    };
+    handleRedirectResultFlow();
   }, []);
 
   const handleAuth = async (e: React.FormEvent) => {
@@ -94,14 +119,12 @@ export default function LoginPage() {
     }
   };
 
-  const handleGoogleLogin = async () => {
-    try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const user = result.user;
-
-      // Ensure profile exists in Firestore
-      await setDoc(doc(db, "users", user.uid), {
+  const handleSuccessfulLogin = async (user: any) => {
+    const profileRef = doc(db, "users", user.uid);
+    const profileSnap = await getDoc(profileRef);
+    
+    if (!profileSnap.exists()) {
+      await setDoc(profileRef, {
         userId: user.uid,
         email: user.email,
         fullName: user.displayName || "",
@@ -109,13 +132,45 @@ export default function LoginPage() {
         tier: 'free',
         role: 'student',
         createdAt: serverTimestamp()
-      }, { merge: true });
+      });
+    }
+    
+    window.location.href = "/dashboard";
+  };
 
-      window.location.href = "/dashboard";
+  const handleGoogleLogin = async () => {
+    setLoading(true);
+    setMessage({ text: "", type: "" });
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      
+      try {
+        const result = await signInWithPopup(auth, provider);
+        await handleSuccessfulLogin(result.user);
+      } catch (popupError: any) {
+        console.warn("Popup authentication failed, trying redirect fallback:", popupError);
+        
+        // If popup is blocked, unauthorized domain, closed by user, or not supported (e.g. mobile Safari/Chrome or native webview)
+        if (
+          popupError.code === "auth/popup-blocked" ||
+          popupError.code === "auth/operation-not-supported-in-this-environment" ||
+          popupError.code === "auth/popup-closed-by-user" ||
+          /ipad|iphone|ipod|android/i.test(navigator.userAgent)
+        ) {
+          await signInWithRedirect(auth, provider);
+        } else if (popupError.code === "auth/unauthorized-domain") {
+          throw new Error(`Google Auth Error: The domain '${window.location.hostname}' is not authorized in your Firebase Project. Please add it to your Firebase Console under Auth -> Settings -> Authorized Domains.`);
+        } else {
+          throw popupError;
+        }
+      }
     } catch (error: any) {
-      console.error("Google Auth Error:", error);
+      console.error("Google Auth error:", error);
       const errCode = error.code ? `(${error.code}) ` : "";
       setMessage({ text: `${errCode}${error.message}`, type: "error" });
+    } finally {
+      setLoading(false);
     }
   };
 

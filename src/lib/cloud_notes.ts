@@ -1,7 +1,7 @@
 import { db, storage } from "./firebase";
 import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch } from "firebase/firestore";
-
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
+import { getAuthToken } from "./auth";
 
 // Foundational UPSC Classification Nodes
 export const CORE_SUBJECTS = ["Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology"];
@@ -85,6 +85,24 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
 
     // Make it fully sync to Firestore
     await setDoc(doc(db, "cloud_notes", noteId), firestorePayload);
+
+    // Asynchronously trigger server-side Pinecone vectorization and sync in the background
+    try {
+      getAuthToken().then((token) => {
+        if (token) {
+          fetch('/api/notes/vectorize', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ noteId })
+          }).catch(err => console.error("Async Pinecone sync fetch failed:", err));
+        }
+      });
+    } catch (e) {
+      console.warn("Async Pinecone sync initialization failed:", e);
+    }
 
     return noteId;
   } catch (error) {
