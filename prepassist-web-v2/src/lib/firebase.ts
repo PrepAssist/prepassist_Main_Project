@@ -24,6 +24,7 @@ export const adminApp = adminAppInstance;
 
 // Firebase Storage specifically optimized for Cloud Notes Vault
 export const storage = getStorage(app);
+export const adminStorage = getStorage(adminApp);
 
 // Firestore specifically for Current Affairs Database Tables
 export const db = getFirestore(app);
