@@ -252,7 +252,7 @@ export async function POST(req: Request) {
           updatesList: finalCombined,
           lastSyncDate: Date.now()
        };
-       if (!note.embedding && vector) syncPayload.embedding = vector; // Cache the vector to save costs
+       if (vector) syncPayload.embedding = vector; // Cache the vector to save costs
        
        // Strip undefined values to prevent Firestore crashes
        syncPayload = JSON.parse(JSON.stringify(syncPayload));
