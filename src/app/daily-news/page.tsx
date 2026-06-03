@@ -39,13 +39,7 @@ const StructuralContentElement = ({ content }: { content: string }) => {
 };
 
 export default function DailyNewsUserPanel() {
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  });
+  const [selectedDate, setSelectedDate] = useState<string>("");
   const [selectedSource, setSelectedSource] = useState<string>("All");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [articles, setArticles] = useState<CurrentAffair[]>([]);
@@ -60,18 +54,29 @@ export default function DailyNewsUserPanel() {
 
   const loadArticles = async (date: string) => {
     setIsLoading(true);
+    console.log(`[daily-news] loadArticles triggered for date: "${date}"`);
     try {
-      let data = await fetchAffairsByDate(date);
+      let data = [];
       
-      // Fallback logic: If target date is empty, fetch the most recent data array globally
-      if (data.length === 0) {
-         console.log("No news for selected date. Fetching latest available fallback.");
-         data = await fetchRecentCurrentAffairs(10);
+      if (!date) {
+         console.log("[daily-news] Date is empty. Fetching 200 most recent articles globally.");
+         data = await fetchRecentCurrentAffairs(200);
+      } else {
+         console.log(`[daily-news] Fetching articles strictly for date: ${date}`);
+         data = await fetchAffairsByDate(date);
+         
+         // Optional: if you want a fallback when the user selects a date with NO data, 
+         // you can enable this, but it will mask the "empty" UI state.
+         // if (data.length === 0) {
+         //   console.log("[daily-news] No data found for this date. Falling back to recent 10.");
+         //   data = await fetchRecentCurrentAffairs(10);
+         // }
       }
       
+      console.log(`[daily-news] Successfully fetched ${data.length} articles.`);
       setArticles(data);
     } catch (error) {
-      console.error("Critical Load Failure:", error);
+      console.error("[daily-news] Critical Load Failure:", error);
     } finally {
       setIsLoading(false);
     }
@@ -94,7 +99,9 @@ export default function DailyNewsUserPanel() {
                    Daily News Analysis
                 </h1>
                 <p className="text-slate-500 font-medium md:text-lg max-w-2xl">
-                   UPSC-focused editorial extractions. Currently showing strictly <span className="text-indigo-600 font-bold">Live Data</span> for <span className="text-indigo-600 font-black px-2 py-1 bg-indigo-50 rounded-lg">{new Date(selectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}</span>.
+                   UPSC-focused editorial extractions. Currently showing strictly <span className="text-indigo-600 font-bold">Live Data</span> for <span className="text-indigo-600 font-black px-2 py-1 bg-indigo-50 rounded-lg">
+                      {selectedDate ? new Date(selectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : "Most Recent Updates"}
+                   </span>.
                 </p>
              </div>
              
@@ -125,7 +132,7 @@ export default function DailyNewsUserPanel() {
                </label>
                <input 
                   type="date"
-                  value={selectedDate}
+                  value={selectedDate || new Date().toISOString().split('T')[0]}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="w-full bg-slate-50 text-slate-900 font-semibold rounded-xl px-4 py-3 border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all shadow-inner"
                />
@@ -182,47 +189,45 @@ export default function DailyNewsUserPanel() {
                         transition={{delay: idx * 0.05, duration: 0.3}}
                         className={`group ${viewMode === 'grid' ? 'h-full' : ''}`}
                       >
-                         <div className={`bg-white rounded-3xl border border-slate-200 shadow-sm transition-all duration-300 hover:shadow-xl hover:border-indigo-200 flex ${viewMode === 'grid' ? 'flex-col h-full p-6 md:p-8' : 'flex-col md:flex-row p-6 md:px-10 md:py-8 items-center gap-8'}`}>
+                         <div className={`bg-white rounded-[1.5rem] border border-slate-200/80 shadow-sm transition-all duration-300 hover:shadow-md flex ${viewMode === 'grid' ? 'flex-col h-full p-6' : 'flex-col md:flex-row p-6 md:px-8 md:py-6 items-center gap-6'}`}>
                            
                            {/* List View Structural Spacer OR Grid Metas */}
-                           <div className={`flex flex-col gap-4 ${viewMode === 'list' ? 'md:w-1/4 shrink-0 border-r border-slate-100 pr-6' : ''}`}>
-                              <div className="flex flex-wrap items-center gap-2">
-                                 <span className="bg-slate-100 text-slate-600 px-3 py-1 rounded-md text-[10px] font-black uppercase tracking-widest border border-slate-200">
+                           <div className={`flex flex-col gap-3 ${viewMode === 'list' ? 'md:w-1/4 shrink-0 border-r border-slate-100 pr-6' : ''}`}>
+                              <div className="flex items-center">
+                                 <span className="bg-slate-100/70 text-slate-500 px-2.5 py-1 rounded text-[10px] font-black uppercase tracking-wider">
                                    {article.source}
                                  </span>
                               </div>
                               
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
                                  {article.tags?.slice(0,3).map((tag, i) => (
-                                   <span key={i} className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-indigo-500 bg-indigo-50 px-2.5 py-1 rounded-md">
-                                      <Hash className="w-3 h-3 block md:hidden xl:block"/> {tag}
+                                   <span key={i} className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-blue-600 bg-blue-50/80 px-2.5 py-1 rounded-md">
+                                      <span className="text-blue-400/80">#</span> {tag}
                                    </span>
                                  ))}
                               </div>
                            </div>
 
                            {/* Article Preview Core */}
-                           <div className={`flex flex-col flex-1 ${viewMode === 'list' ? '' : 'mt-5'}`}>
-                              <h2 className="text-lg md:text-2xl font-bold text-slate-900 leading-snug mb-4 group-hover:text-indigo-600 transition-colors">
+                           <div className={`flex flex-col flex-1 ${viewMode === 'list' ? '' : 'mt-4'}`}>
+                              <h2 className="text-lg md:text-xl font-bold text-slate-900 leading-[1.4] mb-3 group-hover:text-blue-600 transition-colors">
                                  {article.title}
                               </h2>
 
                               {viewMode === "grid" && (
-                                 <div className="prose prose-sm max-w-none text-slate-600 mb-6">
-                                    <p className="leading-relaxed font-medium line-clamp-3">
-                                      {article.content.replace(/(\*\*|#)/g, '')}
-                                    </p>
+                                 <div className="text-[15px] text-slate-500 mb-6 line-clamp-3 leading-relaxed">
+                                    {article.content?.replace(/(\*\*|#)/g, '') || "No content summary available."}
                                  </div>
                               )}
                            </div>
 
                            {/* Action Hooks */}
-                           <div className={`${viewMode === 'grid' ? 'mt-auto pt-5 border-t border-slate-100' : 'md:w-[200px] shrink-0'}`}>
+                           <div className={`${viewMode === 'grid' ? 'mt-auto pt-6 border-t border-slate-100/60' : 'md:w-[200px] shrink-0'}`}>
                               <button 
                                 onClick={() => setActiveArticleIndex(idx)}
-                                className={`flex items-center justify-center gap-2 bg-slate-50 group-hover:bg-indigo-50 text-slate-600 group-hover:text-indigo-600 rounded-xl font-bold text-sm transition-colors border border-slate-200 group-hover:border-indigo-100 ${viewMode === 'grid' ? 'w-full py-3' : 'w-full py-4 text-base shadow-sm'}`}
+                                className={`flex items-center justify-center gap-2 bg-transparent hover:bg-slate-50 text-slate-700 rounded-xl font-bold text-sm transition-colors border border-slate-200 ${viewMode === 'grid' ? 'w-full py-3' : 'w-full py-4 text-base'}`}
                               >
-                                Read Full Analysis <ChevronRight className="w-4 h-4"/>
+                                Read Full Analysis <ChevronRight className="w-4 h-4 text-slate-400"/>
                               </button>
                            </div>
 
