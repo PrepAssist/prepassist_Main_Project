@@ -141,7 +141,11 @@ export async function POST(req: Request) {
 
        // Pinecone vector match with Caching to save API costs
        const textToEmbed = `${note.title}\n${(note.content || "").substring(0, 1000)}`;
-       let vector: number[] = (note as any).embedding;
+       let vector = (note as any).embedding;
+       if (typeof vector === 'string') {
+           try { vector = JSON.parse(vector); } catch (e) { vector = null; }
+       }
+       
        if (!vector) {
            try {
               vector = await generateUPSCIdentity(textToEmbed);

@@ -125,11 +125,27 @@ async function runFastSync() {
                 // Format matches
                 for (const res of affairsResults) {
                     const p = res.metadata;
-                    if(p) combinedRaw.push({ title: p.title || "Update", source: p.source || "News", excerpt: p.content?.substring(0,1000) || "", id: res.id });
+                    if(p) combinedRaw.push({ 
+                        title: p.title || "Global Update", 
+                        source: `[Global News] ${p.source || "Current Affairs"}`, 
+                        date: (p.publish_date || p.publishDate || p.created_at || new Date().toISOString().split('T')[0]),
+                        excerpt: p.content?.substring(0,1000) || "", 
+                        imageUrl: p.imageUrl || p.fileUrl || "",
+                        id: res.id,
+                        content: p.content || ""
+                    });
                 }
                 for (const res of rawVaultMatches) {
                     const p = res.metadata;
-                    if(p) combinedRaw.push({ title: "[Vault] " + (p.title || "Data"), source: p.source || "Vault", excerpt: p.content?.substring(0,1000) || "", id: res.id });
+                    if(p) combinedRaw.push({ 
+                        title: `[Vault Data] ${p.title || "Data Insight"}`, 
+                        source: `[Cloud Vault] ${p.source || "User Data"}`, 
+                        date: (p.createdAt || new Date().toISOString().split('T')[0]),
+                        excerpt: p.content?.substring(0,1000) || "", 
+                        imageUrl: p.imageUrl || p.fileUrl || "",
+                        id: res.id,
+                        content: p.content || ""
+                    });
                 }
 
                 const finalCombined = combinedRaw.length > 0 ? await verifyAndSnippetMatches(note.title, note.content || "", combinedRaw) : [];
