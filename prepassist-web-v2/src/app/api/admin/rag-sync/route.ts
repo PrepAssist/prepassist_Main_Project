@@ -90,19 +90,29 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
    }
 }
 
-export async function POST() {
+export async function POST(req: Request) {
   try {
     console.log("[RAG Sync] Initializing Pinecone Relevance Pipeline...");
     
-    // FETCH ONLY NOTES (Vault/Affairs are migrated to Pinecone)
+    // Support Session ID to prevent infinite loops during massive automated UI syncs
+    let sessionId = Date.now();
+    try {
+        const body = await req.json();
+        if (body.sessionId) sessionId = body.sessionId;
+    } catch (e) {
+        // Ignored
+    }
+    
     const [notesSnap, vaultSnap] = await Promise.all([
        adminDb.collection("cloud_notes").get(),
        adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
     ]);
 
+    const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
     const allMasterNotes = notesSnap.docs
        .map(d => ({ id: d.id, ...d.data() } as CloudNote))
-       .filter(n => !n.isStaged)
+       // IGNORE NOTES THAT WERE ALREADY SYNCED IN THE LAST 24 HOURS
+       .filter(n => !n.isStaged && (!n.lastSyncDate || (Date.now() - n.lastSyncDate > TWENTY_FOUR_HOURS)))
        .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0))
        .slice(0, 5); // Process in batches of 5 to prevent timeouts
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
