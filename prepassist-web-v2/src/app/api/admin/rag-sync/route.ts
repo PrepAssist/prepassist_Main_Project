@@ -299,6 +299,12 @@ export async function POST(req: Request) {
        }
        batch.update(adminDb.collection("cloud_notes").doc(note.id), syncPayload);
        updatedCount++;
+
+       // LIVE INCREMENT: Update the frontend logs in real-time so the user sees the count tick up!
+       await adminDb.collection("rag_logs").doc(sessionId).update({
+           syncedCount: admin.firestore.FieldValue.increment(1),
+           processedCount: admin.firestore.FieldValue.increment(1)
+       });
     }
 
     if (updatedCount > 0) await batch.commit();
@@ -306,16 +312,14 @@ export async function POST(req: Request) {
     const endTime = Date.now();
     
     // We only update the final durationMs on the LAST batch! We will approximate it by 
-    // fetching the original startTime. We also increment counts!
+    // fetching the original startTime.
     const logSnapForTime = await logRef.get();
     const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
 
     await logRef.update({
         status: 'success',
         endTime: endTime,
-        durationMs: endTime - originalStartTime,
-        syncedCount: admin.firestore.FieldValue.increment(updatedCount),
-        processedCount: admin.firestore.FieldValue.increment(allMasterNotes.length)
+        durationMs: endTime - originalStartTime
     });
 
     return NextResponse.json({ 
