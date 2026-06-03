@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
+import * as admin from 'firebase-admin';
 import { CloudNote, UpdatePayload } from "@/lib/cloud_notes";
 import { generateUPSCIdentity } from "@/lib/ai/google-embeddings";
 import { pinecone } from "@/lib/pinecone";
@@ -114,14 +115,23 @@ export async function POST(req: Request) {
         }
 
         const logRef = adminDb.collection("rag_logs").doc(sessionId);
-        await logRef.set({
-        id: sessionId,
-        startTime: startTime,
-        trigger: trigger,
-        status: 'running',
-        syncedCount: 0,
-        durationMs: 0
-    });
+        const logSnap = await logRef.get();
+        
+        if (!logSnap.exists) {
+            await logRef.set({
+                id: sessionId,
+                startTime: startTime,
+                trigger: trigger,
+                status: 'running',
+                syncedCount: 0,
+                processedCount: 0,
+                durationMs: 0
+            });
+        } else {
+            await logRef.update({
+                status: 'running'
+            });
+        }
     
     const [notesSnap, vaultSnap] = await Promise.all([
        adminDb.collection("cloud_notes").get(),
@@ -294,12 +304,18 @@ export async function POST(req: Request) {
     if (updatedCount > 0) await batch.commit();
 
     const endTime = Date.now();
+    
+    // We only update the final durationMs on the LAST batch! We will approximate it by 
+    // fetching the original startTime. We also increment counts!
+    const logSnapForTime = await logRef.get();
+    const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
+
     await logRef.update({
         status: 'success',
         endTime: endTime,
-        durationMs: endTime - startTime,
-        syncedCount: updatedCount,
-        processedCount: allMasterNotes.length
+        durationMs: endTime - originalStartTime,
+        syncedCount: admin.firestore.FieldValue.increment(updatedCount),
+        processedCount: admin.firestore.FieldValue.increment(allMasterNotes.length)
     });
 
     return NextResponse.json({ 
@@ -313,10 +329,13 @@ export async function POST(req: Request) {
     console.error("[RAG Sync] Pipeline Crash:", error);
     try {
         const endTime = Date.now();
+        const logSnapForTime = await adminDb.collection("rag_logs").doc(sessionId).get();
+        const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
+
         await adminDb.collection("rag_logs").doc(sessionId).update({
             status: 'error',
             endTime: endTime,
-            durationMs: endTime - startTime,
+            durationMs: endTime - originalStartTime,
             error: error instanceof Error ? error.message : String(error)
         });
     } catch(e) { console.error("Failed to log crash to DB", e); }
