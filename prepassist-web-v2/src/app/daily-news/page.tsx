@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Calendar as CalendarIcon, FileText, ChevronRight, Hash, X, ChevronLeft, Loader2, BookOpen, LayoutGrid, List } from "lucide-react";
 import { fetchAffairsByDate, fetchRecentCurrentAffairs, CurrentAffair } from "@/lib/currentAffairs";
 
+
 // Formatter to securely inject bold headings and structural readability 
 const StructuralContentElement = ({ content }: { content: string }) => {
    if (!content) return null;
@@ -39,7 +40,7 @@ const StructuralContentElement = ({ content }: { content: string }) => {
 
 export default function DailyNewsUserPanel() {
   const [selectedDate, setSelectedDate] = useState<string>("");
-  const [selectedSource, setSelectedSource] = useState("All");
+  const [selectedSource, setSelectedSource] = useState<string>("All");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [articles, setArticles] = useState<CurrentAffair[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -47,46 +48,41 @@ export default function DailyNewsUserPanel() {
 
   const filteredArticles = selectedSource === "All" ? articles : articles.filter(a => a.source.toLowerCase() === selectedSource.toLowerCase());
 
+  useEffect(() => {
+    loadArticles(selectedDate);
+  }, [selectedDate]);
+
   const loadArticles = async (date: string) => {
     setIsLoading(true);
-    
+    console.log(`[daily-news] loadArticles triggered for date: "${date}"`);
     try {
-      let data;
+      let data = [];
+      
       if (!date) {
-         // Fetch recent global feed (up to 50 articles)
-         data = await fetchRecentCurrentAffairs(50);
+         console.log("[daily-news] Date is empty. Fetching 200 most recent articles globally.");
+         data = await fetchRecentCurrentAffairs(200);
       } else {
-         const today = new Date();
-         const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-         
-         if (date > todayStr) {
-            setArticles([]);
-            setIsLoading(false);
-            return;
-         }
+         console.log(`[daily-news] Fetching articles strictly for date: ${date}`);
          data = await fetchAffairsByDate(date);
+         
+         // Optional: if you want a fallback when the user selects a date with NO data, 
+         // you can enable this, but it will mask the "empty" UI state.
+         // if (data.length === 0) {
+         //   console.log("[daily-news] No data found for this date. Falling back to recent 10.");
+         //   data = await fetchRecentCurrentAffairs(10);
+         // }
       }
       
-      // Deduplication before setting state
-      const seen = new Set();
-      const uniqueData = data.filter(item => {
-         const id = item.id || item.title;
-         if (seen.has(id)) return false;
-         seen.add(id);
-         return true;
-      });
-
-      setArticles(uniqueData);
-    } catch (err) {
-      console.error("Failed to load articles:", err);
+      console.log(`[daily-news] Successfully fetched ${data.length} articles.`);
+      setArticles(data);
+    } catch (error) {
+      console.error("[daily-news] Critical Load Failure:", error);
     } finally {
       setIsLoading(false);
     }
   };
 
-  useEffect(() => {
-    loadArticles(selectedDate);
-  }, [selectedDate]);
+
 
   return (
     <div className="min-h-screen bg-[#FDFCFB] text-slate-800 font-sans overflow-x-hidden selection:bg-indigo-500/20">
@@ -102,9 +98,11 @@ export default function DailyNewsUserPanel() {
                 <h1 className="text-3xl md:text-5xl font-extrabold text-slate-900 tracking-tight">
                    Daily News Analysis
                 </h1>
-                 <p className="text-slate-500 font-medium md:text-lg max-w-2xl">
-                    {selectedDate ? `Strict chronological analysis for ${selectedDate}.` : 'Comprehensive feed of the latest updates.'}
-                 </p>
+                <p className="text-slate-500 font-medium md:text-lg max-w-2xl">
+                   UPSC-focused editorial extractions. Currently showing strictly <span className="text-indigo-600 font-bold">Live Data</span> for <span className="text-indigo-600 font-black px-2 py-1 bg-indigo-50 rounded-lg">
+                      {selectedDate ? new Date(selectedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : "Most Recent Updates"}
+                   </span>.
+                </p>
              </div>
              
              {/* Layout Controller (Top Right Corner via flex-end) */}
@@ -129,23 +127,12 @@ export default function DailyNewsUserPanel() {
             
             {/* Date Selection Card */}
             <div className="bg-white border border-slate-200 shadow-sm rounded-2xl p-5 flex flex-col justify-center min-w-[300px] shrink-0">
-               <div className="flex items-center justify-between mb-3">
-                  <label className="flex items-center gap-2 text-slate-500 text-[10px] font-bold uppercase tracking-widest">
-                     <CalendarIcon className="w-4 h-4 text-indigo-500" /> 1. Filter by Date
-                  </label>
-                  {selectedDate && (
-                     <button 
-                        onClick={() => setSelectedDate("")}
-                        className="text-[10px] font-black uppercase text-indigo-600 hover:text-indigo-700 transition-colors"
-                     >
-                        Clear Filter
-                     </button>
-                  )}
-               </div>
+               <label className="flex items-center gap-2 text-slate-500 text-[10px] font-bold uppercase tracking-widest mb-3">
+                  <CalendarIcon className="w-4 h-4 text-indigo-500" /> 1. Select Target Date
+               </label>
                <input 
                   type="date"
-                  max={new Date().toISOString().split('T')[0]}
-                  value={selectedDate || ""}
+                  value={selectedDate || new Date().toISOString().split('T')[0]}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="w-full bg-slate-50 text-slate-900 font-semibold rounded-xl px-4 py-3 border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all shadow-inner"
                />
@@ -186,10 +173,10 @@ export default function DailyNewsUserPanel() {
                   <p className="font-bold tracking-widest uppercase text-xs text-slate-400">Loading analysis...</p>
                </div>
             ) : filteredArticles.length === 0 ? (
-               <motion.div initial={{opacity:0}} animate={{opacity:1}} className="flex flex-col items-center justify-center py-16 text-center border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50 p-8">
+               <motion.div initial={{opacity:0}} animate={{opacity:1}} className="flex flex-col items-center justify-center h-[40vh] text-center border-2 border-dashed border-slate-200 rounded-3xl bg-slate-50/50">
                   <FileText className="w-12 h-12 text-slate-300 mb-4" />
-                  <h3 className="text-xl font-bold text-slate-600">No Specific Records for this Date</h3>
-                  <p className="text-slate-400 mt-2 font-medium text-sm max-w-sm">We don't have recorded extractions for this day. Please try selecting another date from the calendar.</p>
+                  <h3 className="text-xl font-bold text-slate-600">No Articles Found</h3>
+                  <p className="text-slate-400 mt-2 font-medium text-sm">Please select a different date or publication source.</p>
                </motion.div>
             ) : (
                <div className={viewMode === "grid" ? "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" : "flex flex-col gap-6"}>
@@ -202,47 +189,45 @@ export default function DailyNewsUserPanel() {
                         transition={{delay: idx * 0.05, duration: 0.3}}
                         className={`group ${viewMode === 'grid' ? 'h-full' : ''}`}
                       >
-                         <div className={`bg-white rounded-3xl border border-slate-200 shadow-sm transition-all duration-300 hover:shadow-xl hover:border-indigo-200 flex ${viewMode === 'grid' ? 'flex-col h-full p-6 md:p-8' : 'flex-col md:flex-row p-6 md:px-10 md:py-8 items-center gap-8'}`}>
+                         <div className={`bg-white rounded-[1.5rem] border border-slate-200/80 shadow-sm transition-all duration-300 hover:shadow-md flex ${viewMode === 'grid' ? 'flex-col h-full p-6' : 'flex-col md:flex-row p-6 md:px-8 md:py-6 items-center gap-6'}`}>
                            
                            {/* List View Structural Spacer OR Grid Metas */}
-                           <div className={`flex flex-col gap-4 ${viewMode === 'list' ? 'md:w-1/4 shrink-0 border-r border-slate-100 pr-6' : ''}`}>
-                              <div className="flex flex-wrap items-center gap-2">
-                                 <span className="bg-slate-100 text-slate-600 px-3 py-1 rounded-md text-[10px] font-black uppercase tracking-widest border border-slate-200">
+                           <div className={`flex flex-col gap-3 ${viewMode === 'list' ? 'md:w-1/4 shrink-0 border-r border-slate-100 pr-6' : ''}`}>
+                              <div className="flex items-center">
+                                 <span className="bg-slate-100/70 text-slate-500 px-2.5 py-1 rounded text-[10px] font-black uppercase tracking-wider">
                                    {article.source}
                                  </span>
                               </div>
                               
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
                                  {article.tags?.slice(0,3).map((tag, i) => (
-                                   <span key={i} className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-indigo-500 bg-indigo-50 px-2.5 py-1 rounded-md">
-                                      <Hash className="w-3 h-3 block md:hidden xl:block"/> {tag}
+                                   <span key={i} className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-blue-600 bg-blue-50/80 px-2.5 py-1 rounded-md">
+                                      <span className="text-blue-400/80">#</span> {tag}
                                    </span>
                                  ))}
                               </div>
                            </div>
 
                            {/* Article Preview Core */}
-                           <div className={`flex flex-col flex-1 ${viewMode === 'list' ? '' : 'mt-5'}`}>
-                              <h2 className="text-lg md:text-2xl font-bold text-slate-900 leading-snug mb-4 group-hover:text-indigo-600 transition-colors">
+                           <div className={`flex flex-col flex-1 ${viewMode === 'list' ? '' : 'mt-4'}`}>
+                              <h2 className="text-lg md:text-xl font-bold text-slate-900 leading-[1.4] mb-3 group-hover:text-blue-600 transition-colors">
                                  {article.title}
                               </h2>
 
                               {viewMode === "grid" && (
-                                 <div className="prose prose-sm max-w-none text-slate-600 mb-6">
-                                    <p className="leading-relaxed font-medium line-clamp-3">
-                                      {article.content?.replace(/(\*\*|#)/g, '') || "No content summary available."}
-                                    </p>
+                                 <div className="text-[15px] text-slate-500 mb-6 line-clamp-3 leading-relaxed">
+                                    {article.content?.replace(/(\*\*|#)/g, '') || "No content summary available."}
                                  </div>
                               )}
                            </div>
 
                            {/* Action Hooks */}
-                           <div className={`${viewMode === 'grid' ? 'mt-auto pt-5 border-t border-slate-100' : 'md:w-[200px] shrink-0'}`}>
+                           <div className={`${viewMode === 'grid' ? 'mt-auto pt-6 border-t border-slate-100/60' : 'md:w-[200px] shrink-0'}`}>
                               <button 
                                 onClick={() => setActiveArticleIndex(idx)}
-                                className={`flex items-center justify-center gap-2 bg-slate-50 group-hover:bg-indigo-50 text-slate-600 group-hover:text-indigo-600 rounded-xl font-bold text-sm transition-colors border border-slate-200 group-hover:border-indigo-100 ${viewMode === 'grid' ? 'w-full py-3' : 'w-full py-4 text-base shadow-sm'}`}
+                                className={`flex items-center justify-center gap-2 bg-transparent hover:bg-slate-50 text-slate-700 rounded-xl font-bold text-sm transition-colors border border-slate-200 ${viewMode === 'grid' ? 'w-full py-3' : 'w-full py-4 text-base'}`}
                               >
-                                Read Full Analysis <ChevronRight className="w-4 h-4"/>
+                                Read Full Analysis <ChevronRight className="w-4 h-4 text-slate-400"/>
                               </button>
                            </div>
 

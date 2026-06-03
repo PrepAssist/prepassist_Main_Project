@@ -101,7 +101,7 @@ export default function CurrentAffairsAdmin() {
                 const copiedPages = await newPdf.copyPages(pdfDoc, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
                 copiedPages.forEach(page => newPdf.addPage(page));
                 const slicedPdfBytes = await newPdf.save();
-                fileToSend = new Blob([slicedPdfBytes], { type: "application/pdf" });
+                fileToSend = new File([slicedPdfBytes as any], bulkFile.name, { type: "application/pdf" });
              }
           } catch (sliceErr) {
              console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
@@ -109,11 +109,14 @@ export default function CurrentAffairsAdmin() {
        }
 
        const cleanName = `${Date.now()}_${bulkFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
-       const { storage } = await import("@/lib/firebase");
+       const { adminStorage, adminAuth } = await import("@/lib/firebase");
        const { ref, uploadBytes, getDownloadURL } = await import("firebase/storage");
        
-       const storageRef = ref(storage, `newspapers/${cleanName}`);
-       await uploadBytes(storageRef, fileToSend);
+       console.log("DEBUG AUTH STATE:", adminAuth.currentUser ? "Logged in as " + adminAuth.currentUser.email : "NOT LOGGED IN");
+       console.log("DEBUG FILE:", fileToSend);
+       
+       const storageRef = ref(adminStorage, `newspapers/${cleanName}`);
+       await uploadBytes(storageRef, fileToSend, { contentType: "application/pdf" });
        const publicUrl = await getDownloadURL(storageRef);
 
        const res = await fetch("/api/admin/process-newspaper", {

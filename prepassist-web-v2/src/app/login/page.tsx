@@ -158,15 +158,19 @@ export default function LoginPage() {
   const handleGoogleLogin = async () => {
     setLoading(true);
     setMessage({ text: "", type: "" });
+    console.log("[GOOGLE LOGIN] Button clicked. Initiating GoogleAuthProvider...");
     try {
       const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
       
       try {
+        console.log("[GOOGLE LOGIN] Attempting signInWithPopup...");
         const { user } = await signInWithPopup(auth, provider);
+        console.log("[GOOGLE LOGIN] Popup success! User:", user?.email);
         await handleSuccessfulLogin(user);
       } catch (popupError: any) {
-        console.warn("Popup authentication failed, trying redirect fallback:", popupError);
+        console.error("[GOOGLE LOGIN] Popup authentication failed!", popupError);
+        console.error("[GOOGLE LOGIN] Error Code:", popupError.code);
+        console.error("[GOOGLE LOGIN] Error Message:", popupError.message);
         
         // If popup is blocked, unauthorized domain, closed by user, or not supported (e.g. mobile Safari/Chrome or native webview)
         if (
@@ -175,6 +179,7 @@ export default function LoginPage() {
           popupError.code === "auth/popup-closed-by-user" ||
           /ipad|iphone|ipod|android/i.test(navigator.userAgent)
         ) {
+          console.log("[GOOGLE LOGIN] Triggering redirect fallback...");
           await signInWithRedirect(auth, provider);
         } else if (popupError.code === "auth/unauthorized-domain") {
           throw new Error(`Google Auth Error: The domain '${window.location.hostname}' is not authorized in your Firebase Project. Please add it to your Firebase Console under Auth -> Settings -> Authorized Domains.`);
@@ -183,7 +188,9 @@ export default function LoginPage() {
         }
       }
     } catch (error: any) {
-      console.error("Google Auth error:", error);
+      console.error("[GOOGLE LOGIN] Outer catch block triggered:", error);
+      console.error("[GOOGLE LOGIN] Outer Error Code:", error.code);
+      console.error("[GOOGLE LOGIN] Outer Error Message:", error.message);
       setMessage({ text: error.message, type: "error" });
     } finally {
       setLoading(false);
@@ -480,6 +487,7 @@ export default function LoginPage() {
                </div>
 
                <button 
+                  type="button"
                   onClick={handleGoogleLogin}
                   className="w-full py-4 bg-white text-black hover:bg-white/90 rounded-xl font-bold text-sm flex items-center justify-center gap-3 transition-transform hover:scale-[1.02] shadow-xl"
                >
