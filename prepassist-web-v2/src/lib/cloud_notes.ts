@@ -38,7 +38,8 @@ export interface CloudNote {
   updatesList?: UpdatePayload[]; // Explicit structural data of matched nodes
   fileSizeBytes?: number; // Physical footprint calculation stored securely
   createdAt?: number;
-  disableUpdates?: boolean; // Flag to stop checking for updates
+  disableUpdates?: boolean; // If true, the RAG background task skips this note permanently
+  ignoredUpdateIds?: string[]; // Tracks specific news/vault IDs the student already ignored/merged
   isStarred?: boolean; // Starred or favorite note
   lastSyncDate?: number; // Epoch tracking when last synced against DB
   isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
