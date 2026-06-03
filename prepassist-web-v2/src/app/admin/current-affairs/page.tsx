@@ -235,10 +235,10 @@ export default function CurrentAffairsAdmin() {
             <div className="flex items-center gap-2">
                 <button 
                    onClick={handleRAGSync}
-                   disabled={isSyncing}
-                   className="px-6 py-2.5 rounded-xl text-sm font-black bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all flex items-center gap-2 border border-emerald-400/50 disabled:opacity-50"
+                   disabled={isSyncing || ragLogs.some(log => log.status === 'running')}
+                   className="px-6 py-2.5 rounded-xl text-sm font-black bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all flex items-center gap-2 border border-emerald-400/50 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                   {isSyncing ? (
+                   {(isSyncing || ragLogs.some(log => log.status === 'running')) ? (
                       <><Loader2 className="w-4 h-4 animate-spin"/> Syncing Global Vault...</>
                    ) : (
                       <><Layers className="w-4 h-4"/> Run RAG Pipeline (Manual Sync)</>
