@@ -91,23 +91,30 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
 }
 
 export async function POST(req: Request) {
-  let sessionId = Date.now().toString();
-  let trigger = 'manual';
-  let startTime = Date.now();
-  try {
-    console.log("[RAG Sync] Initializing Pinecone Relevance Pipeline...");
-    
-    // Support Session ID to prevent infinite loops during massive automated UI syncs
+    let sessionId = Date.now().toString();
+    let trigger = 'manual';
+    let startTime = Date.now();
     try {
-        const body = await req.json();
-        if (body.sessionId) sessionId = body.sessionId.toString();
-        if (body.trigger) trigger = body.trigger;
-    } catch (e) {
-        // Ignored
-    }
+        console.log("[RAG Sync] Initializing Pinecone Relevance Pipeline...");
+        
+        try {
+            const body = await req.json();
+            console.log("[RAG Sync] Received body:", body);
+            if (body.sessionId) sessionId = body.sessionId.toString();
+            if (body.trigger) trigger = body.trigger.toString();
+        } catch (e) {
+            console.log("[RAG Sync] No JSON body found (probably GET request)");
+        }
 
-    const logRef = adminDb.collection("rag_logs").doc(sessionId);
-    await logRef.set({
+        console.log(`[RAG Sync] Using sessionId: '${sessionId}' (type: ${typeof sessionId})`);
+        
+        if (!sessionId || sessionId.trim() === '') {
+            console.error("[RAG Sync] FATAL: sessionId is empty string!");
+            sessionId = Date.now().toString() + "_fallback";
+        }
+
+        const logRef = adminDb.collection("rag_logs").doc(sessionId);
+        await logRef.set({
         id: sessionId,
         startTime: startTime,
         trigger: trigger,
@@ -135,7 +142,11 @@ export async function POST(req: Request) {
     // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
     for (const vNote of stagedVaultRaw) {
        if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource")) {
-          await adminDb.collection("cloud_notes").doc(vNote.id!).delete();
+          if (!vNote.id) {
+              console.error("[RAG Sync] FATAL: vNote.id is empty! Skipping delete.");
+              continue;
+          }
+          await adminDb.collection("cloud_notes").doc(vNote.id).delete();
           purgeCount++;
        }
     }
@@ -270,7 +281,11 @@ export async function POST(req: Request) {
        // Strip undefined values to prevent Firestore crashes
        syncPayload = JSON.parse(JSON.stringify(syncPayload));
 
-       batch.update(adminDb.collection("cloud_notes").doc(note.id!), syncPayload);
+       if (!note.id || note.id.trim() === '') {
+           console.error("[RAG Sync] FATAL: note.id is empty! Skipping batch update.");
+           continue;
+       }
+       batch.update(adminDb.collection("cloud_notes").doc(note.id), syncPayload);
        updatedCount++;
     }
 
