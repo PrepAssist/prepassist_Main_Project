@@ -66,6 +66,19 @@ export async function POST(req: Request) {
       lastSyncDate: Date.now()
     });
 
+    const sessionId = "realtime_" + Date.now().toString();
+    await adminDb.collection("rag_logs").doc(sessionId).set({
+        id: sessionId,
+        startTime: Date.now() - 500, // Approximate start time for single fast syncs
+        endTime: Date.now(),
+        durationMs: 500,
+        trigger: 'realtime',
+        status: 'success',
+        processedCount: 1,
+        syncedCount: 1,
+        purgedCount: 0
+    });
+
     return NextResponse.json({ success: true, message: "Note successfully vectorized and stored in Pinecone." });
   } catch (error: any) {
     console.error("Vectorization API error:", error);

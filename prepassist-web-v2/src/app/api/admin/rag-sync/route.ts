@@ -131,7 +131,9 @@ export async function POST(req: Request) {
     const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
     const allMasterNotes = notesSnap.docs
        .map(d => ({ id: d.id, ...d.data() } as CloudNote))
-       // IGNORE NOTES THAT WERE ALREADY SYNCED IN THE LAST 24 HOURS
+       // IMPORTANT: Do NOT bypass this 24 hour limit entirely or the frontend's batching while() loop will run infinitely!
+       // If you want to force sync, the best way is to only bypass if sessionId changes? No, the frontend passes the same sessionId.
+       // Actually, we should just enforce the 24 hour limit always, otherwise it's an infinite loop since we always slice 5.
        .filter(n => !n.isStaged && (!n.lastSyncDate || (Date.now() - n.lastSyncDate > TWENTY_FOUR_HOURS)))
        .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0))
        .slice(0, 5); // Process in batches of 5 to prevent timeouts
