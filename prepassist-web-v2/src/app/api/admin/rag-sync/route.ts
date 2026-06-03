@@ -230,10 +230,14 @@ export async function POST(req: Request) {
        }
 
        const combinedRaw = [...matchedVault, ...matchedNews];
+       
+       // Remove updates the student already explicitly ignored or merged previously
+       const ignoredSet = new Set(note.ignoredUpdateIds || []);
+       const validRaw = combinedRaw.filter(item => !ignoredSet.has(item.id));
         
        // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
-       const finalCombined = combinedRaw.length > 0 
-          ? await verifyAndSnippetMatches(note.title, note.content || "", combinedRaw)
+       const finalCombined = validRaw.length > 0 
+          ? await verifyAndSnippetMatches(note.title, note.content || "", validRaw)
           : [];
 
        let syncPayload: any = {

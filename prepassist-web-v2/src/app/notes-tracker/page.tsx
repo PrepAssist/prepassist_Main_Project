@@ -301,11 +301,15 @@ export default function NotesTracker() {
           const data = await res.json();
           if (!res.ok) throw new Error(data.error);
 
+          const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
+          const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
+
           await saveCloudNote({
               ...noteItem,
               content: data.mergedText,
               hasUpdates: false,
               updatesList: [],
+              ignoredUpdateIds: Array.from(new Set(newIgnored)),
               lastSyncDate: Date.now()
           });
 
@@ -357,10 +361,14 @@ export default function NotesTracker() {
    const executeIgnore = async (noteItem: CloudNote) => {
       setIsMerging(true);
       try {
+          const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
+          const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
+
           await saveCloudNote({
               ...noteItem,
               hasUpdates: false,
               updatesList: [],
+              ignoredUpdateIds: Array.from(new Set(newIgnored)),
               lastSyncDate: Date.now()
           });
           await loadVault();

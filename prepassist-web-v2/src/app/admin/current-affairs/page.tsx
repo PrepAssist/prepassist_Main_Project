@@ -166,11 +166,18 @@ export default function CurrentAffairsAdmin() {
     setIsSyncing(true);
     let totalProcessed = 0;
     let totalUpdated = 0;
+    
+    // Generate a unique session ID for this massive sync run
+    const sessionId = Date.now();
 
     try {
        // Automatically loop to process all batches without manual clicking
        while (true) {
-          const res = await fetch("/api/admin/rag-sync", { method: "POST" });
+          const res = await fetch("/api/admin/rag-sync", { 
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sessionId }) 
+          });
           const data = await res.json();
           
           if (!data.success) {
