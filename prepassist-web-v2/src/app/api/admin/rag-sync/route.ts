@@ -91,17 +91,30 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
 }
 
 export async function POST(req: Request) {
+  let sessionId = Date.now().toString();
+  let trigger = 'manual';
+  let startTime = Date.now();
   try {
     console.log("[RAG Sync] Initializing Pinecone Relevance Pipeline...");
     
     // Support Session ID to prevent infinite loops during massive automated UI syncs
-    let sessionId = Date.now();
     try {
         const body = await req.json();
-        if (body.sessionId) sessionId = body.sessionId;
+        if (body.sessionId) sessionId = body.sessionId.toString();
+        if (body.trigger) trigger = body.trigger;
     } catch (e) {
         // Ignored
     }
+
+    const logRef = adminDb.collection("rag_logs").doc(sessionId);
+    await logRef.set({
+        id: sessionId,
+        startTime: startTime,
+        trigger: trigger,
+        status: 'running',
+        syncedCount: 0,
+        durationMs: 0
+    });
     
     const [notesSnap, vaultSnap] = await Promise.all([
        adminDb.collection("cloud_notes").get(),
@@ -263,6 +276,15 @@ export async function POST(req: Request) {
 
     if (updatedCount > 0) await batch.commit();
 
+    const endTime = Date.now();
+    await logRef.update({
+        status: 'success',
+        endTime: endTime,
+        durationMs: endTime - startTime,
+        syncedCount: updatedCount,
+        processedCount: allMasterNotes.length
+    });
+
     return NextResponse.json({ 
        success: true, 
        processed: allMasterNotes.length, 
@@ -272,6 +294,16 @@ export async function POST(req: Request) {
 
   } catch (error: unknown) {
     console.error("[RAG Sync] Pipeline Crash:", error);
+    try {
+        const endTime = Date.now();
+        await adminDb.collection("rag_logs").doc(sessionId).update({
+            status: 'error',
+            endTime: endTime,
+            durationMs: endTime - startTime,
+            error: error instanceof Error ? error.message : String(error)
+        });
+    } catch(e) { console.error("Failed to log crash to DB", e); }
+    
     return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
   }
 }
