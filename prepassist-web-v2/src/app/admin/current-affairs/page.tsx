@@ -4,9 +4,14 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2 } from "lucide-react";
 import { addCurrentAffair, bulkAddCurrentAffairs, fetchRecentCurrentAffairs, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
+import { db } from "@/lib/firebase";
+import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
 
 export default function CurrentAffairsAdmin() {
   const [tab, setTab] = useState<"manual" | "bulk">("bulk");
+  const [showLogsModal, setShowLogsModal] = useState(false);
+  const [ragLogs, setRagLogs] = useState<any[]>([]);
+  const [isLoadingLogs, setIsLoadingLogs] = useState(false);
 
   // Manual Entry States
   const [title, setTitle] = useState("");
@@ -40,6 +45,17 @@ export default function CurrentAffairsAdmin() {
     const data = await fetchRecentCurrentAffairs(20);
     setAffairsList(data);
     setIsLoading(false);
+  };
+
+  const fetchRagLogs = async () => {
+    setIsLoadingLogs(true);
+    setShowLogsModal(true);
+    try {
+        const q = query(collection(db, "rag_logs"), orderBy("startTime", "desc"), limit(20));
+        const snap = await getDocs(q);
+        setRagLogs(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+    } catch(e) { console.error("Failed to fetch logs", e); }
+    setIsLoadingLogs(false);
   };
 
   useEffect(() => {
@@ -216,17 +232,22 @@ export default function CurrentAffairsAdmin() {
            </h1>
          </motion.div>
          <div className="flex items-center gap-4">
-            <button 
-               onClick={handleRAGSync}
-               disabled={isSyncing}
-               className="px-6 py-2.5 rounded-xl text-sm font-black bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all flex items-center gap-2 border border-emerald-400/50 disabled:opacity-50"
-            >
-               {isSyncing ? (
-                  <><Loader2 className="w-4 h-4 animate-spin"/> Syncing Global Vault...</>
-               ) : (
-                  <><Layers className="w-4 h-4"/> Run RAG Pipeline (Manual Sync)</>
-               )}
-            </button>
+            <div className="flex items-center gap-2">
+                <button 
+                   onClick={handleRAGSync}
+                   disabled={isSyncing}
+                   className="px-6 py-2.5 rounded-xl text-sm font-black bg-gradient-to-r from-emerald-500 to-emerald-600 text-white shadow-[0_0_15px_rgba(16,185,129,0.3)] hover:shadow-[0_0_25px_rgba(16,185,129,0.5)] transition-all flex items-center gap-2 border border-emerald-400/50 disabled:opacity-50"
+                >
+                   {isSyncing ? (
+                      <><Loader2 className="w-4 h-4 animate-spin"/> Syncing Global Vault...</>
+                   ) : (
+                      <><Layers className="w-4 h-4"/> Run RAG Pipeline (Manual Sync)</>
+                   )}
+                </button>
+                <button onClick={fetchRagLogs} className="px-4 py-2.5 rounded-xl text-sm font-bold bg-white/10 text-white hover:bg-white/20 transition-all flex items-center gap-2">
+                   View Logs
+                </button>
+            </div>
             <div className="flex bg-white/5 border border-white/10 rounded-2xl p-1 shrink-0">
                <button onClick={() => setTab("bulk")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'bulk' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>AI Bulk PDF Engine</button>
                <button onClick={() => setTab("manual")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'manual' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>Manual Entry</button>
@@ -366,6 +387,80 @@ export default function CurrentAffairsAdmin() {
              </div>
           </div>
        </div>
+
+       <AnimatePresence>
+          {showLogsModal && (
+             <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+                <motion.div initial={{scale:0.95, opacity:0}} animate={{scale:1, opacity:1}} exit={{scale:0.95, opacity:0}} className="bg-[#0f172a] border border-white/10 shadow-2xl rounded-3xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+                   <div className="p-6 border-b border-white/5 flex items-center justify-between bg-white/5">
+                      <h2 className="text-xl font-bold flex items-center gap-2 text-white">
+                         <Database className="w-5 h-5 text-indigo-400" /> RAG Pipeline Execution Logs
+                      </h2>
+                      <button onClick={() => setShowLogsModal(false)} className="p-2 hover:bg-white/10 rounded-full transition-all">
+                         <X className="w-5 h-5 text-white/50" />
+                      </button>
+                   </div>
+                   
+                   <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
+                      {isLoadingLogs ? (
+                         <div className="flex flex-col items-center justify-center py-20 gap-4 text-white/50">
+                            <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
+                            <p>Loading execution history...</p>
+                         </div>
+                      ) : ragLogs.length === 0 ? (
+                         <div className="text-center py-20 text-white/50">
+                            <Layers className="w-12 h-12 mx-auto mb-4 opacity-20" />
+                            <p>No RAG pipeline executions found yet.</p>
+                         </div>
+                      ) : (
+                         <div className="overflow-x-auto rounded-xl border border-white/5">
+                            <table className="w-full text-left text-sm text-white/70">
+                               <thead className="bg-white/5 text-white/50 text-xs uppercase font-bold tracking-wider">
+                                  <tr>
+                                     <th className="px-6 py-4 rounded-tl-xl">Time</th>
+                                     <th className="px-6 py-4">Trigger</th>
+                                     <th className="px-6 py-4">Duration</th>
+                                     <th className="px-6 py-4">Items Synced</th>
+                                     <th className="px-6 py-4 rounded-tr-xl">Status</th>
+                                  </tr>
+                               </thead>
+                               <tbody className="divide-y divide-white/5">
+                                  {ragLogs.map((log) => (
+                                     <tr key={log.id} className="hover:bg-white/[0.02] transition-colors">
+                                        <td className="px-6 py-4 font-medium text-white">
+                                           {new Date(log.startTime).toLocaleString()}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                           <span className={`px-2.5 py-1 rounded-md text-xs font-bold ${log.trigger === 'cron' ? 'bg-purple-500/10 text-purple-400' : 'bg-blue-500/10 text-blue-400'}`}>
+                                              {log.trigger?.toUpperCase() || 'MANUAL'}
+                                           </span>
+                                        </td>
+                                        <td className="px-6 py-4 font-mono text-white/60">
+                                           {log.durationMs ? `${(log.durationMs / 1000).toFixed(1)}s` : '-'}
+                                        </td>
+                                        <td className="px-6 py-4 font-bold text-emerald-400">
+                                           {log.syncedCount !== undefined ? `${log.syncedCount} / ${log.processedCount || 0}` : '-'}
+                                        </td>
+                                        <td className="px-6 py-4">
+                                           {log.status === 'success' ? (
+                                              <span className="flex items-center gap-1.5 text-emerald-400 font-bold"><CheckCircle2 className="w-4 h-4"/> Success</span>
+                                           ) : log.status === 'running' ? (
+                                              <span className="flex items-center gap-1.5 text-amber-400 font-bold"><Loader2 className="w-4 h-4 animate-spin"/> Running</span>
+                                           ) : (
+                                              <span className="flex items-center gap-1.5 text-red-400 font-bold"><X className="w-4 h-4"/> Error</span>
+                                           )}
+                                        </td>
+                                     </tr>
+                                  ))}
+                               </tbody>
+                            </table>
+                         </div>
+                      )}
+                   </div>
+                </motion.div>
+             </motion.div>
+          )}
+       </AnimatePresence>
     </div>
   );
 }
