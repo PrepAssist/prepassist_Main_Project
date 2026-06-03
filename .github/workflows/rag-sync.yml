@@ -1,17 +1,28 @@
 name: Background RAG Synchronizer
 on:
   schedule:
-    # Runs every 5 minutes
-    - cron: '*/5 * * * *'
+    # Runs exactly at 3:00 AM IST every day (which is 9:30 PM UTC)
+    - cron: '30 21 * * *'
   workflow_dispatch: # Allows manual trigger from GitHub UI
 
 jobs:
   sync_database:
     runs-on: ubuntu-latest
     steps:
-      - name: Trigger Vercel API
+      - name: Trigger Vercel API and Loop Until Finished
         run: |
-          echo "Hitting Vercel RAG Sync Endpoint to process next batch of 5 notes..."
-          # Replace with your actual Vercel production domain!
-          curl -X POST https://prepassist-v2.vercel.app/api/admin/rag-sync
-          echo "Batch completed."
+          echo "Waking up at 3 AM to completely sync all new/unprocessed notes..."
+          while true; do
+            response=$(curl -s -X POST https://prepassist-v2.vercel.app/api/admin/rag-sync)
+            processed=$(echo $response | grep -o '"processed":[^,}]*' | grep -o '[0-9]*')
+            echo "Batch returned processed count: $processed"
+            
+            # If the API processes less than 5 notes, the entire database is fully synced!
+            if [ -z "$processed" ] || [ "$processed" -lt 5 ]; then
+              echo "✅ Database completely synchronized for the day! Going to sleep until tomorrow 3 AM."
+              break
+            fi
+            
+            # Sleep 2 seconds before grabbing the next batch of 5 to protect API limits
+            sleep 2
+          done
