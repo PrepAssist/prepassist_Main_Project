@@ -145,7 +145,10 @@ export async function POST(req: Request) {
        if (typeof vector === 'string') {
            try { vector = JSON.parse(vector); } catch (e) { vector = null; }
        }
-       
+       if (vector && vector.length !== 3072) {
+           vector = null; // Force regeneration using Gemini (3072 dims) to prevent Pinecone crash
+       }
+
        if (!vector) {
            try {
               vector = await generateUPSCIdentity(textToEmbed);
