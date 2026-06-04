@@ -140,18 +140,27 @@ export async function POST(req: Request) {
        adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
     ]);
 
+    // --- DIAGNOSTIC LOGS: Show raw counts before any filtering ---
+    const rawDocs = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote));
+    const stagedCount = rawDocs.filter(n => n.isStaged).length;
+    const disabledCount = rawDocs.filter(n => n.disableUpdates).length;
+    const hasUpdatesCount = rawDocs.filter(n => n.hasUpdates).length;
+    console.log(`[RAG Sync] 🔍 RAW total docs in cloud_notes collection: ${rawDocs.length}`);
+    console.log(`[RAG Sync] 🔍 isStaged=true count: ${stagedCount}`);
+    console.log(`[RAG Sync] 🔍 disableUpdates=true count: ${disabledCount}`);
+    console.log(`[RAG Sync] 🔍 hasUpdates=true count: ${hasUpdatesCount}`);
+
     // Sync ALL notes — skip only staged notes and those where the student explicitly disabled updates
-    const allMasterNotes = notesSnap.docs
-       .map(d => ({ id: d.id, ...d.data() } as CloudNote))
+    const allMasterNotes = rawDocs
        .filter(n => !n.isStaged && !n.disableUpdates)
        .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0));
 
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
 
-    console.log(`[RAG Sync] ✅ Total notes fetched from Firebase: ${notesSnap.size}`);
-    console.log(`[RAG Sync] 📋 Notes eligible for sync (non-staged, updates-enabled): ${allMasterNotes.length}`);
+    console.log(`[RAG Sync] ✅ Notes eligible for sync after filter: ${allMasterNotes.length}`);
     console.log(`[RAG Sync] 🗑️  Staged vault docs for purge check: ${stagedVaultRaw.length}`);
     
+
     let purgeCount = 0;
 
     // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
