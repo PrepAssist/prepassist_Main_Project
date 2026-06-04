@@ -18,12 +18,18 @@ export default function CurrentAffairsAdmin() {
    const [content, setContent] = useState("");
    const [source, setSource] = useState("");
    const [tags, setTags] = useState("");
-   const [publishDate, setPublishDate] = useState("");
+   const [publishDate, setPublishDate] = useState(() => {
+      const today = new Date();
+      return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+   });
 
    // Bulk AI Extraction States
    const [bulkFile, setBulkFile] = useState<File | null>(null);
    const [bulkProvider, setBulkProvider] = useState<string>("The Hindu");
-   const [bulkPublishDate, setBulkPublishDate] = useState("");
+   const [bulkPublishDate, setBulkPublishDate] = useState(() => {
+      const today = new Date();
+      return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+   });
    const [isExtracting, setIsExtracting] = useState(false);
    const [extractedAffairs, setExtractedAffairs] = useState<CurrentAffair[]>([]);
    const [isInjectingBulk, setIsInjectingBulk] = useState(false);
@@ -54,10 +60,6 @@ export default function CurrentAffairsAdmin() {
 
    useEffect(() => {
       loadAffairs();
-      const today = new Date();
-      const formattedDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-      setPublishDate(formattedDate);
-      setBulkPublishDate(formattedDate);
    }, []);
 
    useEffect(() => {
@@ -195,7 +197,7 @@ export default function CurrentAffairsAdmin() {
 
    const handleRAGSync = async () => {
       setIsSyncing(true);
-      
+
       // Open the logs modal immediately and fetch logs
       fetchRagLogs();
 
