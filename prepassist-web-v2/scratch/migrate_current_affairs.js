@@ -1,97 +1,97 @@
-const { createClient } = require('@supabase/supabase-js');
+const fs = require('fs');
+const path = require('path');
+const dotenv = require('dotenv');
 const admin = require('firebase-admin');
-require('dotenv').config({ path: '../.env.local' });
+const { createClient } = require('@supabase/supabase-js');
 
-// Supabase Init
+dotenv.config({ path: path.resolve(__dirname, '../.env.local') });
+
+// 1. Initialize Supabase
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+if (!supabaseUrl || !supabaseKey) {
+    console.error("FATAL: Supabase credentials missing from .env.local");
+    process.exit(1);
+}
 const supabase = createClient(supabaseUrl, supabaseKey);
 
-// Firebase Init
-const serviceAccount = require('../gcp-key.json');
+// 2. Initialize Firebase Admin
+const serviceAccountPath = path.resolve(__dirname, '../gcp-key.json');
+if (!fs.existsSync(serviceAccountPath)) {
+    console.error("FATAL: gcp-key.json is missing!");
+    process.exit(1);
+}
+const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
 if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
-  });
+    admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount)
+    });
 }
 const db = admin.firestore();
 
-async function migrateData() {
-  console.log("Starting Migration: Supabase -> Firebase (current_affairs)");
-  
-  // 1. Fetch all records from Supabase
-  let allAffairs = [];
-  let page = 0;
-  let pageSize = 1000;
-  let fetchMore = true;
+async function migrate() {
+    const todayStr = "2026-06-04";
+    console.log(`🚀 Starting migration of today's articles (${todayStr}) from Supabase to Firebase...`);
 
-  while (fetchMore) {
-    const { data: affairs, error } = await supabase
-      .from('current_affairs')
-      .select('*')
-      .range(page * pageSize, (page + 1) * pageSize - 1);
+    // Fetch from Supabase current_affairs table
+    const { data: supabaseData, error: supabaseErr } = await supabase
+        .from('current_affairs')
+        .select('*')
+        .eq('publish_date', todayStr);
 
-    if (error) {
-      console.error("Supabase Error:", error);
-      return;
+    if (supabaseErr) {
+        console.error("Error fetching from Supabase:", supabaseErr.message);
+        process.exit(1);
     }
 
-    if (affairs.length > 0) {
-      allAffairs = allAffairs.concat(affairs);
-      page++;
+    console.log(`Found ${supabaseData.length} articles for ${todayStr} in Supabase.`);
+
+    // Fetch existing current_affairs for today from Firestore to check for duplicates
+    const firestoreSnap = await db.collection("current_affairs")
+        .where("publishDate", "==", todayStr)
+        .get();
+
+    const existingTitles = new Set();
+    firestoreSnap.forEach(docSnap => {
+        const title = docSnap.data().title;
+        if (title) {
+            existingTitles.add(title.trim().toLowerCase());
+        }
+    });
+
+    console.log(`Found ${existingTitles.size} existing articles for ${todayStr} in Firestore.`);
+
+    const batch = db.batch();
+    let migratedCount = 0;
+
+    for (const record of supabaseData) {
+        const cleanTitle = record.title.trim().toLowerCase();
+        if (!existingTitles.has(cleanTitle)) {
+            const docRef = db.collection('current_affairs').doc();
+            const payload = {
+                title: record.title,
+                content: record.content || "",
+                source: record.source || "Unknown Publication",
+                tags: (record.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean),
+                publishDate: record.publish_date,
+                createdAt: admin.firestore.FieldValue.serverTimestamp()
+            };
+            batch.set(docRef, payload);
+            migratedCount++;
+            console.log(`Added to batch: "${record.title}"`);
+        } else {
+            console.log(`Skipped duplicate: "${record.title}"`);
+        }
     }
-    
-    if (affairs.length < pageSize) {
-      fetchMore = false;
-    }
-  }
-  
-  console.log(`Fetched ${allAffairs.length} records from Supabase.`);
 
-  let successCount = 0;
-
-  // 2. Insert into Firebase in batches
-  let batch = db.batch();
-  let operationCount = 0;
-  let totalBatches = 0;
-
-  for (const affair of allAffairs) {
-    const docRef = db.collection('current_affairs').doc();
-    
-    // Map Supabase fields to Firebase schema
-    const firebaseAffair = {
-      title: affair.title,
-      content: affair.content,
-      source: affair.source || 'Unknown',
-      tags: affair.tags || [],
-      publishDate: affair.publish_date || affair.publishDate, 
-      createdAt: admin.firestore.FieldValue.serverTimestamp()
-    };
-    
-    if (affair.created_at) {
-        firebaseAffair.createdAt = admin.firestore.Timestamp.fromDate(new Date(affair.created_at));
+    if (migratedCount > 0) {
+        await batch.commit();
+        console.log(`✅ Successfully migrated ${migratedCount} new articles to Firebase!`);
+    } else {
+        console.log(`✅ No new articles to migrate.`);
     }
 
-    batch.set(docRef, firebaseAffair);
-    successCount++;
-    operationCount++;
-
-    if (operationCount === 400) {
-      await batch.commit();
-      totalBatches++;
-      console.log(`Committed batch ${totalBatches}`);
-      batch = db.batch(); // Re-initialize the batch
-      operationCount = 0;
-    }
-  }
-
-  if (operationCount > 0) {
-    await batch.commit();
-    totalBatches++;
-    console.log(`Committed final batch ${totalBatches}`);
-  }
-
-  console.log(`Migration complete! Successfully migrated ${successCount} records.`);
+    process.exit(0);
 }
 
-migrateData().catch(console.error);
+migrate();
