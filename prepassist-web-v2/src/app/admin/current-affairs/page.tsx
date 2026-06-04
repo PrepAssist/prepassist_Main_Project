@@ -199,6 +199,15 @@ export default function CurrentAffairsAdmin() {
        });
 
        console.log(`[RAG Pipeline] API responded with status: ${res.status}`);
+       
+       // Handle non-JSON responses (Vercel timeout returns HTML, not JSON)
+       const contentType = res.headers.get("content-type") || "";
+       if (!contentType.includes("application/json")) {
+          const rawText = await res.text();
+          console.error(`[RAG Pipeline] ❌ Non-JSON response (likely Vercel timeout):`, rawText.substring(0, 300));
+          throw new Error(`Server returned non-JSON response (status ${res.status}). The function may have timed out. Check Vercel logs.`);
+       }
+
        const data = await res.json();
        console.log(`[RAG Pipeline] Full API response:`, data);
        
