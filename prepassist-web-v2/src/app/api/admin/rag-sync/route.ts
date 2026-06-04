@@ -140,11 +140,17 @@ export async function POST(req: Request) {
        adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
     ]);
 
+    // Sync ALL notes — skip only staged notes and those where the student explicitly disabled updates
     const allMasterNotes = notesSnap.docs
        .map(d => ({ id: d.id, ...d.data() } as CloudNote))
-       .filter(n => !n.isStaged && !n.hasUpdates) // Process ALL non-staged notes unconditionally, EXCEPT those with unread updates
-       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0)); 
+       .filter(n => !n.isStaged && !n.disableUpdates)
+       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0));
+
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
+
+    console.log(`[RAG Sync] ✅ Total notes fetched from Firebase: ${notesSnap.size}`);
+    console.log(`[RAG Sync] 📋 Notes eligible for sync (non-staged, updates-enabled): ${allMasterNotes.length}`);
+    console.log(`[RAG Sync] 🗑️  Staged vault docs for purge check: ${stagedVaultRaw.length}`);
     
     let purgeCount = 0;
 
@@ -165,11 +171,11 @@ export async function POST(req: Request) {
     let updatedCount = 0;
     let currentProcessed = 0;
 
+    console.log(`[RAG Sync] 🚀 Starting Pinecone matching for ${allMasterNotes.length} notes...`);
+
     for (const note of allMasterNotes) {
        currentProcessed++;
-       console.log(`[RAG Sync] Processing ${currentProcessed} / ${allMasterNotes.length} -> ${note.title}`);
-
-       if (note.disableUpdates) continue;
+       console.log(`[RAG Sync] [${currentProcessed}/${allMasterNotes.length}] Processing: "${note.title}" (user: ${note.userId})`);
 
        const noteSubject = (note.subject || "").toLowerCase().trim();
        const searchNamespaces = generateDynamicHashtags(note.title, note.content || "", note.tags);
@@ -311,6 +317,7 @@ export async function POST(req: Request) {
     if (updatedCount > 0) await batch.commit();
 
     const endTime = Date.now();
+    console.log(`[RAG Sync] ✅ FINISHED! Processed: ${allMasterNotes.length} | Notes with new updates: ${updatedCount} | Purged: ${purgeCount} | Duration: ${((endTime - startTime)/1000).toFixed(1)}s`);
     
     // We only update the final durationMs on the LAST batch! We will approximate it by 
     // fetching the original startTime.
