@@ -140,11 +140,10 @@ export async function POST(req: Request) {
        adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
     ]);
 
-    const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
     const allMasterNotes = notesSnap.docs
        .map(d => ({ id: d.id, ...d.data() } as CloudNote))
-       .filter(n => !n.isStaged && (!n.lastSyncDate || (Date.now() - n.lastSyncDate > TWENTY_FOUR_HOURS)))
-       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0)); // Process all notes at once as requested
+       .filter(n => !n.isStaged) // Process ALL non-staged notes unconditionally
+       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0)); 
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
     
     let purgeCount = 0;
@@ -164,8 +163,12 @@ export async function POST(req: Request) {
     // --- PHASE 3: IRONCLAD MATCHING WITH PINECONE ---
     const batch = adminDb.batch();
     let updatedCount = 0;
+    let currentProcessed = 0;
 
     for (const note of allMasterNotes) {
+       currentProcessed++;
+       console.log(`[RAG Sync] Processing ${currentProcessed} / ${allMasterNotes.length} -> ${note.title}`);
+
        if (note.disableUpdates) continue;
 
        const noteSubject = (note.subject || "").toLowerCase().trim();
