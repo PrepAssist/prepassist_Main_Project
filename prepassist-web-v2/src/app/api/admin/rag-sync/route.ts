@@ -5,6 +5,8 @@ import { CloudNote, UpdatePayload } from "@/lib/cloud_notes";
 import { generateUPSCIdentity } from "@/lib/ai/google-embeddings";
 import { pinecone } from "@/lib/pinecone";
 
+export const maxDuration = 300; // Allow 5 minutes for massive RAG syncing
+
 // UPSC Stop-words to prevent junk matches - AGGRESSIVELY FILTER BROAD TERMS
 const STOP_WORDS = new Set([
    "the", "this", "that", "with", "from", "for", "and", "but", "not", "study", "notes", "upsc", "ias", "exam", "preparation", "test", "topic", "current", "affairs", "sync", "update", "updates", "data", "info", "information", "result", "results", "analysis", "point", "points", "process", "overview", "introduction", "conclusion", "context", "background", "factor", "factors", "impact", "effects", "details", "important", "major", "recent", "global", "national", "regional",
@@ -141,12 +143,8 @@ export async function POST(req: Request) {
     const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
     const allMasterNotes = notesSnap.docs
        .map(d => ({ id: d.id, ...d.data() } as CloudNote))
-       // IMPORTANT: Do NOT bypass this 24 hour limit entirely or the frontend's batching while() loop will run infinitely!
-       // If you want to force sync, the best way is to only bypass if sessionId changes? No, the frontend passes the same sessionId.
-       // Actually, we should just enforce the 24 hour limit always, otherwise it's an infinite loop since we always slice 5.
        .filter(n => !n.isStaged && (!n.lastSyncDate || (Date.now() - n.lastSyncDate > TWENTY_FOUR_HOURS)))
-       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0))
-       .slice(0, 5); // Process in batches of 5 to prevent timeouts
+       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0)); // Process all notes at once as requested
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
     
     let purgeCount = 0;

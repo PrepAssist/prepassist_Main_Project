@@ -187,30 +187,20 @@ export default function CurrentAffairsAdmin() {
     const sessionId = Date.now();
 
     try {
-       // Automatically loop to process all batches without manual clicking
-       while (true) {
-          const res = await fetch("/api/admin/rag-sync", { 
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ sessionId }) 
-          });
-          const data = await res.json();
-          
-          if (!data.success) {
-             throw new Error(data.error || "Unknown Sync Error");
-          }
-
-          totalProcessed += data.processed || 0;
-          totalUpdated += data.updated || 0;
-
-          // If the server processed less than 5 notes, we have reached the end of the database!
-          if (!data.processed || data.processed < 5) {
-             break;
-          }
-
-          // 2-second cooldown between batches to protect API rate limits
-          await new Promise(resolve => setTimeout(resolve, 2000));
+       // Single massive request to process all notes
+       const res = await fetch("/api/admin/rag-sync", { 
+           method: "POST",
+           headers: { "Content-Type": "application/json" },
+           body: JSON.stringify({ sessionId }) 
+       });
+       const data = await res.json();
+       
+       if (!data.success) {
+          throw new Error(data.error || "Unknown Sync Error");
        }
+
+       totalProcessed = data.processed || 0;
+       totalUpdated = data.updated || 0;
 
        alert(`SUCCESS: Fully Automated RAG Pipeline Finished!\n\nTotal Processed: ${totalProcessed} notes\nTotal Vaults Updated: ${totalUpdated}`);
     } catch (err: any) {
