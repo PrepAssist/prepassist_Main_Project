@@ -142,7 +142,7 @@ export async function POST(req: Request) {
 
     const allMasterNotes = notesSnap.docs
        .map(d => ({ id: d.id, ...d.data() } as CloudNote))
-       .filter(n => !n.isStaged) // Process ALL non-staged notes unconditionally
+       .filter(n => !n.isStaged && !n.hasUpdates) // Process ALL non-staged notes unconditionally, EXCEPT those with unread updates
        .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0)); 
     const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
     
