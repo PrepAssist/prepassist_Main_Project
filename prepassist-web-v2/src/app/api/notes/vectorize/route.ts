@@ -61,10 +61,14 @@ export async function POST(req: Request) {
     });
 
     // Cache the generated embedding back to Firestore to save costs/prevent redundant runs
-    await noteRef.update({
+    const updatePayload: any = {
       embedding: vector,
       lastSyncDate: Date.now()
-    });
+    };
+    if (noteData.lastRAGSyncDate) {
+      updatePayload.lastRAGSyncDate = updatePayload.lastSyncDate;
+    }
+    await noteRef.update(updatePayload);
 
     const sessionId = "realtime_" + Date.now().toString();
     await adminDb.collection("rag_logs").doc(sessionId).set({

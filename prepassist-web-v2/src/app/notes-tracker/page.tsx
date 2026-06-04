@@ -310,7 +310,8 @@ export default function NotesTracker() {
               hasUpdates: false,
               updatesList: [],
               ignoredUpdateIds: Array.from(new Set(newIgnored)),
-              lastSyncDate: Date.now()
+              lastSyncDate: Date.now(),
+              lastRAGSyncDate: Date.now()
           });
 
           await loadVault();
@@ -369,7 +370,8 @@ export default function NotesTracker() {
               hasUpdates: false,
               updatesList: [],
               ignoredUpdateIds: Array.from(new Set(newIgnored)),
-              lastSyncDate: Date.now()
+              lastSyncDate: Date.now(),
+              lastRAGSyncDate: Date.now()
           });
           await loadVault();
           setShowBlockchainUpdates(null);

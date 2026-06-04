@@ -76,7 +76,8 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
       updatesList: activeUpdates,
       tags: normalizedTags,
       createdAt: note.createdAt || Date.now(),
-      lastSyncDate: activeUpdates.length > 0 ? Date.now() : note.lastSyncDate
+      lastSyncDate: activeUpdates.length > 0 ? Date.now() : note.lastSyncDate,
+      lastRAGSyncDate: note.lastRAGSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined)
     };
     
     // Clean payload of all explicit undefined values to natively prevent Firebase crashing
