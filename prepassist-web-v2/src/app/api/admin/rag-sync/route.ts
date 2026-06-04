@@ -18,9 +18,9 @@ function generateDynamicHashtags(title: string, content: string, existingTags: s
    const titleWords = title.toLowerCase().split(/\s+/)
       .map(w => w.replace(/[^a-z]/g, ''))
       .filter(w => w.length > 4 && !STOP_WORDS.has(w));
-   
+
    const contentKeywords = extractKeywords(content, 5);
-   
+
    // Merge into a unique, normalized hashtag set (namespace)
    return Array.from(new Set([...cleanedExisting, ...titleWords, ...contentKeywords])).filter(Boolean);
 }
@@ -30,10 +30,10 @@ function extractKeywords(text: string, count: number = 8) {
    const words = text.toLowerCase().split(/\s+/)
       .map(w => w.replace(/[^a-z]/g, ''))
       .filter(w => w.length > 4 && !STOP_WORDS.has(w));
-   
+
    const freq: Record<string, number> = {};
    words.forEach(w => freq[w] = (freq[w] || 0) + 1);
-   
+
    return Object.entries(freq)
       .sort((a, b) => b[1] - a[1])
       .slice(0, count)
@@ -42,7 +42,7 @@ function extractKeywords(text: string, count: number = 8) {
 
 async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, potentialMatches: UpdatePayload[]) {
    if (potentialMatches.length === 0) return [];
-   
+
    try {
       const prompt = `
          You are a UPSC Metadata Architect. Your task is to verify if potential updates are TRULY related to a study note using a flexible Metadata Array strategy.
@@ -65,9 +65,9 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
 
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
          method: "POST",
-         headers: { 
-            "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`, 
-            "Content-Type": "application/json" 
+         headers: {
+            "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
+            "Content-Type": "application/json"
          },
          body: JSON.stringify({
             model: "openai/gpt-4o-mini",
@@ -94,281 +94,282 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
 }
 
 export async function POST(req: Request) {
-    let sessionId = Date.now().toString();
-    let trigger = 'manual';
-    let startTime = Date.now();
-    try {
-        console.log("[RAG Sync] Initializing Pinecone Relevance Pipeline...");
-        
-        try {
-            const body = await req.json();
-            console.log("[RAG Sync] Received body:", body);
-            if (body.sessionId) sessionId = body.sessionId.toString();
-            if (body.trigger) trigger = body.trigger.toString();
-        } catch (e) {
-            console.log("[RAG Sync] No JSON body found (probably GET request)");
-        }
+   let sessionId = Date.now().toString();
+   let trigger = 'manual';
+   let startTime = Date.now();
+   try {
+      console.log("[RAG Sync] Initializing Pinecone Relevance Pipeline...");
 
-        console.log(`[RAG Sync] Using sessionId: '${sessionId}' (type: ${typeof sessionId})`);
-        
-        if (!sessionId || sessionId.trim() === '') {
-            console.error("[RAG Sync] FATAL: sessionId is empty string!");
-            sessionId = Date.now().toString() + "_fallback";
-        }
+      try {
+         const body = await req.json();
+         console.log("[RAG Sync] Received body:", body);
+         if (body.sessionId) sessionId = body.sessionId.toString();
+         if (body.trigger) trigger = body.trigger.toString();
+      } catch (e) {
+         console.log("[RAG Sync] No JSON body found (probably GET request)");
+      }
 
-        const logRef = adminDb.collection("rag_logs").doc(sessionId);
-        const logSnap = await logRef.get();
-        
-        if (!logSnap.exists) {
-            await logRef.set({
-                id: sessionId,
-                startTime: startTime,
-                trigger: trigger,
-                status: 'running',
-                syncedCount: 0,
-                processedCount: 0,
-                durationMs: 0
+      console.log(`[RAG Sync] Using sessionId: '${sessionId}' (type: ${typeof sessionId})`);
+
+      if (!sessionId || sessionId.trim() === '') {
+         console.error("[RAG Sync] FATAL: sessionId is empty string!");
+         sessionId = Date.now().toString() + "_fallback";
+      }
+
+      const logRef = adminDb.collection("rag_logs").doc(sessionId);
+      const logSnap = await logRef.get();
+
+      if (!logSnap.exists) {
+         await logRef.set({
+            id: sessionId,
+            startTime: startTime,
+            trigger: trigger,
+            status: 'running',
+            syncedCount: 0,
+            processedCount: 0,
+            durationMs: 0
+         });
+      } else {
+         await logRef.update({
+            status: 'running'
+         });
+      }
+
+      const [notesSnap, vaultSnap] = await Promise.all([
+         adminDb.collection("cloud_notes").get(),
+         adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
+      ]);
+
+      // --- DIAGNOSTIC LOGS: Show raw counts before any filtering ---
+      const rawDocs = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote));
+      const stagedCount = rawDocs.filter(n => n.isStaged).length;
+      const disabledCount = rawDocs.filter(n => n.disableUpdates).length;
+      const hasUpdatesCount = rawDocs.filter(n => n.hasUpdates).length;
+      console.log(`[RAG Sync] 🔍 RAW total docs in cloud_notes collection: ${rawDocs.length}`);
+      console.log(`[RAG Sync] 🔍 isStaged=true count: ${stagedCount}`);
+      console.log(`[RAG Sync] 🔍 disableUpdates=true count: ${disabledCount}`);
+      console.log(`[RAG Sync] 🔍 hasUpdates=true count: ${hasUpdatesCount}`);
+
+      // Sync notes that:
+      // 1. Are NOT staged (raw vault notes are skipped)
+      // 2. Have NOT disabled updates (student opt-out)
+      // 3. Do NOT already have unread pending updates (don't overwrite what student hasn't acted on)
+      // → New notes and notes where student already ignored/merged will always be picked up
+      const allMasterNotes = rawDocs
+         .filter(n => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
+         .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0));
+
+      const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
+
+      console.log(`[RAG Sync] ✅ Notes eligible for sync after filter: ${allMasterNotes.length}`);
+      console.log(`[RAG Sync] 🗑️  Staged vault docs for purge check: ${stagedVaultRaw.length}`);
+
+
+      let purgeCount = 0;
+
+      // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
+      for (const vNote of stagedVaultRaw) {
+         if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource")) {
+            if (!vNote.id) {
+               console.error("[RAG Sync] FATAL: vNote.id is empty! Skipping delete.");
+               continue;
+            }
+            await adminDb.collection("cloud_notes").doc(vNote.id).delete();
+            purgeCount++;
+         }
+      }
+
+      // --- PHASE 3: IRONCLAD MATCHING WITH PINECONE ---
+      const batch = adminDb.batch();
+      let updatedCount = 0;
+      let currentProcessed = 0;
+
+      console.log(`[RAG Sync] 🚀 Starting Pinecone matching for ${allMasterNotes.length} notes...`);
+
+      for (const note of allMasterNotes) {
+         currentProcessed++;
+         console.log(`[RAG Sync] [${currentProcessed}/${allMasterNotes.length}] Processing: "${note.title}" (user: ${note.userId})`);
+
+         const noteSubject = (note.subject || "").toLowerCase().trim();
+         const searchNamespaces = generateDynamicHashtags(note.title, note.content || "", note.tags);
+
+         if (searchNamespaces.length === 0 && !noteSubject) continue;
+
+         // Pinecone vector match with Caching to save API costs
+         const textToEmbed = `${note.title}\n${(note.content || "").substring(0, 1000)}`;
+         let vector = (note as any).embedding;
+         if (typeof vector === 'string') {
+            try { vector = JSON.parse(vector); } catch (e) { vector = null; }
+         }
+         if (vector && vector.length !== 3072) {
+            vector = null; // Force regeneration using Gemini (3072 dims) to prevent Pinecone crash
+         }
+
+         if (!vector) {
+            try {
+               vector = await generateUPSCIdentity(textToEmbed);
+            } catch (e) {
+               console.warn("Failed to generate vector for note:", note.title);
+               continue;
+            }
+         }
+
+         const matchedNews: UpdatePayload[] = [];
+         const matchedVault: UpdatePayload[] = [];
+
+         // 1. SCAN NEWS FROM PINECONE (75% Threshold)
+         const affairsIndex = pinecone.index('current-affairs');
+         const affairsQuery = await affairsIndex.query({
+            vector,
+            topK: 3,
+            includeMetadata: true
+         });
+         const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.70);
+
+         for (const res of affairsResults) {
+            const payload = res.metadata as any;
+            if (!payload) continue;
+
+            const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
+            const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
+
+            matchedNews.push({
+               title: payload.title || payload.metadata?.title || "Global Update",
+               source: `[Global News] ${payload.source || payload.metadata?.source || "Current Affairs"}`,
+               date: (payload.publish_date || payload.publishDate || payload.created_at || payload.metadata?.created_at || new Date().toISOString().split('T')[0]),
+               excerpt: payload.content ? payload.content.substring(0, 5000) : "Context synchronized.",
+               imageUrl: payload.imageUrl || payload.fileUrl || payload.metadata?.imageUrl,
+               id: res.id,
+               content: payload.content || ""
             });
-        } else {
-            await logRef.update({
-                status: 'running'
-            });
-        }
-    
-    const [notesSnap, vaultSnap] = await Promise.all([
-       adminDb.collection("cloud_notes").get(),
-       adminDb.collection("cloud_notes").orderBy("createdAt", "desc").limit(500).get()
-    ]);
+         }
 
-    // --- DIAGNOSTIC LOGS: Show raw counts before any filtering ---
-    const rawDocs = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote));
-    const stagedCount = rawDocs.filter(n => n.isStaged).length;
-    const disabledCount = rawDocs.filter(n => n.disableUpdates).length;
-    const hasUpdatesCount = rawDocs.filter(n => n.hasUpdates).length;
-    console.log(`[RAG Sync] 🔍 RAW total docs in cloud_notes collection: ${rawDocs.length}`);
-    console.log(`[RAG Sync] 🔍 isStaged=true count: ${stagedCount}`);
-    console.log(`[RAG Sync] 🔍 disableUpdates=true count: ${disabledCount}`);
-    console.log(`[RAG Sync] 🔍 hasUpdates=true count: ${hasUpdatesCount}`);
+         // 2. SCAN VAULT FROM PINECONE (75% Threshold)
+         const vaultIndex = pinecone.index('knowledge-base');
+         const vaultQuery = await vaultIndex.query({
+            vector,
+            topK: 2,
+            includeMetadata: true
+         });
 
-    // Sync notes that:
-    // 1. Are NOT staged (raw vault notes are skipped)
-    // 2. Have NOT disabled updates (student opt-out)
-    // 3. Do NOT already have unread pending updates (don't overwrite what student hasn't acted on)
-    // → New notes and notes where student already ignored/merged will always be picked up
-    const allMasterNotes = rawDocs
-       .filter(n => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
-       .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0));
+         // 3. SCAN PERSONAL CLOUD VAULT FROM PINECONE (75% Threshold)
+         const personalVaultIndex = pinecone.index('cloud-vault');
+         const personalVaultQuery = await personalVaultIndex.query({
+            vector,
+            topK: 2,
+            filter: { userId: note.userId || "unknown" },
+            includeMetadata: true
+         });
 
-    const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
+         const rawVaultMatches = [...(vaultQuery.matches || []), ...(personalVaultQuery.matches || [])];
+         const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.70);
 
-    console.log(`[RAG Sync] ✅ Notes eligible for sync after filter: ${allMasterNotes.length}`);
-    console.log(`[RAG Sync] 🗑️  Staged vault docs for purge check: ${stagedVaultRaw.length}`);
-    
+         for (const res of vaultResults) {
+            const payload = res.metadata as any;
+            if (!payload) continue;
 
-    let purgeCount = 0;
+            const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
+            const vaultSubject = (payload.subject || payload.metadata?.subject || "").toLowerCase().trim();
 
-    // --- PHASE 1: THE EXCORCIST (PURGE JUNK) ---
-    for (const vNote of stagedVaultRaw) {
-       if (vNote.content?.includes("AI Extraction Offline") || vNote.content?.includes("Note: This vault resource")) {
-          if (!vNote.id) {
-              console.error("[RAG Sync] FATAL: vNote.id is empty! Skipping delete.");
-              continue;
-          }
-          await adminDb.collection("cloud_notes").doc(vNote.id).delete();
-          purgeCount++;
-       }
-    }
+            const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
 
-    // --- PHASE 3: IRONCLAD MATCHING WITH PINECONE ---
-    const batch = adminDb.batch();
-    let updatedCount = 0;
-    let currentProcessed = 0;
+            // STRICT SUBJECT ENFORCEMENT
+            const isSubjectMismatch = noteSubject && vaultSubject &&
+               noteSubject !== vaultSubject &&
+               !noteSubject.includes("uncategorized") &&
+               !vaultSubject.includes("uncategorized");
 
-    console.log(`[RAG Sync] 🚀 Starting Pinecone matching for ${allMasterNotes.length} notes...`);
+            if (!isSubjectMismatch) {
+               matchedVault.push({
+                  title: `[Vault Data] ${payload.title || payload.metadata?.title || "Data Insight"}`,
+                  source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,
+                  date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Synced",
+                  excerpt: payload.content || "[Empty Record]",
+                  imageUrl: payload.fileUrl || payload.metadata?.fileUrl,
+                  id: res.id,
+                  content: payload.content || ""
+               });
+            }
+         }
 
-    for (const note of allMasterNotes) {
-       currentProcessed++;
-       console.log(`[RAG Sync] [${currentProcessed}/${allMasterNotes.length}] Processing: "${note.title}" (user: ${note.userId})`);
+         const combinedRaw = [...matchedVault, ...matchedNews];
 
-       const noteSubject = (note.subject || "").toLowerCase().trim();
-       const searchNamespaces = generateDynamicHashtags(note.title, note.content || "", note.tags);
-       
-       if (searchNamespaces.length === 0 && !noteSubject) continue;
+         // Remove updates the student already explicitly ignored or merged previously
+         const ignoredSet = new Set(note.ignoredUpdateIds || []);
+         const validRaw = combinedRaw.filter(item => !ignoredSet.has(item.id));
 
-       // Pinecone vector match with Caching to save API costs
-       const textToEmbed = `${note.title}\n${(note.content || "").substring(0, 1000)}`;
-       let vector = (note as any).embedding;
-       if (typeof vector === 'string') {
-           try { vector = JSON.parse(vector); } catch (e) { vector = null; }
-       }
-       if (vector && vector.length !== 3072) {
-           vector = null; // Force regeneration using Gemini (3072 dims) to prevent Pinecone crash
-       }
+         // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
+         const finalCombined = validRaw.length > 0
+            ? await verifyAndSnippetMatches(note.title, note.content || "", validRaw)
+            : [];
 
-       if (!vector) {
-           try {
-              vector = await generateUPSCIdentity(textToEmbed);
-           } catch (e) {
-              console.warn("Failed to generate vector for note:", note.title);
-              continue;
-           }
-       }
+         let syncPayload: any = {
+            hasUpdates: finalCombined.length > 0,
+            updatesList: finalCombined,
+            lastSyncDate: Date.now()
+         };
+         if (vector) syncPayload.embedding = vector; // Cache the vector to save costs
 
-       const matchedNews: UpdatePayload[] = [];
-       const matchedVault: UpdatePayload[] = [];
+         // Strip undefined values to prevent Firestore crashes
+         syncPayload = JSON.parse(JSON.stringify(syncPayload));
 
-       // 1. SCAN NEWS FROM PINECONE (75% Threshold)
-       const affairsIndex = pinecone.index('current-affairs');
-       const affairsQuery = await affairsIndex.query({
-          vector,
-          topK: 3,
-          includeMetadata: true
-       });
-       const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.70);
+         if (!note.id || note.id.trim() === '') {
+            console.error("[RAG Sync] FATAL: note.id is empty! Skipping batch update.");
+            continue;
+         }
+         batch.update(adminDb.collection("cloud_notes").doc(note.id), syncPayload);
+         updatedCount++;
 
-       for (const res of affairsResults) {
-          const payload = res.metadata as any;
-          if (!payload) continue;
+         // LIVE INCREMENT: Update the frontend logs in real-time so the user sees the count tick up!
+         await adminDb.collection("rag_logs").doc(sessionId).update({
+            syncedCount: admin.firestore.FieldValue.increment(1),
+            processedCount: admin.firestore.FieldValue.increment(1)
+         });
+      }
 
-          const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
-          const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
+      if (updatedCount > 0) await batch.commit();
 
-          matchedNews.push({
-             title: payload.title || payload.metadata?.title || "Global Update",
-             source: `[Global News] ${payload.source || payload.metadata?.source || "Current Affairs"}`,
-             date: (payload.publish_date || payload.publishDate || payload.created_at || payload.metadata?.created_at || new Date().toISOString().split('T')[0]),
-             excerpt: payload.content ? payload.content.substring(0, 5000) : "Context synchronized.",
-             imageUrl: payload.imageUrl || payload.fileUrl || payload.metadata?.imageUrl,
-             id: res.id,
-             content: payload.content || ""
-          });
-       }
+      const endTime = Date.now();
+      console.log(`[RAG Sync] ✅ FINISHED! Processed: ${allMasterNotes.length} | Notes with new updates: ${updatedCount} | Purged: ${purgeCount} | Duration: ${((endTime - startTime) / 1000).toFixed(1)}s`);
 
-       // 2. SCAN VAULT FROM PINECONE (75% Threshold)
-       const vaultIndex = pinecone.index('knowledge-base');
-       const vaultQuery = await vaultIndex.query({
-          vector,
-          topK: 2,
-          includeMetadata: true
-       });
-       
-       // 3. SCAN PERSONAL CLOUD VAULT FROM PINECONE (75% Threshold)
-       const personalVaultIndex = pinecone.index('cloud-vault');
-       const personalVaultQuery = await personalVaultIndex.query({
-          vector,
-          topK: 2,
-          filter: { userId: note.userId || "unknown" },
-          includeMetadata: true
-       });
+      // Only mark as fully 'success' on the LAST batch
+      if (!hasMore) {
+         const logSnapForTime = await logRef.get();
+         const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
+         await logRef.update({
+            status: 'success',
+            endTime: endTime,
+            durationMs: endTime - originalStartTime
+         });
+      }
 
-       const rawVaultMatches = [...(vaultQuery.matches || []), ...(personalVaultQuery.matches || [])];
-       const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.70);
+      return NextResponse.json({
+         success: true,
+         processed: allMasterNotes.length,
+         updated: updatedCount,
+         purged: purgeCount,
+         hasMore // true = frontend should call again for next batch
+      });
 
-       for (const res of vaultResults) {
-          const payload = res.metadata as any;
-          if (!payload) continue;
-          
-          const tags = (payload.tags || payload.metadata?.tags || []).map((t: string) => t.toLowerCase().replace(/^#/, ''));
-          const vaultSubject = (payload.subject || payload.metadata?.subject || "").toLowerCase().trim();
-          
-          const hasTagOverlap = tags.some((t: string) => searchNamespaces.includes(t));
-          
-          // STRICT SUBJECT ENFORCEMENT
-          const isSubjectMismatch = noteSubject && vaultSubject && 
-                                  noteSubject !== vaultSubject && 
-                                  !noteSubject.includes("uncategorized") && 
-                                  !vaultSubject.includes("uncategorized");
+   } catch (error: unknown) {
+      console.error("[RAG Sync] Pipeline Crash:", error);
+      try {
+         const endTime = Date.now();
+         const logSnapForTime = await adminDb.collection("rag_logs").doc(sessionId).get();
+         const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
 
-          if (!isSubjectMismatch) {
-             matchedVault.push({
-                title: `[Vault Data] ${payload.title || payload.metadata?.title || "Data Insight"}`,
-                source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,
-                date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Synced",
-                excerpt: payload.content || "[Empty Record]",
-                imageUrl: payload.fileUrl || payload.metadata?.fileUrl,
-                id: res.id,
-                content: payload.content || ""
-             });
-          }
-       }
-
-       const combinedRaw = [...matchedVault, ...matchedNews];
-       
-       // Remove updates the student already explicitly ignored or merged previously
-       const ignoredSet = new Set(note.ignoredUpdateIds || []);
-       const validRaw = combinedRaw.filter(item => !ignoredSet.has(item.id));
-        
-       // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
-       const finalCombined = validRaw.length > 0 
-          ? await verifyAndSnippetMatches(note.title, note.content || "", validRaw)
-          : [];
-
-       let syncPayload: any = {
-          hasUpdates: finalCombined.length > 0,
-          updatesList: finalCombined,
-          lastSyncDate: Date.now()
-       };
-       if (vector) syncPayload.embedding = vector; // Cache the vector to save costs
-       
-       // Strip undefined values to prevent Firestore crashes
-       syncPayload = JSON.parse(JSON.stringify(syncPayload));
-
-       if (!note.id || note.id.trim() === '') {
-           console.error("[RAG Sync] FATAL: note.id is empty! Skipping batch update.");
-           continue;
-       }
-       batch.update(adminDb.collection("cloud_notes").doc(note.id), syncPayload);
-       updatedCount++;
-
-       // LIVE INCREMENT: Update the frontend logs in real-time so the user sees the count tick up!
-       await adminDb.collection("rag_logs").doc(sessionId).update({
-           syncedCount: admin.firestore.FieldValue.increment(1),
-           processedCount: admin.firestore.FieldValue.increment(1)
-       });
-    }
-
-    if (updatedCount > 0) await batch.commit();
-
-    const endTime = Date.now();
-    console.log(`[RAG Sync] ✅ FINISHED! Processed: ${allMasterNotes.length} | Notes with new updates: ${updatedCount} | Purged: ${purgeCount} | Duration: ${((endTime - startTime)/1000).toFixed(1)}s`);
-    
-    // We only update the final durationMs on the LAST batch! We will approximate it by 
-    // fetching the original startTime.
-    const logSnapForTime = await logRef.get();
-    const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
-
-    await logRef.update({
-        status: 'success',
-        endTime: endTime,
-        durationMs: endTime - originalStartTime
-    });
-
-    return NextResponse.json({ 
-       success: true, 
-       processed: allMasterNotes.length, 
-       updated: updatedCount,
-       purged: purgeCount
-    });
-
-  } catch (error: unknown) {
-    console.error("[RAG Sync] Pipeline Crash:", error);
-    try {
-        const endTime = Date.now();
-        const logSnapForTime = await adminDb.collection("rag_logs").doc(sessionId).get();
-        const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
-
-        await adminDb.collection("rag_logs").doc(sessionId).update({
+         await adminDb.collection("rag_logs").doc(sessionId).update({
             status: 'error',
             endTime: endTime,
             durationMs: endTime - originalStartTime,
             error: error instanceof Error ? error.message : String(error)
-        });
-    } catch(e) { console.error("Failed to log crash to DB", e); }
-    
-    return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
-  }
+         });
+      } catch (e) { console.error("Failed to log crash to DB", e); }
+
+      return NextResponse.json({ error: error instanceof Error ? error.message : String(error) }, { status: 500 });
+   }
 }
 
 export async function GET() {
-  return POST();
+   return POST();
 }
