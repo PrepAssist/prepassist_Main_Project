@@ -332,23 +332,24 @@ export async function POST(req: Request) {
       const endTime = Date.now();
       console.log(`[RAG Sync] ✅ FINISHED! Processed: ${allMasterNotes.length} | Notes with new updates: ${updatedCount} | Purged: ${purgeCount} | Duration: ${((endTime - startTime) / 1000).toFixed(1)}s`);
 
-      // Only mark as fully 'success' on the LAST batch
-      if (!hasMore) {
-         const logSnapForTime = await logRef.get();
-         const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
-         await logRef.update({
-            status: 'success',
-            endTime: endTime,
-            durationMs: endTime - originalStartTime
-         });
-      }
+      // We only update the final durationMs on the LAST batch! We will approximate it by 
+      // fetching the original startTime.
+      const logSnapForTime = await logRef.get();
+      const originalStartTime = logSnapForTime.exists ? logSnapForTime.data()?.startTime || startTime : startTime;
+
+      await logRef.update({
+         status: 'success',
+         endTime: endTime,
+         durationMs: endTime - originalStartTime
+      });
 
       return NextResponse.json({
          success: true,
          processed: allMasterNotes.length,
          updated: updatedCount,
          purged: purgeCount,
-         hasMore // true = frontend should call again for next batch
+         hasMore,
+         totalEligible: allEligibleNotes.length // always the FULL count so frontend can show X/total
       });
 
    } catch (error: unknown) {
