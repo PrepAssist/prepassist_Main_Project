@@ -11,18 +11,15 @@ jobs:
     steps:
       - name: Trigger Vercel API and Loop Until Finished
         run: |
-          echo "Waking up at 7 PM — auto-looping batches until ALL notes are synced..."
+          echo "Waking up at 7 PM to completely sync all new/unprocessed notes..."
           while true; do
-            response=$(curl -s -X POST "https://prepassist-v2.vercel.app/api/admin/rag-sync" \
-              -H "Content-Type: application/json" \
-              -d '{"trigger":"cron"}')
+            response=$(curl -s -X POST https://prepassist-v2.vercel.app/api/admin/rag-sync)
             processed=$(echo $response | grep -o '"processed":[^,}]*' | grep -o '[0-9]*')
-            hasMore=$(echo $response | grep -o '"hasMore":true')
-            echo "Batch done — processed: $processed | hasMore: $hasMore"
+            echo "Batch returned processed count: $processed"
             
             # If the API processes less than 5 notes, the entire database is fully synced!
-            if [ -z "$hasMore" ]; then
-              echo "✅ All notes synced! No more batches remaining."
+            if [ -z "$processed" ] || [ "$processed" -lt 5 ]; then
+              echo "✅ Database completely synchronized for the day! Going to sleep until tomorrow 7 PM."
               break
             fi
             
