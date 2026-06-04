@@ -119,6 +119,11 @@ export async function POST(req: Request) {
       const logRef = adminDb.collection("rag_logs").doc(sessionId);
       const logSnap = await logRef.get();
 
+      let sessionStartTime = startTime;
+      if (logSnap.exists) {
+         sessionStartTime = logSnap.data()?.startTime || startTime;
+      }
+
       if (!logSnap.exists) {
          await logRef.set({
             id: sessionId,
@@ -154,9 +159,11 @@ export async function POST(req: Request) {
       // 1. Are NOT staged (raw vault notes are skipped)
       // 2. Have NOT disabled updates (student opt-out)
       // 3. Do NOT already have unread pending updates (don't overwrite what student hasn't acted on)
+      // 4. Have NOT already been processed in the current session (lastSyncDate < sessionStartTime)
       // → New notes and notes where student already ignored/merged will always be picked up
       const allMasterNotes = rawDocs
          .filter(n => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
+         .filter(n => !(n.lastSyncDate && n.lastSyncDate >= sessionStartTime))
          .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0));
 
       const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
