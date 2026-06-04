@@ -159,12 +159,14 @@ export async function POST(req: Request) {
       // 1. Are NOT staged (raw vault notes are skipped)
       // 2. Have NOT disabled updates (student opt-out)
       // 3. Do NOT already have unread pending updates (don't overwrite what student hasn't acted on)
-      // 4. Have NOT already been processed in the current session (lastSyncDate < sessionStartTime)
+      // 4. Have NOT already been processed in the current session (lastRAGSyncDate < sessionStartTime)
+      // 5. Need RAG sync (either have never been RAG-synced, or last RAG sync is older than last vectorization/modification)
       // → New notes and notes where student already ignored/merged will always be picked up
       const allMasterNotes = rawDocs
          .filter(n => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
-         .filter(n => !(n.lastSyncDate && n.lastSyncDate >= sessionStartTime))
-         .sort((a, b) => (a.lastSyncDate || 0) - (b.lastSyncDate || 0));
+         .filter(n => !n.lastRAGSyncDate || n.lastRAGSyncDate < (n.lastSyncDate || 0))
+         .filter(n => !(n.lastRAGSyncDate && n.lastRAGSyncDate >= sessionStartTime))
+         .sort((a, b) => (a.lastRAGSyncDate || 0) - (b.lastRAGSyncDate || 0));
 
       const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
 
@@ -323,13 +325,14 @@ export async function POST(req: Request) {
             console.error(`Error processing note ${note.title}:`, err);
          }
 
-         // ALWAYS update lastSyncDate and cache vector if we generated it, even if there are no matches or it was skipped/failed
-         let syncPayload: any = {
-            hasUpdates: finalCombined.length > 0,
-            updatesList: finalCombined,
-            lastSyncDate: Date.now()
-         };
-         if (vector) syncPayload.embedding = vector;
+          // ALWAYS update lastSyncDate, lastRAGSyncDate, and cache vector if we generated it, even if there are no matches or it was skipped/failed
+          let syncPayload: any = {
+             hasUpdates: finalCombined.length > 0,
+             updatesList: finalCombined,
+             lastSyncDate: Date.now(),
+             lastRAGSyncDate: Date.now()
+          };
+          if (vector) syncPayload.embedding = vector;
 
          // Strip undefined values to prevent Firestore crashes
          syncPayload = JSON.parse(JSON.stringify(syncPayload));

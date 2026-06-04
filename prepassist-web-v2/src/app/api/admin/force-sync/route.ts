@@ -12,7 +12,7 @@ export async function GET() {
         snap.docs.forEach(doc => {
             const data = doc.data();
             if (!data.isStaged) {
-                batch.update(doc.ref, { lastSyncDate: null });
+                batch.update(doc.ref, { lastSyncDate: null, lastRAGSyncDate: null });
                 count++;
             }
         });
