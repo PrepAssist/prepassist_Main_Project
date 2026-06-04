@@ -62,6 +62,23 @@ export default function CurrentAffairsAdmin() {
       loadAffairs();
    }, []);
 
+   useEffect(() => {
+      let interval: any;
+      if (showLogsModal) {
+         const fetchLogsSilently = async () => {
+            try {
+               const q = query(collection(db, "rag_logs"), orderBy("startTime", "desc"), limit(20));
+               const snap = await getDocs(q);
+               setRagLogs(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+            } catch (e) { console.error("Failed to fetch logs silently", e); }
+         };
+         interval = setInterval(fetchLogsSilently, 3000);
+      }
+      return () => {
+         if (interval) clearInterval(interval);
+      };
+   }, [showLogsModal]);
+
    const handleManualPublish = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!title || !content) return;
@@ -180,26 +197,21 @@ export default function CurrentAffairsAdmin() {
 
    const handleRAGSync = async () => {
       setIsSyncing(true);
+      
+      // Open the logs modal immediately and fetch logs
+      fetchRagLogs();
+
       let totalProcessed = 0;
       let totalUpdated = 0;
-
-      // Generate a unique session ID for this massive sync run
+      let totalEligible = 0;
+      let batchNum = 0;
       const sessionId = Date.now();
 
-      console.log(`%c[RAG Pipeline] ▶ STARTING - Session ID: ${sessionId}`, 'color: #10b981; font-weight: bold; font-size: 14px;');
-      console.log(`[RAG Pipeline] Sending request to /api/admin/rag-sync ...`);
+      console.log(`%c[RAG Pipeline] ▶ STARTING`, 'color: #10b981; font-weight: bold; font-size: 14px;');
+      console.log(`[RAG Pipeline] Admin clicked once — auto-looping batches of 5 until ALL notes are synced...`);
       console.time('[RAG Pipeline] Total Duration');
 
       try {
-         // Single massive request to process all notes
-         const res = await fetch("/api/admin/rag-sync", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-         // Auto-loop: admin clicks once, frontend keeps calling API until hasMore = false
-         // Each batch processes 5 notes (safe for Vercel 60s timeout)
-         // For 3000 notes: 600 batches, fully automatic
-         let totalEligible = 0; // will be set from first API response
-
          while (true) {
             batchNum++;
 
@@ -209,42 +221,38 @@ export default function CurrentAffairsAdmin() {
                body: JSON.stringify({ sessionId })
             });
 
-            // Handle Vercel timeout (returns HTML instead of JSON)
+            // Vercel timeout returns HTML, not JSON — detect and handle gracefully
             const contentType = res.headers.get("content-type") || "";
             if (!contentType.includes("application/json")) {
                const rawText = await res.text();
-               console.error(`[RAG Pipeline] ❌ Non-JSON response (Vercel timeout?):`, rawText.substring(0, 300));
-               throw new Error(`Server timed out on batch #${batchNum}. Processed ${totalProcessed} notes before crash.`);
+               console.error(`[RAG Pipeline] ❌ Non-JSON response (Vercel timeout?):`, rawText.substring(0, 200));
+               throw new Error(`Vercel timed out on batch #${batchNum}. Synced ${totalProcessed}/${totalEligible} notes before crash.`);
             }
 
             const data = await res.json();
             if (!data.success) {
-               console.error(`[RAG Pipeline] ❌ API Error on batch #${batchNum}:`, data.error);
-               throw new Error(data.error || "Unknown Sync Error");
+               throw new Error(data.error || "Unknown error from server");
             }
 
-            // Capture total on first call so we can show X/total throughout
+            // Capture the full total from the first response
             if (batchNum === 1) totalEligible = data.totalEligible || 0;
 
             totalProcessed += data.processed || 0;
             totalUpdated += data.updated || 0;
 
-            // Show progress as cumulative e.g. 5/108, 10/108, 108/108
+            // Log progress as X/total e.g. 5/108, 10/108, 108/108
             console.log(`[RAG Pipeline] ${totalProcessed}/${totalEligible} notes synced`);
 
-            // If server says no more notes left, stop looping
-            if (!data.hasMore) {
-               break;
-            }
+            if (!data.hasMore) break;
 
-            // Small pause between batches to avoid rate limiting
+            // Brief pause between batches to avoid rate limiting
             await new Promise(resolve => setTimeout(resolve, 1000));
          }
 
          console.timeEnd('[RAG Pipeline] Total Duration');
-         console.log(`%c[RAG Pipeline] ✅ DONE - Processed: ${totalProcessed} notes | Updated: ${totalUpdated} vaults`, 'color: #10b981; font-weight: bold; font-size: 14px;');
+         console.log(`%c[RAG Pipeline] ✅ ALL DONE — ${totalProcessed}/${totalEligible} synced | Vaults Updated: ${totalUpdated}`, 'color: #10b981; font-weight: bold; font-size: 14px;');
+         alert(`SUCCESS: RAG Pipeline Finished!\n\nTotal Notes Processed: ${totalProcessed}\nVaults Updated: ${totalUpdated}\nBatches: ${batchNum}`);
 
-         alert(`SUCCESS: Fully Automated RAG Pipeline Finished!\n\nTotal Processed: ${totalProcessed} notes\nTotal Vaults Updated: ${totalUpdated}`);
       } catch (err: any) {
          console.error(`[RAG Pipeline] 💥 CRASHED:`, err);
          alert("PIPELINE CRASH: " + err.message);
