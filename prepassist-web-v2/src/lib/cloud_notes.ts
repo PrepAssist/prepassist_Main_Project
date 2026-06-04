@@ -42,6 +42,7 @@ export interface CloudNote {
   ignoredUpdateIds?: string[]; // Tracks specific news/vault IDs the student already ignored/merged
   isStarred?: boolean; // Starred or favorite note
   lastSyncDate?: number; // Epoch tracking when last synced against DB
+  lastRAGSyncDate?: number; // Epoch tracking when the note was last checked/matched in RAG pipeline
   isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
 }
 
