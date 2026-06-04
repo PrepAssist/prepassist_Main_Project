@@ -182,47 +182,60 @@ export default function CurrentAffairsAdmin() {
     setIsSyncing(true);
     let totalProcessed = 0;
     let totalUpdated = 0;
+    let batchNum = 0;
     
-    // Generate a unique session ID for this massive sync run
     const sessionId = Date.now();
 
     console.log(`%c[RAG Pipeline] ▶ STARTING - Session ID: ${sessionId}`, 'color: #10b981; font-weight: bold; font-size: 14px;');
-    console.log(`[RAG Pipeline] Sending request to /api/admin/rag-sync ...`);
+    console.log(`[RAG Pipeline] Admin clicked once — auto-looping in batches of 5 until ALL notes are synced...`);
     console.time('[RAG Pipeline] Total Duration');
 
     try {
-       // Single massive request to process all notes
-       const res = await fetch("/api/admin/rag-sync", { 
-           method: "POST",
-           headers: { "Content-Type": "application/json" },
-           body: JSON.stringify({ sessionId }) 
-       });
+       // Auto-loop: admin clicks once, frontend keeps calling API until hasMore = false
+       // Each batch processes 5 notes (safe for Vercel 60s timeout)
+       // For 3000 notes: 600 batches, fully automatic
+       while (true) {
+          batchNum++;
+          console.log(`[RAG Pipeline] 📦 Sending Batch #${batchNum}...`);
 
-       console.log(`[RAG Pipeline] API responded with status: ${res.status}`);
-       
-       // Handle non-JSON responses (Vercel timeout returns HTML, not JSON)
-       const contentType = res.headers.get("content-type") || "";
-       if (!contentType.includes("application/json")) {
-          const rawText = await res.text();
-          console.error(`[RAG Pipeline] ❌ Non-JSON response (likely Vercel timeout):`, rawText.substring(0, 300));
-          throw new Error(`Server returned non-JSON response (status ${res.status}). The function may have timed out. Check Vercel logs.`);
+          const res = await fetch("/api/admin/rag-sync", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sessionId })
+          });
+
+          // Handle Vercel timeout (returns HTML instead of JSON)
+          const contentType = res.headers.get("content-type") || "";
+          if (!contentType.includes("application/json")) {
+             const rawText = await res.text();
+             console.error(`[RAG Pipeline] ❌ Non-JSON response (Vercel timeout?):`, rawText.substring(0, 300));
+             throw new Error(`Server timed out on batch #${batchNum}. Processed ${totalProcessed} notes before crash.`);
+          }
+
+          const data = await res.json();
+          if (!data.success) {
+             console.error(`[RAG Pipeline] ❌ API Error on batch #${batchNum}:`, data.error);
+             throw new Error(data.error || "Unknown Sync Error");
+          }
+
+          totalProcessed += data.processed || 0;
+          totalUpdated += data.updated || 0;
+
+          console.log(`[RAG Pipeline] ✅ Batch #${batchNum} done — processed: ${data.processed} | updated: ${data.updated} | TOTAL so far: ${totalProcessed} | More: ${data.hasMore}`);
+
+          // If server says no more notes left, stop looping
+          if (!data.hasMore) {
+             break;
+          }
+
+          // Small pause between batches to avoid rate limiting
+          await new Promise(resolve => setTimeout(resolve, 1000));
        }
-
-       const data = await res.json();
-       console.log(`[RAG Pipeline] Full API response:`, data);
-       
-       if (!data.success) {
-          console.error(`[RAG Pipeline] ❌ Error from server:`, data.error);
-          throw new Error(data.error || "Unknown Sync Error");
-       }
-
-       totalProcessed = data.processed || 0;
-       totalUpdated = data.updated || 0;
 
        console.timeEnd('[RAG Pipeline] Total Duration');
-       console.log(`%c[RAG Pipeline] ✅ DONE - Processed: ${totalProcessed} notes | Updated: ${totalUpdated} vaults | Purged: ${data.purged || 0}`, 'color: #10b981; font-weight: bold; font-size: 14px;');
+       console.log(`%c[RAG Pipeline] 🎉 ALL DONE — Total Processed: ${totalProcessed} | Total Updated: ${totalUpdated} | Batches: ${batchNum}`, 'color: #10b981; font-weight: bold; font-size: 14px;');
+       alert(`SUCCESS: RAG Pipeline Finished!\n\nTotal Notes Processed: ${totalProcessed}\nTotal Vaults Updated: ${totalUpdated}\nBatches Run: ${batchNum}`);
 
-       alert(`SUCCESS: Fully Automated RAG Pipeline Finished!\n\nTotal Processed: ${totalProcessed} notes\nTotal Vaults Updated: ${totalUpdated}`);
     } catch (err: any) {
        console.error(`[RAG Pipeline] 💥 CRASHED:`, err);
        alert("PIPELINE CRASH: " + err.message);
