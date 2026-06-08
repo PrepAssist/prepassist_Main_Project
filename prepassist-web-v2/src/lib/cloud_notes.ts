@@ -66,7 +66,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
     if (normalizedTags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(normalizedTags);
+       activeUpdates = await checkTopicUpdates(normalizedTags, noteId);
     }
 
     const finalNote = {
@@ -145,7 +145,7 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
   }
 };
 
-export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayload[]> => {
+export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string): Promise<UpdatePayload[]> => {
    try {
       if (!tags || tags.length === 0) return [];
 
@@ -213,7 +213,7 @@ export const checkTopicUpdates = async (tags: string[] = []): Promise<UpdatePayl
              
              const matchPercentage = matchCount / lowerTags.length;
 
-             if (matchPercentage >= MATCH_THRESHOLD) {
+             if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId) {
                  updates.push({
                      title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
                      source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",
