@@ -46,7 +46,8 @@ const parseBoldText = (text: string) => {
 
 const formatUpdateText = (text: string) => {
    if (!text) return null;
-   return text.split('\n').map((line, idx) => {
+   const cleanText = text.replace(/<[^>]*>?/gm, '');
+   return cleanText.split('\n').map((line, idx) => {
       const trimmed = line.trim();
       
       // Headline formats
