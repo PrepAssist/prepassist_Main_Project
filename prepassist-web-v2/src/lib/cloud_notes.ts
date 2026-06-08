@@ -66,7 +66,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
     if (normalizedTags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(normalizedTags, noteId);
+       activeUpdates = await checkTopicUpdates(normalizedTags, noteId, note.content);
     }
 
     const finalNote = {
@@ -145,7 +145,7 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
   }
 };
 
-export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string): Promise<UpdatePayload[]> => {
+export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string): Promise<UpdatePayload[]> => {
    try {
       if (!tags || tags.length === 0) return [];
 
@@ -213,7 +213,16 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
              
              const matchPercentage = matchCount / lowerTags.length;
 
-             if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId) {
+             let isIdenticalContent = false;
+             if (currentContent && data.content) {
+                const cleanCurrent = currentContent.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                const cleanDoc = data.content.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                if (cleanCurrent === cleanDoc && cleanCurrent.length > 20) {
+                   isIdenticalContent = true;
+                }
+             }
+
+             if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId && !isIdenticalContent) {
                  updates.push({
                      title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
                      source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",

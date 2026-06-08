@@ -290,6 +290,11 @@ export async function POST(req: Request) {
                      const payload = res.metadata as any;
                      if (!payload) continue;
 
+                     const vaultContent = payload.text || payload.content || payload.metadata?.text || payload.metadata?.content || "";
+                     const cleanVault = vaultContent.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                     const cleanNote = (note.content || "").replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                     if (cleanVault && cleanNote && cleanVault === cleanNote && cleanNote.length > 20) continue;
+
                      const vaultSubject = (payload.subject || payload.metadata?.subject || "").toLowerCase().trim();
 
                      // STRICT SUBJECT ENFORCEMENT
