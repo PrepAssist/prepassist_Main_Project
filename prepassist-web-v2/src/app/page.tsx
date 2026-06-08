@@ -22,13 +22,12 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3 group">
              <div className="bg-white border border-slate-200 p-1.5 rounded-xl group-hover:bg-slate-50 transition-colors shadow-sm">
-               <Image 
-                 src="/logo.jpeg" 
+               <img 
+                 src="/brand-logo.jpeg" 
                  alt="PrepAssist Logo" 
                  width={130} 
                  height={40} 
                  className="object-contain" 
-                 priority
                />
              </div>
           </Link>
