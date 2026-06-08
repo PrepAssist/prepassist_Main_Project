@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 
 import { getCurrentUser } from "@/lib/auth";
 import { 
-  CloudNote, fetchCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes,
+  CloudNote, fetchCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
 import { deductCredit } from "@/lib/credits";
@@ -46,11 +46,6 @@ const parseBoldText = (text: string) => {
 
 const formatUpdateText = (text: string) => {
    if (!text) return null;
-
-   if (/<[a-z][\s\S]*>/i.test(text)) {
-      return <div dangerouslySetInnerHTML={{ __html: text }} />;
-   }
-
    return text.split('\n').map((line, idx) => {
       const trimmed = line.trim();
       
@@ -438,6 +433,12 @@ export default function NotesTracker() {
       setIsProcessing(true);
       
       try {
+         let secureUrl = "";
+         if (activeMode === 'file' && activeFile) {
+            setSavingStatus("Pushing Document to Vault Storage...");
+            secureUrl = await uploadNoteStorage(activeFile, userId);
+         }
+
          setSavingStatus("Analyzing Global Updates (DB Map)...");
          
          const processedTags = noteTags.split(',').map(t => t.trim()).filter(Boolean);
@@ -448,7 +449,8 @@ export default function NotesTracker() {
             categoryType: 'core',
             type: activeMode,
             content: noteContent || "Data Encrypted",
-            fileUrl: "",
+            fileUrl: secureUrl,
+            fileSizeBytes: activeFile ? activeFile.size : undefined,
             sourceUrl: activeMode === 'url' ? sourceUrl : "",
             tags: processedTags
          };
