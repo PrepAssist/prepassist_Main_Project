@@ -124,14 +124,13 @@ export async function POST(req: Request) {
 
     let resultText = "";
 
-    // STRIP OPENROUTER COMPLETELY (Credits Exhausted)
-    // EXCLUSIVE GEMINI 2.5 FLASH INFERENCE
-    if (!googleApiKey) {
-       throw new Error("CRITICAL: Both GOOGLE_API_KEY and GOOGLE_GENERATIVE_AI_API_KEY are missing from environment keys.");
+    if (!googleApiKey && !openRouterKey) {
+       throw new Error("CRITICAL: Both Google API and OpenRouter API keys are missing. Extraction cannot proceed.");
     }
 
     console.log("Engaging Gemini 2.5 Flash for Newspaper Synthesis...");
     try {
+        if (!googleApiKey) throw new Error("Google API Key missing, jumping to OpenRouter fallback.");
         const genAI = new GoogleGenerativeAI(googleApiKey);
         const model = genAI.getGenerativeModel({ 
             model: "gemini-2.5-flash", 
@@ -142,7 +141,38 @@ export async function POST(req: Request) {
         const genResult = await model.generateContent([prompt, extractedText]);
         resultText = genResult.response.text().trim();
     } catch (gError: any) {
-        throw new Error(`Gemini Validation Crash: ${gError.message}`);
+        console.warn(`Gemini Processing Failed: ${gError.message}. Initiating OpenRouter Fallback...`);
+        if (!openRouterKey) {
+            throw new Error(`Gemini Validation Crash: ${gError.message}. No OpenRouter fallback key available.`);
+        }
+        
+        try {
+            const orResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${openRouterKey}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-4o-mini",
+                    messages: [
+                        { role: "system", content: "You are a top-tier UPSC Civil Services Examiner." },
+                        { role: "user", content: prompt + "\n\nTEXT:\n" + extractedText }
+                    ]
+                })
+            });
+            
+            if (!orResponse.ok) {
+                const orErrorData = await orResponse.json();
+                throw new Error(`OpenRouter returned status ${orResponse.status}: ${JSON.stringify(orErrorData)}`);
+            }
+            
+            const orData = await orResponse.json();
+            resultText = orData.choices[0].message.content.trim();
+            console.log("Successfully processed via OpenRouter Fallback.");
+        } catch (orError: any) {
+            throw new Error(`CRITICAL: Both primary Gemini API and OpenRouter fallback failed! Gemini Error: ${gError.message} | OpenRouter Error: ${orError.message}`);
+        }
     }
     
     if (!resultText) {

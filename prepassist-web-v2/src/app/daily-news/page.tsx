@@ -132,7 +132,7 @@ export default function DailyNewsUserPanel() {
                </label>
                <input 
                   type="date"
-                  value={selectedDate || new Date().toISOString().split('T')[0]}
+                  value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="w-full bg-slate-50 text-slate-900 font-semibold rounded-xl px-4 py-3 border border-slate-200 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all shadow-inner"
                />
