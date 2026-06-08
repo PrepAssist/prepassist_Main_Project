@@ -45,12 +45,21 @@ export default function DailyNewsUserPanel() {
   const [articles, setArticles] = useState<CurrentAffair[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeArticleIndex, setActiveArticleIndex] = useState<number | null>(null);
+  const [hasMounted, setHasMounted] = useState(false);
 
   const filteredArticles = selectedSource === "All" ? articles : articles.filter(a => a.source.toLowerCase() === selectedSource.toLowerCase());
 
   useEffect(() => {
-    loadArticles(selectedDate);
-  }, [selectedDate]);
+    // Set to today's date on initial mount to avoid SSR hydration mismatch
+    setSelectedDate(new Date().toISOString().split('T')[0]);
+    setHasMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (hasMounted) {
+      loadArticles(selectedDate);
+    }
+  }, [selectedDate, hasMounted]);
 
   const loadArticles = async (date: string) => {
     setIsLoading(true);
