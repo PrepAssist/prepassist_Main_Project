@@ -11,6 +11,12 @@ if (!admin.apps.length) {
     credential = admin.credential.cert(JSON.parse(fileContent));
   } else if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
     credential = admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY));
+  } else if (process.env.GCP_PRIVATE_KEY && process.env.GCP_CLIENT_EMAIL && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) {
+    credential = admin.credential.cert({
+      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+      clientEmail: process.env.GCP_CLIENT_EMAIL,
+      privateKey: process.env.GCP_PRIVATE_KEY.replace(/\\n/g, '\n'),
+    });
   }
 
   if (credential) {
