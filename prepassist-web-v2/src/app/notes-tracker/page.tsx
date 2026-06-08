@@ -46,6 +46,11 @@ const parseBoldText = (text: string) => {
 
 const formatUpdateText = (text: string) => {
    if (!text) return null;
+
+   if (/<[a-z][\s\S]*>/i.test(text)) {
+      return <div dangerouslySetInnerHTML={{ __html: text }} />;
+   }
+
    return text.split('\n').map((line, idx) => {
       const trimmed = line.trim();
       
