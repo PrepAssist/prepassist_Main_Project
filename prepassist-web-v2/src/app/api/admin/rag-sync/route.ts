@@ -285,6 +285,8 @@ export async function POST(req: Request) {
                   const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.70);
 
                   for (const res of vaultResults) {
+                     if (res.id === note.id) continue;
+                     
                      const payload = res.metadata as any;
                      if (!payload) continue;
 
