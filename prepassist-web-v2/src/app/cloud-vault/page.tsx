@@ -392,9 +392,10 @@ export default function CloudVaultManager() {
                            </div>
                         ) : (
                            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                              <pre className="whitespace-pre-wrap font-sans text-slate-700 text-sm leading-relaxed max-w-none">
-                                 {selectedNote.content || "No raw text content mapped to this node."}
-                              </pre>
+                              <div 
+                                 className="text-slate-700 text-sm leading-relaxed max-w-none [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mb-4 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:mb-3 [&_h3]:text-lg [&_h3]:font-bold [&_h3]:mb-2 [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1"
+                                 dangerouslySetInnerHTML={{ __html: selectedNote.content || "No raw text content mapped to this node." }}
+                              />
                            </div>
                         )}
                      </div>
