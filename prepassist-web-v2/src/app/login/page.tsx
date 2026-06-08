@@ -239,7 +239,7 @@ export default function LoginPage() {
          <div className="relative z-10 p-16 h-full flex flex-col justify-between max-w-2xl">
             {/* Header Logo */}
             <Link href="/" className="inline-block bg-white p-2.5 rounded-xl w-40 hover:scale-105 transition-transform shadow-[0_0_30px_rgba(255,255,255,0.1)]">
-               <Image src="/logo.jpeg" quality={100} alt="PrepAssist Logo" width={160} height={50} className="object-contain" priority />
+               <Image src="/brand-logo.jpeg" unoptimized alt="PrepAssist Logo" width={160} height={50} className="object-contain" priority />
             </Link>
 
             <AnimatePresence mode="wait">
@@ -319,7 +319,7 @@ export default function LoginPage() {
            {/* Mobile Only Native Header */}
            <div className="flex flex-col items-center mb-10 lg:hidden">
               <div className="bg-white p-2 rounded-xl mb-6 shadow-[0_0_20px_rgba(255,255,255,0.1)]">
-                 <Image src="/logo.jpeg" quality={100} alt="PrepAssist Branding" width={130} height={45} className="object-contain" />
+                 <Image src="/brand-logo.jpeg" unoptimized alt="PrepAssist Branding" width={130} height={45} className="object-contain" />
               </div>
               <h2 className="text-3xl font-black text-white mb-2 tracking-tight">
                 {isForgotPassword ? "Reset Password" : (isLogin ? "Welcome Back" : "Register Free")}

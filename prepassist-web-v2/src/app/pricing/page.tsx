@@ -80,7 +80,8 @@ function PricingContent() {
          <Link href="/" className="flex items-center gap-3 hover:opacity-90 transition-opacity">
             <div className="bg-white border border-slate-200 p-1.5 rounded-xl shadow-sm hidden sm:block">
                <Image 
-                 src="/logo.jpeg" 
+                 src="/brand-logo.jpeg" 
+                 unoptimized
                  alt="PrepAssist Logo" 
                  width={130} 
                  height={40} 
@@ -90,7 +91,8 @@ function PricingContent() {
             </div>
             <div className="bg-white border border-slate-200 p-1.5 rounded-xl shadow-sm sm:hidden">
                <Image 
-                 src="/logo.jpeg" 
+                 src="/brand-logo.jpeg" 
+                 unoptimized
                  alt="PrepAssist Logo" 
                  width={100} 
                  height={30} 
