@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, CloudNote, formatBytes } from "@/lib/cloud_notes";
 import { storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
-import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive } from "lucide-react";
+import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive, Eye, X } from "lucide-react";
 
 export default function CloudVaultManager() {
    const [notes, setNotes] = useState<CloudNote[]>([]);
@@ -15,6 +15,7 @@ export default function CloudVaultManager() {
    const [searchQuery, setSearchQuery] = useState("");
    const [sortBy, setSortBy] = useState<"date" | "size">("date");
    const [categoryFilter, setCategoryFilter] = useState<"all" | "raw" | "tracker">("all");
+   const [selectedNote, setSelectedNote] = useState<CloudNote | null>(null);
 
    useEffect(() => {
       const initVault = async () => {
@@ -62,15 +63,9 @@ export default function CloudVaultManager() {
             }
          }
 
-         if (note.isStaged) {
-            // Delete completely if it's a raw staged note
-            await deleteCloudNote(note);
-            setNotes(prev => prev.filter(n => n.id !== note.id));
-         } else if (note.id && userId) {
-            // It's a Notes Tracker note with a file. We only purge the physical file to save space.
-            await bulkUpdateCloudNotes(userId, [note.id], { fileUrl: "", fileSizeBytes: 0 });
-            setNotes(prev => prev.map(n => n.id === note.id ? { ...n, fileUrl: "", fileSizeBytes: 0 } : n));
-         }
+         // Delete completely regardless of whether it's staged or not
+         await deleteCloudNote(note);
+         setNotes(prev => prev.filter(n => n.id !== note.id));
 
          // Show success metric to user
          if (freedSpace > 0) {
@@ -285,6 +280,14 @@ export default function CloudVaultManager() {
 
                               {/* Destructive & Constructive Pipeline Actions */}
                               <div className="col-span-12 md:col-span-2 flex items-center justify-end gap-2 mt-4 md:mt-0">
+                                 <button 
+                                    onClick={() => setSelectedNote(note)}
+                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 hover:border-indigo-200 transition-all shadow-sm group-hover:shadow-md outline-none"
+                                    title="View Payload Details"
+                                 >
+                                    <Eye className="w-4 h-4" />
+                                 </button>
+
                                  {note.fileUrl ? (
                                     <a 
                                        href={note.fileUrl} 
@@ -297,32 +300,30 @@ export default function CloudVaultManager() {
                                     </a>
                                  ) : (
                                     <button 
-                                       disabled
-                                       className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-slate-300 cursor-not-allowed"
-                                       title="No Physical Blob Attached"
+                                       onClick={() => {
+                                          const element = document.createElement("a");
+                                          const file = new Blob([note.content || ""], {type: 'text/plain'});
+                                          element.href = URL.createObjectURL(file);
+                                          element.download = `${(note.title || 'extracted-note').replace(/[^a-z0-9]/gi, '_').toLowerCase()}.txt`;
+                                          document.body.appendChild(element);
+                                          element.click();
+                                          document.body.removeChild(element);
+                                       }}
+                                       className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 hover:border-indigo-200 transition-all shadow-sm group-hover:shadow-md outline-none"
+                                       title="Download Extracted Text"
                                     >
                                        <Download className="w-4 h-4" />
                                     </button>
                                  )}
 
-                                 {!note.isStaged && !note.fileUrl ? (
-                                    <button 
-                                       disabled
-                                       className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 text-slate-300 cursor-not-allowed"
-                                       title="Tracker Notes must be deleted from the Notes Tracker interface"
-                                    >
-                                       <Trash2 className="w-4 h-4" />
-                                    </button>
-                                 ) : (
-                                    <button 
-                                       onClick={() => handleDeleteNode(note)}
-                                       disabled={isDeleting === note.id}
-                                       className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-all shadow-sm group-hover:shadow-md disabled:opacity-50 disabled:cursor-wait"
-                                       title="Purge Node Permanently"
-                                    >
-                                       {isDeleting === note.id ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <Trash2 className="w-4 h-4" />}
-                                    </button>
-                                 )}
+                                 <button 
+                                    onClick={() => handleDeleteNode(note)}
+                                    disabled={isDeleting === note.id}
+                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-all shadow-sm group-hover:shadow-md disabled:opacity-50 disabled:cursor-wait"
+                                    title="Purge Node Permanently"
+                                 >
+                                    {isDeleting === note.id ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <Trash2 className="w-4 h-4" />}
+                                 </button>
                               </div>
 
                            </motion.div>
@@ -340,6 +341,67 @@ export default function CloudVaultManager() {
                <p>Warning: Purging a physical blob natively from the Cloud Vault permanently deletes it from Firebase Data Storage Arrays. AI Extracted texts derived from that blob will remain intact in other system scopes unless manually pruned. Legacy Nodes are mapped at roughly 100KB footprint.</p>
             </div>
          </div>
+
+         {/* Payload Viewer Modal */}
+         <AnimatePresence>
+            {selectedNote && (
+               <motion.div 
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm"
+                  onClick={() => setSelectedNote(null)}
+               >
+                  <motion.div 
+                     initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                     animate={{ opacity: 1, scale: 1, y: 0 }}
+                     exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                     onClick={e => e.stopPropagation()}
+                     className="bg-white rounded-3xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col overflow-hidden border border-slate-200"
+                  >
+                     {/* Header */}
+                     <div className="flex items-center justify-between p-6 border-b border-slate-100 bg-slate-50">
+                        <div className="flex items-center gap-4 pr-4">
+                           <div className={`p-3 rounded-xl shrink-0 ${selectedNote.type === 'file' ? 'bg-indigo-50 text-indigo-600' : 'bg-emerald-50 text-emerald-600'}`}>
+                              <FileText className="w-6 h-6" />
+                           </div>
+                           <div>
+                              <h3 className="font-bold text-slate-900 text-lg mb-1">{selectedNote.title || 'Untitled Node'}</h3>
+                              <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+                                 <Hash className="w-3 h-3"/> {selectedNote.subject}
+                              </span>
+                           </div>
+                        </div>
+                        <button 
+                           onClick={() => setSelectedNote(null)}
+                           className="p-2 rounded-xl text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition-colors"
+                        >
+                           <X className="w-6 h-6" />
+                        </button>
+                     </div>
+
+                     {/* Content Viewer */}
+                     <div className="flex-1 overflow-auto p-6 bg-slate-50/50">
+                        {selectedNote.type === 'file' && selectedNote.fileUrl ? (
+                           <div className="w-full h-[60vh] md:h-[70vh] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
+                              <iframe 
+                                 src={selectedNote.fileUrl} 
+                                 className="w-full h-full" 
+                                 title="PDF Viewer"
+                              />
+                           </div>
+                        ) : (
+                           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+                              <pre className="whitespace-pre-wrap font-sans text-slate-700 text-sm leading-relaxed max-w-none">
+                                 {selectedNote.content || "No raw text content mapped to this node."}
+                              </pre>
+                           </div>
+                        )}
+                     </div>
+                  </motion.div>
+               </motion.div>
+            )}
+         </AnimatePresence>
 
       </div>
    );
