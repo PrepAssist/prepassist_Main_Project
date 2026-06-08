@@ -24,6 +24,15 @@ export const addCurrentAffair = async (affair: Omit<CurrentAffair, 'id' | 'creat
       createdAt: serverTimestamp()
     });
     
+    // Sync to Pinecone asynchronously
+    fetch("/api/admin/current-affairs/vectorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ 
+        affairs: [{ id: docRef.id, ...affair }]
+      })
+    }).catch(err => console.error("Failed to sync to Pinecone:", err));
+
     return docRef.id;
   } catch (error) {
     console.error("Error pushing Current Affair to DB:", error);
@@ -34,6 +43,7 @@ export const addCurrentAffair = async (affair: Omit<CurrentAffair, 'id' | 'creat
 export const bulkAddCurrentAffairs = async (affairs: Omit<CurrentAffair, 'id' | 'createdAt'>[]) => {
   try {
     const batch = writeBatch(db);
+    const generatedAffairs: CurrentAffair[] = [];
     
     affairs.forEach(affair => {
         const docRef = doc(collection(db, "current_affairs"));
@@ -45,9 +55,19 @@ export const bulkAddCurrentAffairs = async (affairs: Omit<CurrentAffair, 'id' | 
             publishDate: affair.publishDate,
             createdAt: serverTimestamp()
         });
+        generatedAffairs.push({ id: docRef.id, ...affair });
     });
 
     await batch.commit();
+
+    // Sync all to Pinecone asynchronously
+    if (generatedAffairs.length > 0) {
+      fetch("/api/admin/current-affairs/vectorize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ affairs: generatedAffairs })
+      }).catch(err => console.error("Failed to sync batch to Pinecone:", err));
+    }
   } catch (error) {
     console.error("Error pushing batch Current Affairs to DB:", error);
     throw error;
