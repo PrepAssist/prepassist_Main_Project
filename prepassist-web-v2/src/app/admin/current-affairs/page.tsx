@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2 } from "lucide-react";
-import { addCurrentAffair, bulkAddCurrentAffairs, fetchRecentCurrentAffairs, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
+import { addCurrentAffair, bulkAddCurrentAffairs, fetchAffairsByDate, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
 
@@ -43,7 +43,7 @@ export default function CurrentAffairsAdmin() {
 
    const loadAffairs = async () => {
       setIsLoading(true);
-      const data = await fetchRecentCurrentAffairs(20);
+      const data = await fetchAffairsByDate(bulkPublishDate);
       setAffairsList(data);
       setIsLoading(false);
    };
@@ -61,7 +61,7 @@ export default function CurrentAffairsAdmin() {
 
    useEffect(() => {
       loadAffairs();
-   }, []);
+   }, [bulkPublishDate]);
 
    useEffect(() => {
       let interval: any;
