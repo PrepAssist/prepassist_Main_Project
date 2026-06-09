@@ -543,7 +543,8 @@ export default function NotesTracker() {
           </motion.div>
         )}
       </AnimatePresence>
-<Loader2 className="w-10 h-10 animate-spin text-[#8B5A2B]"/></div>;
+      <Loader2 className="w-10 h-10 animate-spin text-[#8B5A2B]"/>
+    </div>;
   }
 
   return (
@@ -959,6 +960,7 @@ export default function NotesTracker() {
              </motion.div>
           )}
           </AnimatePresence>
+        </div>{/* END main max-w-4xl container */}
 
         {/* Merge Success Popup */}
         <AnimatePresence>
