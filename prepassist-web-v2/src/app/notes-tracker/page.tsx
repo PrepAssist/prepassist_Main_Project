@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
 
 import { getCurrentUser } from "@/lib/auth";
 import { 
@@ -1033,32 +1036,14 @@ export default function NotesTracker() {
                    </div>
 
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
-                      {/<[a-z][\s\S]*>/i.test(viewingNote.content) ? (
-                         <div className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base" dangerouslySetInnerHTML={{ __html: viewingNote.content }} />
-                      ) : (
-                         <div className="prose prose-orange max-w-none text-[#333] whitespace-pre-wrap font-sans leading-loose text-base">
-                            {viewingNote.content.split('\n').map((line, idx) => {
-                               if (line.trim().startsWith('### ')) return <strong key={idx} className="block text-lg font-black text-[#2A2A2A] mt-5 mb-1">{line.replace(/^\s*###\s*/, '')}</strong>;
-                               if (line.trim().startsWith('## ')) return <strong key={idx} className="block text-xl font-black text-[#2A2A2A] mt-6 mb-2">{line.replace(/^\s*##\s*/, '')}</strong>;
-                               if (line.trim().startsWith('# ')) return <strong key={idx} className="block text-2xl font-black text-[#2A2A2A] mt-8 mb-3">{line.replace(/^\s*#\s*/, '')}</strong>;
-                               
-                               if (line.includes('**')) {
-                                  const parts = line.split(/(\*\*.*?\*\*)/g);
-                                  return (
-                                     <span key={idx} className="block min-h-[1.5rem]">
-                                        {parts.map((p, i) => 
-                                           p.startsWith('**') && p.endsWith('**') 
-                                              ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
-                                              : p
-                                        )}
-                                     </span>
-                                  );
-                               }
-                               
-                               return <span key={idx} className="block min-h-[1.5rem]">{line}</span>;
-                            })}
-                         </div>
-                      )}
+                      <div className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2A2A2A] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2A2A2A] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2A2A2A] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2A2A2A]">
+                         <ReactMarkdown 
+                            remarkPlugins={[remarkGfm]} 
+                            rehypePlugins={[rehypeRaw]}
+                         >
+                            {viewingNote.content}
+                         </ReactMarkdown>
+                      </div>
                       
                       {/* Appended Global Updates internally within Modal */}
                       {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
