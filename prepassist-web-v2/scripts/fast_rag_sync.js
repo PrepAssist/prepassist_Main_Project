@@ -115,8 +115,8 @@ async function runFastSync() {
                 
                 const [affairsQuery, vaultQuery, pVaultQuery] = await Promise.all([
                     affairsIndex.query({ vector, topK: 3, includeMetadata: true }),
-                    vaultIndex.query({ vector, topK: 2, includeMetadata: true }),
-                    pVaultIndex.query({ vector, topK: 2, filter: { userId: note.userId || "unknown" }, includeMetadata: true })
+                    vaultIndex.query({ vector, topK: 50, includeMetadata: true }),
+                    pVaultIndex.query({ vector, topK: 50, filter: { userId: note.userId || "unknown" }, includeMetadata: true })
                 ]);
                 
                 const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.55);
