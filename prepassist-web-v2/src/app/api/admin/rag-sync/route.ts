@@ -247,7 +247,7 @@ export async function POST(req: Request) {
                      topK: 3,
                      includeMetadata: true
                   });
-                  const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.70);
+                  const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.55);
 
                   for (const res of affairsResults) {
                      const payload = res.metadata as any;
@@ -282,7 +282,7 @@ export async function POST(req: Request) {
                   });
 
                   const rawVaultMatches = [...(vaultQuery.matches || []), ...(personalVaultQuery.matches || [])];
-                  const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.70);
+                  const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.55);
 
                   for (const res of vaultResults) {
                      if (res.id === note.id) continue;
