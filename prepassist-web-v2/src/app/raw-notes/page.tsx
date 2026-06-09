@@ -185,8 +185,19 @@ export default function RawNotesPage() {
               console.error("Vision AI Error:", ocrErr);
               extractedText = "Vision Extraction Matrix Failed: Local bytes preserved.";
            }
+        } else if (activeFile.name.toLowerCase().endsWith('.docx')) {
+           setFeedingStatus("Executing Cloud Word NLP Vectors...");
+           const formData = new FormData();
+           formData.append('docx', activeFile);
+
+           const res = await fetch('/api/notes/extract-docx', {
+              method: 'POST',
+              body: formData
+           });
+           const data = await res.json();
+           extractedText = res.ok ? data.text : "AI Extraction Offline: Local Byte payload deployed safely.";
         } else {
-           setFeedingStatus("Executing Cloud NLP Vectors...");
+           setFeedingStatus("Executing Cloud PDF Vectors...");
            const formData = new FormData();
            formData.append('pdf', activeFile);
 

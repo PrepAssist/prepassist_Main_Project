@@ -302,6 +302,30 @@ export default function CurrentAffairsAdmin() {
             </div>
          </header>
 
+         <AnimatePresence>
+            {ragSuccessData && (
+               <motion.div 
+                  initial={{ opacity: 0, y: -50 }} 
+                  animate={{ opacity: 1, y: 0 }} 
+                  exit={{ opacity: 0, y: -50 }} 
+                  className="fixed top-6 left-1/2 -translate-x-1/2 z-[100] w-[90%] max-w-2xl glass rounded-2xl border border-emerald-500/50 bg-[#064e3b]/90 shadow-[0_20px_50px_rgba(16,185,129,0.3)] backdrop-blur-xl p-5 flex items-center justify-between gap-4"
+               >
+                  <div className="flex items-center gap-4">
+                     <div className="w-10 h-10 bg-emerald-500/20 rounded-full flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                     </div>
+                     <div>
+                        <h2 className="text-lg font-black text-white mb-0.5">Pipeline Finished!</h2>
+                        <p className="text-white/80 text-xs font-medium">Processed {ragSuccessData.processed} notes • Updated {ragSuccessData.updated} vectors • {ragSuccessData.batches} batches.</p>
+                     </div>
+                  </div>
+                  <button onClick={() => setRagSuccessData(null)} className="shrink-0 px-4 py-2 bg-white/10 hover:bg-white/20 text-white text-xs rounded-xl font-bold transition-colors">
+                     Dismiss
+                  </button>
+               </motion.div>
+            )}
+         </AnimatePresence>
+
          <div className="max-w-[1600px] mx-auto grid lg:grid-cols-12 gap-10">
             <div className="lg:col-span-5 flex flex-col gap-6 h-max">
                {success && (
@@ -435,41 +459,7 @@ export default function CurrentAffairsAdmin() {
             </div>
          </div>
 
-         <AnimatePresence>
-            {ragSuccessData && (
-               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-                  <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-[#0f172a] border border-green-500/30 shadow-[0_0_50px_rgba(34,197,94,0.1)] rounded-3xl w-full max-w-md p-8 flex flex-col items-center text-center">
-                     <div className="w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center mb-6">
-                        <CheckCircle2 className="w-8 h-8 text-green-400" />
-                     </div>
-                     <h2 className="text-2xl font-black text-white mb-2">Pipeline Finished!</h2>
-                     <p className="text-white/60 mb-8 leading-relaxed">
-                        The RAG pipeline sync has completed successfully across the global vault.
-                     </p>
-                     
-                     <div className="w-full bg-black/40 rounded-2xl p-6 border border-white/5 space-y-4 mb-8">
-                        <div className="flex justify-between items-center">
-                           <span className="text-white/50 font-bold text-sm">Notes Processed</span>
-                           <span className="text-xl font-black text-white">{ragSuccessData.processed}</span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                           <span className="text-white/50 font-bold text-sm">Vaults Updated</span>
-                           <span className="text-xl font-black text-emerald-400">{ragSuccessData.updated}</span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                           <span className="text-white/50 font-bold text-sm">Batches</span>
-                           <span className="text-xl font-black text-white">{ragSuccessData.batches}</span>
-                        </div>
-                     </div>
-
-                     <button onClick={() => setRagSuccessData(null)} className="w-full py-4 bg-white/10 hover:bg-white/20 text-white rounded-2xl font-black transition-colors">
-                        Acknowledge
-                     </button>
-                  </motion.div>
-               </motion.div>
-            )}
-
-            {showLogsModal && (
+         <AnimatePresence>            {showLogsModal && (
                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
                   <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-[#0f172a] border border-white/10 shadow-2xl rounded-3xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
                      <div className="p-6 border-b border-white/5 flex items-center justify-between bg-white/5">
