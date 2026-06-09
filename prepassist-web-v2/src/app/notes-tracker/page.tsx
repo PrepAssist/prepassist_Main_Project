@@ -139,6 +139,7 @@ export default function NotesTracker() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [savingStatus, setSavingStatus] = useState("");
   const [isMerging, setIsMerging] = useState(false);
+  const [mergeSuccessData, setMergeSuccessData] = useState<{ noteTitle: string; mergedItems: { title: string; source: string; date: string }[] } | null>(null);
   const [noteTags, setNoteTags] = useState("");
   const [showBlockchainUpdates, setShowBlockchainUpdates] = useState<CloudNote | null>(null);
   const [expandedUpdates, setExpandedUpdates] = useState<Record<string, boolean>>({});
@@ -309,6 +310,9 @@ export default function NotesTracker() {
           const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
 
+          // Capture merged items for success popup before clearing
+          const mergedItems = (noteItem.updatesList || []).map(u => ({ title: u.title, source: u.source, date: u.date }));
+
           await saveCloudNote({
               ...noteItem,
               content: data.mergedText,
@@ -322,6 +326,9 @@ export default function NotesTracker() {
           await loadVault();
           setShowBlockchainUpdates(null);
           if (viewingNote && viewingNote.id === noteItem.id) setViewingNote(null);
+
+          // Show success popup
+          setMergeSuccessData({ noteTitle: noteItem.title || 'Untitled Note', mergedItems });
       } catch (err: any) {
           alert("Merge Engine Crash: " + err.message);
       } finally {
@@ -947,7 +954,77 @@ export default function NotesTracker() {
              </motion.div>
           )}
           </AnimatePresence>
-       </div>
+
+        {/* Merge Success Popup */}
+        <AnimatePresence>
+          {mergeSuccessData && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+              onClick={() => setMergeSuccessData(null)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.85, y: 30 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.85, y: 30 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 25 }}
+                onClick={e => e.stopPropagation()}
+                className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-emerald-100"
+              >
+                {/* Green Header */}
+                <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-6 text-white">
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-widest text-emerald-100">AI Merge Complete</p>
+                      <h3 className="font-black text-lg leading-tight">{mergeSuccessData.noteTitle}</h3>
+                    </div>
+                  </div>
+                  <p className="text-emerald-100 text-sm font-medium">
+                    {mergeSuccessData.mergedItems.length} source{mergeSuccessData.mergedItems.length !== 1 ? 's' : ''} successfully synthesized into your note.
+                  </p>
+                </div>
+
+                {/* Merged Items List */}
+                <div className="p-5">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3">Sources Integrated</p>
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {mergeSuccessData.mergedItems.map((item, i) => (
+                      <motion.div
+                        key={i}
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: i * 0.06 }}
+                        className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100"
+                      >
+                        <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-black">
+                          {i + 1}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-800 leading-tight truncate">{item.title}</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5 font-medium">{item.source} · {item.date}</p>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+
+                  <button
+                    onClick={() => setMergeSuccessData(null)}
+                    className="mt-4 w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-sm uppercase tracking-widest transition-colors shadow-lg shadow-emerald-200"
+                  >
+                    Done
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
        {/* Addition Modal Array */}
        <AnimatePresence>
