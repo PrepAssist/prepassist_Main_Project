@@ -310,19 +310,50 @@ export default function NotesTracker() {
           const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
 
-          // Capture merged items for success popup before clearing (include excerpt, full content, and imageUrl for expandable cards)
-          const mergedItems = (noteItem.updatesList || []).map(u => ({ 
-              title: u.title, 
-              source: u.source, 
-              date: u.date, 
-              excerpt: u.excerpt,
-              content: u.content || "",
-              imageUrl: u.imageUrl || ""
-          }));
+           // Capture merged items for success popup before clearing (include excerpt, full content, and imageUrl for expandable cards)
+           const updatesList = noteItem.updatesList || [];
+           const mergedItems = [];
+           for (let i = 0; i < updatesList.length; i++) {
+              const u = updatesList[i];
+              const updateKey = `blockchain-${u.id || i}`;
+              let fullContent = u.content || fetchedContents[updateKey] || "";
 
-          // Accumulate mergedSources permanently on the note (append to any previous merges)
-          const previousSources = noteItem.mergedSources || [];
-          const allMergedSources = [...previousSources, ...mergedItems];
+              if (!fullContent && u.id) {
+                 try {
+                    const isCommunity = u.title.startsWith("[Community Insight]") || 
+                                        u.source.includes("Global Cloud Vault") || 
+                                        u.source.includes("Global Database Matrix") || 
+                                        u.source.includes("Personal Data Vault") || 
+                                        u.source.includes("Cloud Vault") || 
+                                        u.title.includes("[Vault Data]");
+                    const collectionName = isCommunity ? "cloud_notes" : "current_affairs";
+                    const docRef = doc(db, collectionName, u.id);
+                    const docSnap = await getDoc(docRef);
+                    if (docSnap.exists()) {
+                       fullContent = docSnap.data().content || "";
+                    }
+                 } catch (err) {
+                    console.error("Failed to pre-fetch content for merge:", err);
+                 }
+              }
+
+              if (!fullContent) {
+                 fullContent = u.excerpt || "";
+              }
+
+              mergedItems.push({
+                  title: u.title,
+                  source: u.source,
+                  date: u.date,
+                  excerpt: u.excerpt,
+                  content: fullContent,
+                  imageUrl: u.imageUrl || ""
+              });
+           }
+
+           // Accumulate mergedSources permanently on the note (append to any previous merges)
+           const previousSources = noteItem.mergedSources || [];
+           const allMergedSources = [...previousSources, ...mergedItems];
 
           await saveCloudNote({
               ...noteItem,
