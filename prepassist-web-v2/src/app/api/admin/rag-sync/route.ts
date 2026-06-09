@@ -146,10 +146,10 @@ export async function POST(req: Request) {
       ]);
 
       // --- DIAGNOSTIC LOGS: Show raw counts before any filtering ---
-      const rawDocs = notesSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote));
-      const stagedCount = rawDocs.filter(n => n.isStaged).length;
-      const disabledCount = rawDocs.filter(n => n.disableUpdates).length;
-      const hasUpdatesCount = rawDocs.filter(n => n.hasUpdates).length;
+      const rawDocs = notesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() } as CloudNote));
+      const stagedCount = rawDocs.filter((n: CloudNote) => n.isStaged).length;
+      const disabledCount = rawDocs.filter((n: CloudNote) => n.disableUpdates).length;
+      const hasUpdatesCount = rawDocs.filter((n: CloudNote) => n.hasUpdates).length;
       console.log(`[RAG Sync] 🔍 RAW total docs in cloud_notes collection: ${rawDocs.length}`);
       console.log(`[RAG Sync] 🔍 isStaged=true count: ${stagedCount}`);
       console.log(`[RAG Sync] 🔍 disableUpdates=true count: ${disabledCount}`);
@@ -163,12 +163,12 @@ export async function POST(req: Request) {
       // 5. Need RAG sync (either have never been RAG-synced, or last RAG sync is older than last vectorization/modification)
       // → New notes and notes where student already ignored/merged will always be picked up
       const allMasterNotes = rawDocs
-         .filter(n => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
-         .filter(n => !n.lastRAGSyncDate || n.lastRAGSyncDate < (n.lastSyncDate || 0))
-         .filter(n => !(n.lastRAGSyncDate && n.lastRAGSyncDate >= sessionStartTime))
-         .sort((a, b) => (a.lastRAGSyncDate || 0) - (b.lastRAGSyncDate || 0));
+         .filter((n: CloudNote) => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
+         .filter((n: CloudNote) => !n.lastRAGSyncDate || n.lastRAGSyncDate < (n.lastSyncDate || 0))
+         .filter((n: CloudNote) => !(n.lastRAGSyncDate && n.lastRAGSyncDate >= sessionStartTime))
+         .sort((a: CloudNote, b: CloudNote) => (a.lastRAGSyncDate || 0) - (b.lastRAGSyncDate || 0));
 
-      const stagedVaultRaw = vaultSnap.docs.map(d => ({ id: d.id, ...d.data() } as CloudNote)).filter(n => n.isStaged);
+      const stagedVaultRaw = vaultSnap.docs.map((d: any) => ({ id: d.id, ...d.data() } as CloudNote)).filter((n: CloudNote) => n.isStaged);
 
       console.log(`[RAG Sync] ✅ Notes eligible for sync after filter: ${allMasterNotes.length}`);
       console.log(`[RAG Sync] 🗑️  Staged vault docs for purge check: ${stagedVaultRaw.length}`);
@@ -224,8 +224,8 @@ export async function POST(req: Request) {
                if (typeof vector === 'string') {
                   try { vector = JSON.parse(vector); } catch (e) { vector = null; }
                }
-               if (vector && vector.length !== 3072) {
-                  vector = null; // Force regeneration using Gemini (3072 dims) to prevent Pinecone crash
+               if (vector && vector.length !== 768) {
+                  vector = null; // Force regeneration using Gemini (768 dims) to prevent Pinecone crash
                }
 
                if (!vector) {
@@ -247,7 +247,7 @@ export async function POST(req: Request) {
                      topK: 3,
                      includeMetadata: true
                   });
-                  const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.85);
+                  const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.70);
 
                   for (const res of affairsResults) {
                      const payload = res.metadata as any;
@@ -282,7 +282,7 @@ export async function POST(req: Request) {
                   });
 
                   const rawVaultMatches = [...(vaultQuery.matches || []), ...(personalVaultQuery.matches || [])];
-                  const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.85);
+                  const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.70);
 
                   for (const res of vaultResults) {
                      if (res.id === note.id) continue;
@@ -407,6 +407,6 @@ export async function POST(req: Request) {
    }
 }
 
-export async function GET() {
-   return POST();
+export async function GET(req: Request) {
+   return POST(req);
 }

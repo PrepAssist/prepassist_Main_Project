@@ -23,7 +23,7 @@ export async function POST(req: Request) {
       try {
         const vector = await generateUPSCIdentity(textToEmbed);
         
-        if (vector && vector.length === 3072) {
+        if (vector && vector.length === 768) {
           vectorsToUpsert.push({
             id: affair.id,
             values: vector,
