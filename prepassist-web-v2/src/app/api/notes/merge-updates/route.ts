@@ -32,8 +32,7 @@ INSTRUCTIONS:
 4. Prioritize factual density and academic depth; bold key terms and use clean bullet points for readability.
 5. Ensure the final document flows as a single, cohesive, and deeply exhaustive study manual.
 6. Explicitly retain the student's original foundational information; do not summarize the original notes away.
-7. At the very end of the document, add a "### Sources Integrated" section listing the title, date, and source of each update you merged.
-8. OUTPUT STRICTLY THE RAW MARKDOWN TEXT. NO INTRODUCTIONS, NO CODE BLOCKS, NO CONVERSATIONAL CHATTER.`;
+7. OUTPUT STRICTLY THE RAW MARKDOWN TEXT. NO INTRODUCTIONS, NO CODE BLOCKS, NO CONVERSATIONAL CHATTER. DO NOT add any 'Sources Integrated' or footer section at the end.`;
 
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
