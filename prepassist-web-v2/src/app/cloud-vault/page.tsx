@@ -6,6 +6,9 @@ import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, CloudNote, form
 import { storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
 import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive, Eye, X } from "lucide-react";
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
 
 export default function CloudVaultManager() {
    const [notes, setNotes] = useState<CloudNote[]>([]);
@@ -392,10 +395,14 @@ export default function CloudVaultManager() {
                            </div>
                         ) : (
                            <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                              <div 
-                                 className="text-slate-700 text-sm leading-relaxed max-w-none [&_h1]:text-2xl [&_h1]:font-bold [&_h1]:mb-4 [&_h2]:text-xl [&_h2]:font-bold [&_h2]:mb-3 [&_h3]:text-lg [&_h3]:font-bold [&_h3]:mb-2 [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1"
-                                 dangerouslySetInnerHTML={{ __html: selectedNote.content || "No raw text content mapped to this node." }}
-                              />
+                              <div className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2A2A2A] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2A2A2A] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2A2A2A] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2A2A2A]">
+                                 <ReactMarkdown 
+                                    remarkPlugins={[remarkGfm]} 
+                                    rehypePlugins={[rehypeRaw]}
+                                 >
+                                    {selectedNote.content || "No raw text content mapped to this node."}
+                                 </ReactMarkdown>
+                              </div>
                            </div>
                         )}
                      </div>
