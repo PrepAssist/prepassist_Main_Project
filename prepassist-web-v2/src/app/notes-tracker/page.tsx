@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
+import { normalizeToHTML } from '@/lib/normalize-content';
 
 import { getCurrentUser } from "@/lib/auth";
 import { 
@@ -1036,18 +1037,10 @@ export default function NotesTracker() {
                    </div>
 
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
-                      {/<[a-z][\s\S]*>/i.test(viewingNote.content) ? (
-                         <div
-                            className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2A2A2A] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2A2A2A] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2A2A2A] [&_h4]:text-lg [&_h4]:font-black [&_h4]:mb-3 [&_h4]:text-[#2A2A2A] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2A2A2A] [&_hr]:my-6 [&_hr]:border-orange-200"
-                            dangerouslySetInnerHTML={{ __html: viewingNote.content }}
-                         />
-                      ) : (
-                         <div className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2A2A2A] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2A2A2A] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2A2A2A] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2A2A2A]">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
-                               {viewingNote.content}
-                            </ReactMarkdown>
-                         </div>
-                      )}
+                      <div
+                         className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2A2A2A] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2A2A2A] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2A2A2A] [&_h4]:text-lg [&_h4]:font-black [&_h4]:mb-3 [&_h4]:text-[#2A2A2A] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2A2A2A] [&_hr]:my-6 [&_hr]:border-orange-200"
+                         dangerouslySetInnerHTML={{ __html: normalizeToHTML(viewingNote.content) }}
+                      />
                       
                       {/* Appended Global Updates internally within Modal */}
                       {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
