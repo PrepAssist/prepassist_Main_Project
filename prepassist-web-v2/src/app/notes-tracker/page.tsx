@@ -310,8 +310,8 @@ export default function NotesTracker() {
           const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
 
-          // Capture merged items for success popup before clearing
-          const mergedItems = (noteItem.updatesList || []).map(u => ({ title: u.title, source: u.source, date: u.date }));
+          // Capture merged items for success popup before clearing (include excerpt for expandable cards)
+          const mergedItems = (noteItem.updatesList || []).map(u => ({ title: u.title, source: u.source, date: u.date, excerpt: u.excerpt }));
 
           // Accumulate mergedSources permanently on the note (append to any previous merges)
           const previousSources = noteItem.mergedSources || [];
@@ -1131,18 +1131,40 @@ export default function NotesTracker() {
                           <div className="mt-10 pt-8 border-t-2 border-dashed border-emerald-200">
                              <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 mb-4 flex items-center gap-2">
                                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                                Document Composed From
+                                Document Composed From · {viewingNote.mergedSources.length} source{viewingNote.mergedSources.length !== 1 ? 's' : ''}
                              </p>
                              <div className="space-y-2">
-                                {viewingNote.mergedSources.map((src, i) => (
-                                   <div key={i} className="flex items-start gap-3 bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-3">
-                                      <span className="w-5 h-5 rounded-full bg-emerald-200 text-emerald-700 text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
-                                      <div>
-                                         <p className="text-sm font-bold text-slate-800 leading-tight">{src.title}</p>
-                                         <p className="text-[11px] text-slate-500 mt-0.5">{src.source} · {src.date}</p>
+                                {viewingNote.mergedSources.map((src, i) => {
+                                   const key = `merged-src-${i}`;
+                                   const isOpen = !!expandedUpdates[key];
+                                   return (
+                                      <div key={i} className="border border-emerald-100 rounded-xl overflow-hidden">
+                                         {/* Header row — always visible */}
+                                         <button
+                                            onClick={() => setExpandedUpdates(prev => ({ ...prev, [key]: !isOpen }))}
+                                            className="w-full flex items-center gap-3 bg-emerald-50 hover:bg-emerald-100 transition-colors px-4 py-3 text-left"
+                                         >
+                                            <span className="w-5 h-5 rounded-full bg-emerald-200 text-emerald-700 text-[10px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
+                                            <div className="flex-1 min-w-0">
+                                               <p className="text-sm font-bold text-slate-800 leading-tight truncate">{src.title}</p>
+                                               <p className="text-[11px] text-slate-500 mt-0.5">{src.source} · {src.date}</p>
+                                            </div>
+                                            <svg className={`w-4 h-4 text-emerald-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
+                                         </button>
+                                         {/* Expandable excerpt */}
+                                         {isOpen && src.excerpt && (
+                                            <div className="px-4 py-3 bg-white border-t border-emerald-100">
+                                               <p className="text-sm text-slate-600 leading-relaxed">{src.excerpt}</p>
+                                            </div>
+                                         )}
+                                         {isOpen && !src.excerpt && (
+                                            <div className="px-4 py-3 bg-white border-t border-emerald-100">
+                                               <p className="text-xs text-slate-400 italic">No preview available for this source.</p>
+                                            </div>
+                                         )}
                                       </div>
-                                   </div>
-                                ))}
+                                   );
+                                })}
                              </div>
                           </div>
                        )}
