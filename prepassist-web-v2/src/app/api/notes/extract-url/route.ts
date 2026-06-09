@@ -29,7 +29,7 @@ export async function POST(req: Request) {
         const PDFParser = (await import("pdf2json")).default;
 
         const rawText = await new Promise<string>((resolve, reject) => {
-            const pdfParser = new PDFParser(null, 1);
+            const pdfParser = new PDFParser(null, true);
             pdfParser.on("pdfParser_dataError", (e: any) => reject(e.parserError));
             pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
             pdfParser.parseBuffer(buffer);

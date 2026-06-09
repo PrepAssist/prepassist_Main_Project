@@ -12,6 +12,7 @@ export default function CurrentAffairsAdmin() {
    const [showLogsModal, setShowLogsModal] = useState(false);
    const [ragLogs, setRagLogs] = useState<any[]>([]);
    const [isLoadingLogs, setIsLoadingLogs] = useState(false);
+   const [ragSuccessData, setRagSuccessData] = useState<{processed: number, updated: number, batches: number} | null>(null);
 
    // Manual Entry States
    const [title, setTitle] = useState("");
@@ -251,7 +252,11 @@ export default function CurrentAffairsAdmin() {
 
          console.timeEnd('[RAG Pipeline] Total Duration');
          console.log(`%c[RAG Pipeline] ✅ ALL DONE — ${totalProcessed}/${totalEligible} synced | Vaults Updated: ${totalUpdated}`, 'color: #10b981; font-weight: bold; font-size: 14px;');
-         alert(`SUCCESS: RAG Pipeline Finished!\n\nTotal Notes Processed: ${totalProcessed}\nVaults Updated: ${totalUpdated}\nBatches: ${batchNum}`);
+         setRagSuccessData({
+            processed: totalProcessed,
+            updated: totalUpdated,
+            batches: batchNum
+         });
 
       } catch (err: any) {
          console.error(`[RAG Pipeline] 💥 CRASHED:`, err);
@@ -431,6 +436,39 @@ export default function CurrentAffairsAdmin() {
          </div>
 
          <AnimatePresence>
+            {ragSuccessData && (
+               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+                  <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-[#0f172a] border border-green-500/30 shadow-[0_0_50px_rgba(34,197,94,0.1)] rounded-3xl w-full max-w-md p-8 flex flex-col items-center text-center">
+                     <div className="w-16 h-16 bg-green-500/10 rounded-full flex items-center justify-center mb-6">
+                        <CheckCircle2 className="w-8 h-8 text-green-400" />
+                     </div>
+                     <h2 className="text-2xl font-black text-white mb-2">Pipeline Finished!</h2>
+                     <p className="text-white/60 mb-8 leading-relaxed">
+                        The RAG pipeline sync has completed successfully across the global vault.
+                     </p>
+                     
+                     <div className="w-full bg-black/40 rounded-2xl p-6 border border-white/5 space-y-4 mb-8">
+                        <div className="flex justify-between items-center">
+                           <span className="text-white/50 font-bold text-sm">Notes Processed</span>
+                           <span className="text-xl font-black text-white">{ragSuccessData.processed}</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                           <span className="text-white/50 font-bold text-sm">Vaults Updated</span>
+                           <span className="text-xl font-black text-emerald-400">{ragSuccessData.updated}</span>
+                        </div>
+                        <div className="flex justify-between items-center">
+                           <span className="text-white/50 font-bold text-sm">Batches</span>
+                           <span className="text-xl font-black text-white">{ragSuccessData.batches}</span>
+                        </div>
+                     </div>
+
+                     <button onClick={() => setRagSuccessData(null)} className="w-full py-4 bg-white/10 hover:bg-white/20 text-white rounded-2xl font-black transition-colors">
+                        Acknowledge
+                     </button>
+                  </motion.div>
+               </motion.div>
+            )}
+
             {showLogsModal && (
                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
                   <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-[#0f172a] border border-white/10 shadow-2xl rounded-3xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
