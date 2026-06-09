@@ -313,12 +313,17 @@ export default function NotesTracker() {
           // Capture merged items for success popup before clearing
           const mergedItems = (noteItem.updatesList || []).map(u => ({ title: u.title, source: u.source, date: u.date }));
 
+          // Accumulate mergedSources permanently on the note (append to any previous merges)
+          const previousSources = noteItem.mergedSources || [];
+          const allMergedSources = [...previousSources, ...mergedItems];
+
           await saveCloudNote({
               ...noteItem,
               content: data.mergedText,
               hasUpdates: false,
               updatesList: [],
               ignoredUpdateIds: Array.from(new Set(newIgnored)),
+              mergedSources: allMergedSources,
               lastSyncDate: Date.now(),
               lastRAGSyncDate: Date.now()
           });
@@ -1118,6 +1123,27 @@ export default function NotesTracker() {
                          className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2A2A2A] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2A2A2A] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2A2A2A] [&_h4]:text-lg [&_h4]:font-black [&_h4]:mb-3 [&_h4]:text-[#2A2A2A] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2A2A2A] [&_hr]:my-6 [&_hr]:border-orange-200"
                          dangerouslySetInnerHTML={{ __html: normalizeToHTML(viewingNote.content) }}
                       />
+
+                       {/* Permanent Merged Sources Section */}
+                       {viewingNote.mergedSources && viewingNote.mergedSources.length > 0 && (
+                          <div className="mt-10 pt-8 border-t-2 border-dashed border-emerald-200">
+                             <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 mb-4 flex items-center gap-2">
+                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                Document Composed From
+                             </p>
+                             <div className="space-y-2">
+                                {viewingNote.mergedSources.map((src, i) => (
+                                   <div key={i} className="flex items-start gap-3 bg-emerald-50 border border-emerald-100 rounded-xl px-4 py-3">
+                                      <span className="w-5 h-5 rounded-full bg-emerald-200 text-emerald-700 text-[10px] font-black flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
+                                      <div>
+                                         <p className="text-sm font-bold text-slate-800 leading-tight">{src.title}</p>
+                                         <p className="text-[11px] text-slate-500 mt-0.5">{src.source} · {src.date}</p>
+                                      </div>
+                                   </div>
+                                ))}
+                             </div>
+                          </div>
+                       )}
                       
                       {/* Appended Global Updates internally within Modal */}
                       {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
