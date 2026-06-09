@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { marked } from "marked";
 
 export async function POST(req: Request) {
   try {
@@ -31,7 +32,8 @@ INSTRUCTIONS:
 4. Prioritize factual density and academic depth; bold key terms and use clean bullet points for readability.
 5. Ensure the final document flows as a single, cohesive, and deeply exhaustive study manual.
 6. Explicitly retain the student's original foundational information; do not summarize the original notes away.
-7. OUTPUT STRICTLY THE RAW MARKDOWN TEXT. NO INTRODUCTIONS, NO CODE BLOCKS, NO CONVERSATIONAL CHATTER.`;
+7. At the very end of the document, add a "### Sources Integrated" section listing the title, date, and source of each update you merged.
+8. OUTPUT STRICTLY THE RAW MARKDOWN TEXT. NO INTRODUCTIONS, NO CODE BLOCKS, NO CONVERSATIONAL CHATTER.`;
 
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
@@ -42,7 +44,7 @@ INSTRUCTIONS:
       body: JSON.stringify({
         model: "openai/gpt-4o-mini",
         max_tokens: 3500,
-        temperature: 0.3, // Lower temperature to rigidly prevent AI hallucinations efficiently
+        temperature: 0.3,
         messages: [{ role: "user", content: prompt }]
       })
     });
@@ -50,10 +52,14 @@ INSTRUCTIONS:
     if (!res.ok) throw new Error(`OpenRouter processing API failed gracefully.`);
 
     const aiData = await res.json();
-    let mergedText = aiData.choices?.[0]?.message?.content || "";
+    let mergedMarkdown = aiData.choices?.[0]?.message?.content || "";
     
     // Auto-strip accidental nested markdown wrappings explicitly
-    mergedText = mergedText.replace(/^```[a-z]*\s*/i, '').replace(/```$/, '').trim();
+    mergedMarkdown = mergedMarkdown.replace(/^```[a-z]*\s*/i, '').replace(/```$/, '').trim();
+
+    // Convert markdown → HTML so it is always stored as consistent HTML in Firebase
+    // This ensures the note viewer (which uses dangerouslySetInnerHTML) renders it correctly
+    const mergedText = marked.parse(mergedMarkdown) as string;
 
     return NextResponse.json({ mergedText });
 
