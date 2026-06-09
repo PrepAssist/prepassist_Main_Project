@@ -310,8 +310,14 @@ export default function NotesTracker() {
           const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
 
-          // Capture merged items for success popup before clearing (include excerpt for expandable cards)
-          const mergedItems = (noteItem.updatesList || []).map(u => ({ title: u.title, source: u.source, date: u.date, excerpt: u.excerpt }));
+          // Capture merged items for success popup before clearing (include excerpt and full content for expandable cards)
+          const mergedItems = (noteItem.updatesList || []).map(u => ({ 
+              title: u.title, 
+              source: u.source, 
+              date: u.date, 
+              excerpt: u.excerpt,
+              content: u.content || ""
+          }));
 
           // Accumulate mergedSources permanently on the note (append to any previous merges)
           const previousSources = noteItem.mergedSources || [];
@@ -1151,17 +1157,28 @@ export default function NotesTracker() {
                                             </div>
                                             <svg className={`w-4 h-4 text-emerald-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
                                          </button>
-                                         {/* Expandable excerpt */}
-                                         {isOpen && src.excerpt && (
-                                            <div className="px-4 py-3 bg-white border-t border-emerald-100">
-                                               <p className="text-sm text-slate-600 leading-relaxed">{src.excerpt}</p>
-                                            </div>
-                                         )}
-                                         {isOpen && !src.excerpt && (
-                                            <div className="px-4 py-3 bg-white border-t border-emerald-100">
-                                               <p className="text-xs text-slate-400 italic">No preview available for this source.</p>
-                                            </div>
-                                         )}
+                                         {/* Expandable content/excerpt */}
+                                          {isOpen && (
+                                             <div className="px-5 py-4 bg-[#F9F7F4] border-t border-emerald-100 space-y-3">
+                                                <div className="flex items-center gap-2">
+                                                   {src.source?.toLowerCase().includes("vault") || src.title.includes("[Vault Data]") ? (
+                                                      <span className="text-[10px] font-black bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full border border-purple-200">PERSONAL VAULT</span>
+                                                   ) : (
+                                                      <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
+                                                   )}
+                                                   <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-white border border-emerald-100 px-2 py-0.5 rounded ml-auto">
+                                                      Date: {src.date}
+                                                   </span>
+                                                </div>
+                                                <div className="bg-white p-5 rounded-2xl border border-[#D1C8B8] shadow-sm">
+                                                   <div className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words font-sans">
+                                                      {formatUpdateText(src.content || src.excerpt || "") || (
+                                                         <span className="text-xs text-slate-400 italic">No content available for this source.</span>
+                                                      )}
+                                                   </div>
+                                                </div>
+                                             </div>
+                                          )}
                                       </div>
                                    );
                                 })}

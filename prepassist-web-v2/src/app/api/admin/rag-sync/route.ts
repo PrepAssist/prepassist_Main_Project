@@ -304,6 +304,12 @@ export async function POST(req: Request) {
                         !vaultSubject.includes("uncategorized");
 
                      if (!isSubjectMismatch) {
+                        // Check if the matched document is actually a raw note or raw upload (isStaged: true or type: 'file')
+                        const matchDoc = rawDocs.find((d: CloudNote) => d.id === res.id);
+                        if (!matchDoc || !(matchDoc.isStaged === true || matchDoc.type === 'file')) {
+                           continue;
+                        }
+
                         matchedVault.push({
                            title: `[Vault Data] ${payload.title || payload.metadata?.title || "Data Insight"}`,
                            source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,

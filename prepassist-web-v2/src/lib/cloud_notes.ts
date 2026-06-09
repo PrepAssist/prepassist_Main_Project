@@ -44,7 +44,7 @@ export interface CloudNote {
   lastSyncDate?: number; // Epoch tracking when last synced against DB
   lastRAGSyncDate?: number; // Epoch tracking when the note was last checked/matched in RAG pipeline
   isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
-  mergedSources?: { title: string; source: string; date: string; excerpt?: string }[]; // Permanent record of all articles/data merged into this note
+  mergedSources?: { title: string; source: string; date: string; excerpt?: string; content?: string }[]; // Permanent record of all articles/data merged into this note
 }
 
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
@@ -202,9 +202,8 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
 
       notesSnap.forEach(doc => {
          const data = doc.data();
-         // Structural Security: ONLY ingest heavily verified nodes approved by Admin Triage OR Global Database explicitly.
-         // Also allow Personal Vault matching if it's related
-         if (data.isVerified === true || data.isStaged === true) {
+         // Structural Security: ONLY match against raw uploads / raw notes (isStaged: true or type: 'file')
+         if (data.isStaged === true || data.type === 'file') {
              const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
              
              let matchCount = 0;
