@@ -920,7 +920,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
+                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim()}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-4 mt-auto">
