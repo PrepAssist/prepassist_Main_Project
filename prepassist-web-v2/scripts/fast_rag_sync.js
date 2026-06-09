@@ -119,8 +119,8 @@ async function runFastSync() {
                     pVaultIndex.query({ vector, topK: 2, filter: { userId: note.userId || "unknown" }, includeMetadata: true })
                 ]);
                 
-                const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.70);
-                const rawVaultMatches = [...(vaultQuery.matches || []), ...(pVaultQuery.matches || [])].filter(m => (m.score || 0) >= 0.70);
+                const affairsResults = (affairsQuery.matches || []).filter(m => (m.score || 0) >= 0.55);
+                const rawVaultMatches = [...(vaultQuery.matches || []), ...(pVaultQuery.matches || [])].filter(m => (m.score || 0) >= 0.55);
                 
                 const combinedRaw = [];
                 // Format matches

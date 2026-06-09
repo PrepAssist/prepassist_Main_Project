@@ -171,7 +171,7 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
       ]);
 
       const updates: UpdatePayload[] = [];
-      const MATCH_THRESHOLD = 0.85; // Require 85% tag match
+      const MATCH_THRESHOLD = 0.50; // Require 50% tag match
       
       affairsSnap.forEach(doc => {
          if (ignoredUpdateIds.includes(doc.id)) return;
