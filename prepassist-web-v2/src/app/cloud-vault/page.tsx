@@ -250,7 +250,7 @@ export default function CloudVaultManager() {
                               {/* Format Typology */}
                               <div className="col-span-4 md:col-span-2 flex flex-col justify-center">
                                  <span className={`self-start px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest border ${note.type === 'file' ? 'bg-white border-slate-200 text-slate-600' : 'bg-slate-800 border-slate-900 text-white'}`}>
-                                    {note.type === 'file' ? 'PDF Blob' : 'Extracted Text'}
+                                    {note.type === 'file' ? (note.fileUrl?.toLowerCase().includes('.docx') ? 'DOCX Blob' : 'PDF Blob') : 'Extracted Text'}
                                  </span>
                               </div>
 
@@ -382,7 +382,7 @@ export default function CloudVaultManager() {
 
                      {/* Content Viewer */}
                      <div className="flex-1 overflow-auto p-6 bg-slate-50/50">
-                        {selectedNote.type === 'file' && selectedNote.fileUrl ? (
+                        {selectedNote.type === 'file' && selectedNote.fileUrl && !selectedNote.fileUrl.toLowerCase().includes('.docx') ? (
                            <div className="w-full h-[60vh] md:h-[70vh] rounded-2xl overflow-hidden border border-slate-200 bg-slate-100">
                               <iframe 
                                  src={selectedNote.fileUrl} 
