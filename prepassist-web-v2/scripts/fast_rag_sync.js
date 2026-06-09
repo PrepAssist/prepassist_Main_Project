@@ -82,6 +82,7 @@ async function runFastSync() {
     console.log("Fetching all notes from Firestore...");
     
     const notesSnap = await db.collection("cloud_notes").get();
+    const allDocsMap = new Map(notesSnap.docs.map(d => [d.id, d.data()]));
     let allMasterNotes = notesSnap.docs
         .map(d => ({ id: d.id, ...d.data() }))
         .filter(n => !n.isStaged && !n.disableUpdates);
@@ -136,6 +137,10 @@ async function runFastSync() {
                     });
                 }
                 for (const res of rawVaultMatches) {
+                    const matchDoc = allDocsMap.get(res.id);
+                    if (!matchDoc || !(matchDoc.isStaged === true || matchDoc.type === 'file')) {
+                        continue;
+                    }
                     const p = res.metadata;
                     if(p) combinedRaw.push({ 
                         title: `[Vault Data] ${p.title || "Data Insight"}`, 
