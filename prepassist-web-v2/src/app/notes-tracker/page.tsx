@@ -310,13 +310,14 @@ export default function NotesTracker() {
           const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
 
-          // Capture merged items for success popup before clearing (include excerpt and full content for expandable cards)
+          // Capture merged items for success popup before clearing (include excerpt, full content, and imageUrl for expandable cards)
           const mergedItems = (noteItem.updatesList || []).map(u => ({ 
               title: u.title, 
               source: u.source, 
               date: u.date, 
               excerpt: u.excerpt,
-              content: u.content || ""
+              content: u.content || "",
+              imageUrl: u.imageUrl || ""
           }));
 
           // Accumulate mergedSources permanently on the note (append to any previous merges)
@@ -1173,7 +1174,7 @@ export default function NotesTracker() {
                                                          Date: {src.date}
                                                       </span>
                                                    </div>
-                                                   <div className="bg-white p-5 rounded-2xl border border-[#D1C8B8] shadow-sm">
+                                                   <div className="bg-white p-5 rounded-2xl border border-[#D1C8B8] shadow-sm mb-4">
                                                       <div className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words font-sans">
                                                          {formatUpdateText(
                                                             isFullOpen ? (src.content || src.excerpt || "") : (src.excerpt || src.content || "")
@@ -1189,6 +1190,25 @@ export default function NotesTracker() {
                                                             {isFullOpen ? "Show Less" : "Read Full Content"}
                                                          </button>
                                                       )}
+                                                   </div>
+
+                                                   {src.imageUrl && !src.imageUrl.toLowerCase().endsWith('.pdf') ? (
+                                                      <div className="mb-4">
+                                                         <img src={src.imageUrl} alt={src.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
+                                                      </div>
+                                                   ) : (
+                                                      (src.source?.toLowerCase().includes("vault") || src.title.includes("[Vault Data]")) && (!src.excerpt || src.excerpt.includes("Note:")) && (
+                                                         <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
+                                                            <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
+                                                               <FileText className="w-6 h-6 text-[#F97316]" />
+                                                            </div>
+                                                            <p className="text-xs font-bold text-[#8B5A2B]">Staged Vault Document</p>
+                                                         </div>
+                                                      )
+                                                   )}
+
+                                                   <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
+                                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {src.source}</span>
                                                    </div>
                                                 </div>
                                              );
