@@ -67,7 +67,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
     if (normalizedTags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(normalizedTags, noteId, note.content);
+       activeUpdates = await checkTopicUpdates(normalizedTags, noteId, note.content, note.ignoredUpdateIds || []);
     }
 
     const finalNote = {
@@ -146,7 +146,7 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
   }
 };
 
-export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string): Promise<UpdatePayload[]> => {
+export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string, ignoredUpdateIds: string[] = []): Promise<UpdatePayload[]> => {
    try {
       if (!tags || tags.length === 0) return [];
 
@@ -174,6 +174,7 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
       const MATCH_THRESHOLD = 0.85; // Require 85% tag match
       
       affairsSnap.forEach(doc => {
+         if (ignoredUpdateIds.includes(doc.id)) return;
          const data = doc.data();
          const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
          
@@ -201,6 +202,7 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
       });
 
       notesSnap.forEach(doc => {
+         if (ignoredUpdateIds.includes(doc.id)) return;
          const data = doc.data();
          // Structural Security: ONLY match against raw uploads / raw notes (isStaged: true or type: 'file')
          if (data.isStaged === true || data.type === 'file') {
