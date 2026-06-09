@@ -268,7 +268,7 @@ export async function POST(req: Request) {
                   const vaultIndex = pinecone.index('knowledge-base');
                   const vaultQuery = await vaultIndex.query({
                      vector,
-                     topK: 2,
+                     topK: 10,
                      includeMetadata: true
                   });
 
@@ -276,7 +276,7 @@ export async function POST(req: Request) {
                   const personalVaultIndex = pinecone.index('cloud-vault');
                   const personalVaultQuery = await personalVaultIndex.query({
                      vector,
-                     topK: 2,
+                     topK: 10,
                      filter: { userId: note.userId || "unknown" },
                      includeMetadata: true
                   });
