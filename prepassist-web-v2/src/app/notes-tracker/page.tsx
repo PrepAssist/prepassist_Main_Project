@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
-import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle } from "lucide-react";
+import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -46,6 +46,46 @@ const parseBoldText = (text: string) => {
          ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
          : p
    );
+};
+
+export const formatNoteTitle = (title: string) => {
+   if (!title) return "Untitled";
+   
+   let cleanTitle = title;
+   let isSystemGenerated = false;
+
+   if (cleanTitle.startsWith("[Extracted] ")) {
+       cleanTitle = cleanTitle.replace("[Extracted] ", "");
+       isSystemGenerated = true;
+   }
+   if (cleanTitle.startsWith("[Vault Data] ")) {
+       cleanTitle = cleanTitle.replace("[Vault Data] ", "");
+       isSystemGenerated = true;
+   }
+   
+   if (cleanTitle.includes("_")) {
+       isSystemGenerated = true;
+   }
+
+   if (isSystemGenerated) {
+       let subject = "";
+       if (cleanTitle.includes(" - ")) {
+           const parts = cleanTitle.split(" - ");
+           subject = parts[1];
+           cleanTitle = parts[0];
+       }
+       cleanTitle = cleanTitle.replace(/[-_]/g, " "); // Replace underscores/dashes with spaces
+       // Title Case
+       cleanTitle = cleanTitle.replace(
+         /\w\S*/g,
+         (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()
+       );
+       if (subject) {
+           cleanTitle = `${cleanTitle} (${subject})`;
+       }
+   }
+   
+   return cleanTitle;
 };
 
 const formatUpdateText = (text: string) => {
@@ -157,6 +197,7 @@ export default function NotesTracker() {
 
   // New States for AI PDF Split
   const [isPdfExtractSplitModalOpen, setIsPdfExtractSplitModalOpen] = useState(false);
+  const [extractedSubjectsAlert, setExtractedSubjectsAlert] = useState<string[] | null>(null);
   const [pdfSplitFile, setPdfSplitFile] = useState<File | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -541,21 +582,20 @@ export default function NotesTracker() {
               title,
               subject,
               categoryType: 'core',
-              type: 'file',
+              type: 'text',
               content,
               fileUrl,
               fileSizeBytes: pdfSplitFile.size,
               sourceUrl: "",
               tags: []
            };
-
            await saveCloudNote(notePayload);
         }
         
         await loadVault();
         setIsPdfExtractSplitModalOpen(false);
         setPdfSplitFile(null);
-        alert("Extraction and Split Successful! Notes mapped to subjects.");
+        setExtractedSubjectsAlert(Object.keys(chunks));
      } catch (err: any) {
         if (err.name === 'AbortError') {
            console.log("Extraction aborted safely.");
@@ -756,7 +796,7 @@ export default function NotesTracker() {
                                
                                <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#F97316] fill-[#F97316] shrink-0" />}
-                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{note.title}</h4>
+                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
@@ -1047,7 +1087,7 @@ export default function NotesTracker() {
                                
                                <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#F97316] fill-[#F97316] shrink-0" />}
-                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{note.title}</h4>
+                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
@@ -1267,7 +1307,7 @@ export default function NotesTracker() {
                    
                    <div className="p-8 border-b border-[#E5E0D8] flex items-start justify-between bg-white shrink-0">
                       <div className="pr-12">
-                         <h2 className="text-3xl font-serif font-black text-[#2A2A2A] mb-3 leading-tight">{viewingNote.title}</h2>
+                         <h2 className="text-3xl font-serif font-black text-[#2A2A2A] mb-3 leading-tight">{formatNoteTitle(viewingNote.title)}</h2>
                          <div className="flex flex-wrap items-center gap-3">
                             <span className="px-3 py-1 bg-[#EEF9F0] text-[#2E4A35] rounded font-bold text-xs uppercase tracking-wider">{viewingNote.subject}</span>
                             <span className="text-sm font-medium text-[#8B5A2B]">{viewingNote.createdAt ? new Date(viewingNote.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric'}) : 'Today'}</span>
@@ -1455,7 +1495,7 @@ export default function NotesTracker() {
                 <motion.div initial={{scale:0.95, y:20}} animate={{scale:1, y:0}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-4xl max-h-[85vh] overflow-hidden shadow-2xl relative flex flex-col border border-[#E5E0D8]">
                     <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
                        <div>
-                          <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-0 leading-tight">{showBlockchainUpdates.title}</h2>
+                          <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-0 leading-tight">{formatNoteTitle(showBlockchainUpdates.title)}</h2>
                           <p className="text-xs font-bold text-[#F97316] uppercase tracking-[0.2em] mb-2 mt-1">Updates Synchronization</p>
                           <p className="text-[11px] font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
                        </div>
@@ -1478,7 +1518,7 @@ export default function NotesTracker() {
                                    
                                    <div className="bg-white p-6 rounded-2xl border border-[#D1C8B8] shadow-sm hover:shadow-md hover:border-[#F97316]/40 transition-all">
                                       <div className="flex justify-between items-start mb-3">
-                                         <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
+                                         <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{formatNoteTitle(update.title)}</h5>
                                          <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                       </div>
                                       <div className="flex items-center gap-2 mb-3">
@@ -1680,6 +1720,33 @@ export default function NotesTracker() {
                       </button>
                    </div>
                 </motion.div>
+             </motion.div>
+          )}
+       </AnimatePresence>
+
+       {/* PDF Extraction Success Modal */}
+       <AnimatePresence>
+          {extractedSubjectsAlert && extractedSubjectsAlert.length > 0 && (
+             <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-6">
+               <motion.div initial={{scale:0.95, y:20}} animate={{scale:1, y:0}} exit={{scale:0.95, y:20}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-md overflow-hidden shadow-2xl relative flex flex-col border border-[#E5E0D8] p-8 text-center">
+                  <div className="w-16 h-16 bg-[#F3EFE9] rounded-full flex items-center justify-center mx-auto mb-4 border border-[#D1C8B8]">
+                     <CheckCircle2 className="w-8 h-8 text-[#10B981]" />
+                  </div>
+                  <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-2">Extraction Complete</h2>
+                  <p className="text-sm font-medium text-[#8B5A2B] mb-6">Your PDF was successfully analyzed. The information was chunked and automatically saved into the following Core Studies in your Tracker:</p>
+                  
+                  <div className="flex flex-wrap gap-2 justify-center mb-8">
+                     {extractedSubjectsAlert.map(subj => (
+                        <span key={subj} className="px-3 py-1.5 bg-[#FDF4ED] text-[#F97316] font-black text-[11px] uppercase tracking-widest rounded-lg border border-[#F97316]/20">
+                           {subj}
+                        </span>
+                     ))}
+                  </div>
+
+                  <button onClick={() => setExtractedSubjectsAlert(null)} className="w-full py-3.5 bg-[#2A2A2A] text-white font-black text-xs uppercase tracking-widest rounded-xl hover:bg-[#F97316] transition-colors shadow-lg shadow-black/10">
+                     Acknowledge
+                  </button>
+               </motion.div>
              </motion.div>
           )}
        </AnimatePresence>
