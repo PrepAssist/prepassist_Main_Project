@@ -304,16 +304,16 @@ export async function POST(req: Request) {
                         !vaultSubject.includes("uncategorized");
 
                      if (!isSubjectMismatch) {
-                        // Check if the matched document is actually a raw note or raw upload (isStaged: true or type: 'file')
+                        // Check if the matched document is actually a raw note (isStaged: true)
                         const matchDoc = rawDocs.find((d: CloudNote) => d.id === res.id);
-                        if (!matchDoc || !(matchDoc.isStaged === true || matchDoc.type === 'file')) {
+                        if (!matchDoc || matchDoc.isStaged !== true) {
                            continue;
                         }
 
                         matchedVault.push({
                            title: `[Vault Data] ${payload.title || payload.metadata?.title || "Data Insight"}`,
                            source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,
-                           date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Synced",
+                           date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Recent",
                            excerpt: payload.content || "[Empty Record]",
                            imageUrl: payload.fileUrl || payload.metadata?.fileUrl,
                            id: res.id,
