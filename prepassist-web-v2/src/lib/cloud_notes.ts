@@ -195,8 +195,7 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
                date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
                excerpt: data.content ? data.content.substring(0, 300) + "..." : "Additional synchronization parameters mapped securely.",
                imageUrl: data.imageUrl || data.fileUrl,
-               id: doc.id,
-               content: data.content || ""
+               id: doc.id
             });
          }
       });
@@ -204,8 +203,8 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
       notesSnap.forEach(doc => {
          if (ignoredUpdateIds.includes(doc.id)) return;
          const data = doc.data();
-         // Structural Security: ONLY match against raw uploads / raw notes (isStaged: true or type: 'file')
-         if (data.isStaged === true || data.type === 'file') {
+         // Structural Security: ONLY match against raw uploads / raw notes (isStaged: true)
+         if (data.isStaged === true) {
              const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
              
              let matchCount = 0;
@@ -231,14 +230,13 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
                      date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
                      excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
                      imageUrl: data.fileUrl || data.imageUrl,
-                     id: doc.id,
-                     content: data.content || ""
+                     id: doc.id
                  });
              }
          }
       });
 
-      return updates;
+      return updates.slice(0, 50); // Hard limit to prevent 1MB Firestore document limit
    } catch(e) {
       return []; // Fail silently preventing UI locking natively
    }

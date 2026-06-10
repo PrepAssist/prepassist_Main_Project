@@ -155,6 +155,10 @@ export default function NotesTracker() {
   const [newCoreSubject, setNewCoreSubject] = useState("");
   const [isAuthLoading, setIsAuthLoading] = useState(true);
 
+  // New States for AI PDF Split
+  const [isPdfExtractSplitModalOpen, setIsPdfExtractSplitModalOpen] = useState(false);
+  const [pdfSplitFile, setPdfSplitFile] = useState<File | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -483,6 +487,87 @@ export default function NotesTracker() {
      }
   };
 
+  const executePdfMultiExtract = async () => {
+     if (!pdfSplitFile) return alert("Select a PDF first.");
+     if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+
+     setIsProcessing(true);
+     setSavingStatus("Analyzing & Chunking PDF by Subject...");
+
+     try {
+        await deductCredit(userId, 3, "AI Multi-Subject PDF Split");
+     } catch (creditErr: any) {
+        setIsProcessing(false);
+        setSavingStatus("");
+        if (creditErr.message === "INSUFFICIENT_CREDITS") setInsufficientCredits(true);
+        else alert("Ledger validation failed.");
+        return;
+     }
+
+     try {
+        const formData = new FormData();
+        formData.append('pdf', pdfSplitFile);
+
+        abortControllerRef.current = new AbortController();
+        const res = await fetch('/api/notes/extract-pdf-split', {
+           method: 'POST',
+           body: formData,
+           signal: abortControllerRef.current.signal
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        
+        const chunks = data.chunks;
+        if (!chunks || Object.keys(chunks).length === 0) {
+           throw new Error("AI could not extract any Core Subject information from this document.");
+        }
+
+        setSavingStatus("Saving Notes to Vault...");
+        
+        let fileUrl = "";
+        try {
+           setSavingStatus("Uploading Source PDF...");
+           fileUrl = await uploadNoteStorage(pdfSplitFile, userId);
+        } catch (uploadErr) {
+           console.warn("Failed to upload physical file, proceeding without it.");
+        }
+
+        for (const subject of Object.keys(chunks)) {
+           const content = chunks[subject];
+           const title = `[Extracted] ${pdfSplitFile.name.split('.')[0]} - ${subject}`;
+           
+           const notePayload: CloudNote = {
+              userId,
+              title,
+              subject,
+              categoryType: 'core',
+              type: 'file',
+              content,
+              fileUrl,
+              fileSizeBytes: pdfSplitFile.size,
+              sourceUrl: "",
+              tags: []
+           };
+
+           await saveCloudNote(notePayload);
+        }
+        
+        await loadVault();
+        setIsPdfExtractSplitModalOpen(false);
+        setPdfSplitFile(null);
+        alert("Extraction and Split Successful! Notes mapped to subjects.");
+     } catch (err: any) {
+        if (err.name === 'AbortError') {
+           console.log("Extraction aborted safely.");
+        } else {
+           alert("PDF Extraction Failed: " + err.message);
+        }
+     } finally {
+        setIsProcessing(false);
+        setSavingStatus("");
+     }
+  };
+
   const saveToTracker = async () => {
       if (!noteTitle || !activeSubject) return alert("Title and explicit subject mapping require parameters.");
       setIsProcessing(true);
@@ -710,7 +795,15 @@ export default function NotesTracker() {
                 ) : (
                    allSubjects.map((group, idx) => (
                    <div key={idx} className="mb-10">
-                      <h3 className="text-sm font-black uppercase tracking-widest text-[#A89F91] mb-4">{group.title}</h3>
+                      <div className="flex items-center justify-between mb-4">
+                         <h3 className="text-sm font-black uppercase tracking-widest text-[#A89F91]">{group.title}</h3>
+                         {group.title === "Core Studies" && (
+                            <button onClick={() => setIsPdfExtractSplitModalOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-[#FDF4ED] hover:bg-[#F97316]/20 border border-[#F97316]/30 text-[#D95F0E] rounded-lg text-xs font-bold transition-all shadow-sm">
+                               <FileText className="w-3.5 h-3.5"/>
+                               Extract PDF
+                            </button>
+                         )}
+                      </div>
                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                          {group.items.length === 0 && group.title === "Optional Mastery" && (
                             <button onClick={() => setIsOptionalModalOpen(true)} className="p-6 bg-[#FDF4ED] border-2 border-dashed border-[#F97316]/30 rounded-2xl flex items-center justify-center gap-3 text-[#F97316] font-bold hover:bg-[#FDFCFB] transition-all min-h-[120px] col-span-full md:col-span-1 shadow-sm">
@@ -1127,6 +1220,44 @@ export default function NotesTracker() {
              </motion.div>
           )}
        </AnimatePresence>
+
+        {/* AI PDF Split Modal */}
+        <AnimatePresence>
+           {isPdfExtractSplitModalOpen && (
+              <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                 <motion.div initial={{scale:0.95}} animate={{scale:1}} exit={{scale:0.95}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+                    <div className="p-6 border-b border-[#E5E0D8] flex items-center justify-between">
+                       <h3 className="text-xl font-serif font-bold text-[#2A2A2A]">AI Multi-Subject PDF Extract</h3>
+                       <button onClick={() => {setIsPdfExtractSplitModalOpen(false); setPdfSplitFile(null);}} className="text-[#8B5A2B] hover:text-[#2A2A2A] transition-colors font-bold text-sm">Close</button>
+                    </div>
+                    <div className="p-8">
+                       <p className="text-sm text-[#8B5A2B]/80 mb-6 font-medium">Upload a comprehensive PDF. The AI will analyze the contents, chunk the data, and automatically map everything into Core Subjects as individual notes.</p>
+                       <div className="bg-[#F3EFE9] rounded-xl p-8 text-center border-2 border-dashed border-[#D1C8B8] mb-6 relative hover:bg-[#FDFCFB] transition-colors">
+                          <input type="file" onChange={(e) => e.target.files && setPdfSplitFile(e.target.files[0])} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" accept=".pdf" />
+                          {pdfSplitFile ? (
+                             <div className="font-bold text-[#8B5A2B] flex flex-col items-center">
+                                <File className="w-10 h-10 mb-2 text-[#F97316]"/>
+                                {pdfSplitFile.name}
+                             </div>
+                          ) : (
+                             <div className="text-[#8B5A2B] font-bold text-sm flex flex-col items-center">
+                                <UploadCloud className="w-10 h-10 mb-2 text-[#2A2A2A]"/>
+                                Click or drag PDF here
+                             </div>
+                          )}
+                       </div>
+                       <button onClick={executePdfMultiExtract} disabled={!pdfSplitFile || isProcessing} className="w-full px-6 py-4 bg-[#F97316] hover:bg-[#D95F0E] text-white rounded-xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-lg shadow-[#F97316]/20">
+                          {isProcessing ? (
+                              <><Loader2 className="animate-spin w-5 h-5"/> {savingStatus || "Processing..."}</>
+                          ) : (
+                              <><FileText className="w-5 h-5"/> Run AI PDF Split Engine (3 Credits)</>
+                          )}
+                       </button>
+                    </div>
+                 </motion.div>
+              </motion.div>
+           )}
+        </AnimatePresence>
 
        {/* View Note Modal */}
        <AnimatePresence>
