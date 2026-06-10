@@ -11,6 +11,46 @@ import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 import { normalizeToHTML } from '@/lib/normalize-content';
 
+export const formatNoteTitle = (title: string) => {
+   if (!title) return "Untitled";
+   
+   let cleanTitle = title;
+   let isSystemGenerated = false;
+
+   if (cleanTitle.startsWith("[Extracted] ")) {
+       cleanTitle = cleanTitle.replace("[Extracted] ", "");
+       isSystemGenerated = true;
+   }
+   if (cleanTitle.startsWith("[Vault Data] ")) {
+       cleanTitle = cleanTitle.replace("[Vault Data] ", "");
+       isSystemGenerated = true;
+   }
+   
+   if (cleanTitle.includes("_")) {
+       isSystemGenerated = true;
+   }
+
+   if (isSystemGenerated) {
+       let subject = "";
+       if (cleanTitle.includes(" - ")) {
+           const parts = cleanTitle.split(" - ");
+           subject = parts[1];
+           cleanTitle = parts[0];
+       }
+       cleanTitle = cleanTitle.replace(/[-_]/g, " "); // Replace underscores/dashes with spaces
+       // Title Case
+       cleanTitle = cleanTitle.replace(
+         /\w\S*/g,
+         (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()
+       );
+       if (subject) {
+           cleanTitle = `${cleanTitle} (${subject})`;
+       }
+   }
+   
+   return cleanTitle;
+};
+
 export default function CloudVaultManager() {
    const [notes, setNotes] = useState<CloudNote[]>([]);
    const [userId, setUserId] = useState<string | null>(null);
@@ -58,9 +98,20 @@ export default function CloudVaultManager() {
          if (note.fileUrl) {
             try {
                if (note.fileUrl.includes("firebasestorage") || note.fileUrl.includes("google")) {
-                  // Attempt standard Firebase delete if it looks like a cloud URL
-                  const fileRef = ref(storage, note.fileUrl);
-                  await deleteObject(fileRef);
+                  // Perform a reference check to see if any other chunks/notes share this file
+                  const { collection, query, where, getDocs } = await import("firebase/firestore");
+                  const { db } = await import("@/lib/firebase");
+                  
+                  const qSameFile = query(collection(db, "cloud_notes"), where("fileUrl", "==", note.fileUrl));
+                  const snap = await getDocs(qSameFile);
+                  
+                  // Only delete the physical file if this is the absolute last note using it
+                  if (snap.docs.length <= 1) {
+                     const fileRef = ref(storage, note.fileUrl);
+                     await deleteObject(fileRef);
+                  } else {
+                     console.log("File is shared by other notes. Skipping physical deletion to preserve access.");
+                  }
                }
             } catch (storageError) {
                console.error("Storage Purge Missed/Skipped:", storageError);
@@ -90,9 +141,9 @@ export default function CloudVaultManager() {
    // Execution Array: Natively combine filter string with sorting schema
    let displayedNotes = [...notes];
    if (categoryFilter === "raw") {
-      displayedNotes = displayedNotes.filter(n => n.isStaged || n.type === 'file');
+      displayedNotes = displayedNotes.filter(n => n.isStaged);
    } else if (categoryFilter === "tracker") {
-      displayedNotes = displayedNotes.filter(n => !n.isStaged && n.type === 'text');
+      displayedNotes = displayedNotes.filter(n => !n.isStaged);
    }
 
    if (sortBy === "size") {
@@ -244,7 +295,7 @@ export default function CloudVaultManager() {
                                     <FileText className="w-5 h-5" />
                                  </div>
                                  <div className="pt-1 overflow-hidden min-w-0">
-                                    <h4 className="font-bold text-slate-900 text-base mb-1 truncate" title={note.title}>{note.title}</h4>
+                                    <h4 className="font-bold text-slate-900 text-base mb-1 truncate" title={formatNoteTitle(note.title)}>{formatNoteTitle(note.title)}</h4>
                                     <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">
                                        <Hash className="w-3 h-3"/> {note.subject}
                                     </span>
@@ -370,7 +421,7 @@ export default function CloudVaultManager() {
                               <FileText className="w-6 h-6" />
                            </div>
                            <div>
-                              <h3 className="font-bold text-slate-900 text-lg mb-1">{selectedNote.title || 'Untitled Node'}</h3>
+                              <h3 className="font-bold text-slate-900 text-lg mb-1">{formatNoteTitle(selectedNote.title) || 'Untitled Node'}</h3>
                               <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-400">
                                  <Hash className="w-3 h-3"/> {selectedNote.subject}
                               </span>

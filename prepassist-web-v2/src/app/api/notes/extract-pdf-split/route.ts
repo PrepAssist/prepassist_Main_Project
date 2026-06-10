@@ -88,7 +88,8 @@ ${extractedText}`;
         model: "openai/gpt-4o-mini",
         messages: [{ role: "user", content: prompt }],
         temperature: 0.1,
-        response_format: { type: "json_object" }
+        response_format: { type: "json_object" },
+        max_tokens: 16000
       })
     });
 
@@ -96,6 +97,16 @@ ${extractedText}`;
     const data = await response.json();
     
     let resultText = data.choices[0]?.message?.content?.trim() || "{}";
+    
+    // Proactively strip markdown code blocks if the AI returned them despite instructions
+    if (resultText.startsWith("```json")) {
+       resultText = resultText.replace(/^```json\s*/i, '');
+       resultText = resultText.replace(/\s*```$/i, '');
+    } else if (resultText.startsWith("```")) {
+       resultText = resultText.replace(/^```\s*/i, '');
+       resultText = resultText.replace(/\s*```$/i, '');
+    }
+    resultText = resultText.trim();
     
     let chunks = {};
     try {
