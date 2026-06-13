@@ -14,6 +14,7 @@ function DashboardContent() {
   const [userName, setUserName] = useState<string>("User");
   const [userId, setUserId] = useState<string | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [weeklyStudyData, setWeeklyStudyData] = useState<{ dateStr: string, studyMinutes: number }[]>([]);
   
   // Flashcard Constraints
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
@@ -36,6 +37,17 @@ function DashboardContent() {
         if (user) {
            setUserName(user.displayName || user.email?.split("@")[0] || "User");
            setUserId(user.uid);
+           
+           try {
+              const { collection, getDocs, query, orderBy, limit } = await import("firebase/firestore");
+              const { db } = await import("@/lib/firebase");
+              const q = query(collection(db, "users", user.uid, "daily_stats"), orderBy("dateStr", "desc"), limit(7));
+              const snap = await getDocs(q);
+              const data = snap.docs.map(d => ({ dateStr: d.id, studyMinutes: d.data().studyMinutes || 0 }));
+              setWeeklyStudyData(data);
+           } catch(e) {
+              console.error(e);
+           }
         }
      };
      fetchUser();
@@ -121,6 +133,78 @@ function DashboardContent() {
                   </div>
                </div>
             )}
+
+            {/* Study Minutes Widget */}
+            <div className="mb-12">
+               <div className="flex items-center gap-3 mb-6">
+                  <Activity className="w-5 h-5 text-indigo-500" />
+                  <h3 className="text-xl font-black text-[#2A2A2A] font-serif tracking-tight">This week</h3>
+               </div>
+               <div className="bg-[#FDFBF7] border border-[#D1C8B8] rounded-[2rem] p-8 max-w-sm shadow-sm relative overflow-hidden">
+                  <div className="flex items-start justify-between mb-8">
+                     <div>
+                        <div className="text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">Study Time</div>
+                        <div className="text-4xl font-black text-[#2A2A2A] tracking-tight flex items-baseline gap-1">
+                           {(() => {
+                              const chartData = [];
+                              const days = ["S", "M", "T", "W", "T", "F", "S"];
+                              const today = new Date();
+                              for (let i = 6; i >= 0; i--) {
+                                 const d = new Date(today);
+                                 d.setDate(d.getDate() - i);
+                                 const dateStr = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
+                                 const found = weeklyStudyData?.find(w => w.dateStr === dateStr);
+                                 chartData.push({ label: days[d.getDay()], value: found ? found.studyMinutes : 0, isToday: i === 0 });
+                              }
+                              const totalMins = chartData.reduce((s, d) => s + d.value, 0);
+                              const hrs = Math.floor(totalMins / 60);
+                              const mins = totalMins % 60;
+                              return (
+                                 <>
+                                    {hrs > 0 ? `${hrs}h ` : ""}
+                                    {mins}
+                                    <span className="text-lg font-bold text-slate-400 ml-1">{hrs > 0 ? "m" : "min"}</span>
+                                 </>
+                              );
+                           })()}
+                        </div>
+                     </div>
+                     <div className="bg-emerald-500/10 text-emerald-600 font-bold text-xs px-3 py-1.5 rounded-full flex items-center gap-1">
+                        <Activity className="w-3 h-3" /> Active
+                     </div>
+                  </div>
+                  
+                  <div className="flex items-end justify-between h-32 gap-2">
+                     {(() => {
+                        const chartData = [];
+                        const days = ["S", "M", "T", "W", "T", "F", "S"];
+                        const today = new Date();
+                        for (let i = 6; i >= 0; i--) {
+                           const d = new Date(today);
+                           d.setDate(d.getDate() - i);
+                           const dateStr = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
+                           const found = weeklyStudyData?.find(w => w.dateStr === dateStr);
+                           chartData.push({ label: days[d.getDay()], value: found ? found.studyMinutes : 0, isToday: i === 0 });
+                        }
+                        const maxVal = Math.max(...chartData.map(w => w.value));
+                        return chartData.map((d, i) => {
+                           const h = Math.max(8, maxVal === 0 ? 8 : (d.value / maxVal) * 100);
+                           return (
+                              <div key={i} className="flex flex-col items-center gap-3 w-full">
+                                 <div className="w-full h-full flex items-end justify-center">
+                                    <div 
+                                       className={`w-full rounded-md transition-all ${d.isToday ? 'bg-indigo-500' : 'bg-slate-200/60'}`}
+                                       style={{ height: `${h}%`, minHeight: '8px' }}
+                                    />
+                                 </div>
+                                 <span className={`text-[10px] font-bold ${d.isToday ? 'text-indigo-500' : 'text-slate-400'}`}>{d.label}</span>
+                              </div>
+                           );
+                        });
+                     })()}
+                  </div>
+               </div>
+            </div>
 
             {/* Flash Card Matrix */}
             {flashcards.length > 0 && (

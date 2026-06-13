@@ -83,10 +83,28 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
       const cleanedOutput = rawOutput.replace(/```json/g, '').replace(/```/g, '').trim();
       const verified = JSON.parse(cleanedOutput);
 
-      return verified.map((v: { id: number; snippet: string }) => ({
-         ...potentialMatches[v.id],
-         excerpt: v.snippet
-      }));
+      const uniqueIndexes = new Set<number>();
+      const finalVerified: UpdatePayload[] = [];
+
+      for (const v of verified) {
+         if (typeof v.id === 'number' && v.id >= 0 && v.id < potentialMatches.length) {
+            if (!uniqueIndexes.has(v.id)) {
+               uniqueIndexes.add(v.id);
+               finalVerified.push({
+                  ...potentialMatches[v.id],
+                  excerpt: v.snippet
+               });
+            } else {
+               // Append snippet to existing match if AI returned multiple facts for the same source
+               const existingIndex = finalVerified.findIndex(x => x.id === potentialMatches[v.id].id);
+               if (existingIndex !== -1) {
+                  finalVerified[existingIndex].excerpt += " " + v.snippet;
+               }
+            }
+         }
+      }
+
+      return finalVerified;
    } catch (e) {
       console.error("[AI Verification Failed]", e);
       return potentialMatches.slice(0, 3);
@@ -159,12 +177,23 @@ export async function POST(req: Request) {
       // 1. Are NOT staged (raw vault notes are skipped)
       // 2. Have NOT disabled updates (student opt-out)
       // 3. Do NOT already have unread pending updates (don't overwrite what student hasn't acted on)
-      // 4. Have NOT already been processed in the current session (lastRAGSyncDate < sessionStartTime)
-      // 5. Need RAG sync (either have never been RAG-synced, or last RAG sync is older than last vectorization/modification)
       // → New notes and notes where student already ignored/merged will always be picked up
+      const twentyFourHoursAgo = Date.now() - 24 * 60 * 60 * 1000;
       const allMasterNotes = rawDocs
          .filter((n: CloudNote) => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
-         .filter((n: CloudNote) => !n.lastRAGSyncDate || n.lastRAGSyncDate < (n.lastSyncDate || 0))
+         .filter((n: CloudNote) => {
+            // If the sync is triggered manually (by an admin or user), bypass the time limits!
+            if (trigger === 'manual') return true;
+            
+            // If never synced, run it
+            if (!n.lastRAGSyncDate) return true;
+            // If the note was modified since last RAG sync, run it
+            if (n.lastRAGSyncDate < (n.lastSyncDate || 0)) return true;
+            // If it has been more than 24 hours since the last RAG sync, run it to discover new data
+            if (n.lastRAGSyncDate < twentyFourHoursAgo) return true;
+            // Otherwise, skip
+            return false;
+         })
          .filter((n: CloudNote) => !(n.lastRAGSyncDate && n.lastRAGSyncDate >= sessionStartTime))
          .sort((a: CloudNote, b: CloudNote) => (a.lastRAGSyncDate || 0) - (b.lastRAGSyncDate || 0));
 
@@ -281,8 +310,14 @@ export async function POST(req: Request) {
                      includeMetadata: true
                   });
 
-                  const rawVaultMatches = [...(vaultQuery.matches || []), ...(personalVaultQuery.matches || [])];
-                  const vaultResults = rawVaultMatches.filter(m => (m.score || 0) >= 0.55);
+                  const rawVaultMatches = [
+                     ...(vaultQuery.matches || []).map(m => ({ ...m, isGlobal: true })),
+                     ...(personalVaultQuery.matches || []).map(m => ({ ...m, isGlobal: false }))
+                  ];
+                  const vaultResults = rawVaultMatches.filter(m => {
+                     if (!m.isGlobal) return (m.score || 0) >= 0.30; // Highly permissive for Personal Vault
+                     return (m.score || 0) >= 0.55;
+                  });
 
                   for (const res of vaultResults) {
                      if (res.id === note.id) continue;
@@ -298,27 +333,42 @@ export async function POST(req: Request) {
                      const vaultSubject = (payload.subject || payload.metadata?.subject || "").toLowerCase().trim();
 
                      // STRICT SUBJECT ENFORCEMENT
-                     const isSubjectMismatch = noteSubject && vaultSubject &&
+                     let isSubjectMismatch = noteSubject && vaultSubject &&
                         noteSubject !== vaultSubject &&
                         !noteSubject.includes("uncategorized") &&
                         !vaultSubject.includes("uncategorized");
+                        
+                     // Bypass strict subject mismatch for Personal Vault to ensure user's data surfaces
+                     if (!res.isGlobal) {
+                        isSubjectMismatch = false;
+                     }
 
                      if (!isSubjectMismatch) {
-                        // Check if the matched document is actually a raw note (isStaged: true)
-                        const matchDoc = rawDocs.find((d: CloudNote) => d.id === res.id);
-                        if (!matchDoc || matchDoc.isStaged !== true) {
-                           continue;
+                        // For Personal Vault, ensure it is actually a raw note (isStaged: true)
+                        if (!res.isGlobal) {
+                           const matchDoc = rawDocs.find((d: CloudNote) => d.id === res.id);
+                           if (!matchDoc) {
+                              console.log(`[RAG DEBUG] Skipping ${res.id} - not found in rawDocs`);
+                              continue;
+                           }
+                           if (matchDoc.isStaged !== true) {
+                              console.log(`[RAG DEBUG] Skipping ${res.id} - isStaged is not true`);
+                              continue;
+                           }
                         }
 
+                        console.log(`[RAG DEBUG] MATCHED VAULT! ${payload.title}`);
                         matchedVault.push({
-                           title: `[Vault Data] ${payload.title || payload.metadata?.title || "Data Insight"}`,
-                           source: `[Cloud Vault] ${payload.source || payload.metadata?.source || "User Data"}`,
+                           title: res.isGlobal ? `[Global Vault] ${payload.title || payload.metadata?.title || "Data Insight"}` : `[Personal Vault] ${payload.title || payload.metadata?.title || "Data Insight"}`,
+                           source: res.isGlobal ? `[Knowledge Base] ${payload.source || payload.metadata?.source || "Global Data"}` : `[My Raw Notes] ${payload.source || payload.metadata?.source || "User Upload"}`,
                            date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Recent",
                            excerpt: payload.content || "[Empty Record]",
                            imageUrl: payload.fileUrl || payload.metadata?.fileUrl,
                            id: res.id,
                            content: payload.content || ""
                         });
+                     } else {
+                        console.log(`[RAG DEBUG] Skipping ${res.id} due to Subject Mismatch (Note: ${noteSubject}, Vault: ${vaultSubject})`);
                      }
                   }
 
