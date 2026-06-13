@@ -1,5 +1,5 @@
 import { db, storage } from "./firebase";
-import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch, onSnapshot } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { getAuthToken } from "@/lib/auth";
 
@@ -144,6 +144,23 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
     console.error("Cloud Vault Fetch Error:", error);
     throw error;
   }
+};
+
+export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[]) => void): (() => void) => {
+  const q = query(collection(db, "cloud_notes"), where("userId", "==", userId));
+  const unsubscribe = onSnapshot(q, (snap: any) => {
+    const existing: CloudNote[] = [];
+    snap.forEach((doc: any) => {
+      existing.push(doc.data() as CloudNote);
+    });
+    const sorted = existing.sort((a, b) => {
+      const timeA = typeof a.createdAt === 'number' ? a.createdAt : 0;
+      const timeB = typeof b.createdAt === 'number' ? b.createdAt : 0;
+      return timeB - timeA;
+    });
+    callback(sorted);
+  });
+  return unsubscribe;
 };
 
 export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string, ignoredUpdateIds: string[] = []): Promise<UpdatePayload[]> => {

@@ -71,12 +71,22 @@ function normalizeQuestions(rawQuestions: any[]): any[] {
 
 export async function POST(req: Request) {
   try {
-    const formData = await req.formData();
-    const file = formData.get("pdf") as File | null;
-    const languageOption = formData.get("language") as string || "English";
-    
-    if (!file) return NextResponse.json({ error: "Missing PDF." }, { status: 400 });
-    const buffer = Buffer.from(await file.arrayBuffer());
+    let buffer: Buffer;
+    let languageOption = "English";
+
+    const contentType = req.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const json = await req.json();
+      if (!json.pdfBase64) return NextResponse.json({ error: "Missing pdfBase64." }, { status: 400 });
+      buffer = Buffer.from(json.pdfBase64, "base64");
+      if (json.language) languageOption = json.language;
+    } else {
+      const formData = await req.formData();
+      const file = formData.get("pdf") as File | null;
+      if (formData.has("language")) languageOption = formData.get("language") as string;
+      if (!file) return NextResponse.json({ error: "Missing PDF." }, { status: 400 });
+      buffer = Buffer.from(await file.arrayBuffer());
+    }
     
     const pdfHash = crypto.createHash('sha256').update(buffer).digest('hex');
 

@@ -80,10 +80,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      syncNotifications();
      window.addEventListener('dashboard_notifs_read', syncNotifications);
      
+     // Study time tracker
+     const studyInterval = setInterval(async () => {
+        if (auth.currentUser && document.visibilityState === "visible") {
+           try {
+              const { doc, setDoc, increment } = await import("firebase/firestore");
+              const today = new Date();
+              const dateStr = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, '0') + "-" + String(today.getDate()).padStart(2, '0');
+              const docRef = doc(db, "users", auth.currentUser.uid, "daily_stats", dateStr);
+              await setDoc(docRef, {
+                 studyMinutes: increment(1),
+                 updatedAt: Date.now(),
+                 dateStr
+              }, { merge: true });
+           } catch(e) {
+              console.error("Failed to sync study minutes:", e);
+           }
+        }
+     }, 60000);
+
      return () => {
         window.removeEventListener('dashboard_notifs_read', syncNotifications);
         unsubscribeAuth();
         if (unsub) unsub();
+        clearInterval(studyInterval);
      };
   }, []); 
 

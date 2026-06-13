@@ -11,7 +11,7 @@ import { normalizeToHTML } from '@/lib/normalize-content';
 
 import { getCurrentUser } from "@/lib/auth";
 import { 
-  CloudNote, fetchCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
+  CloudNote, fetchCloudNotes, subscribeCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
 import { deductCredit } from "@/lib/credits";
@@ -224,8 +224,13 @@ export default function NotesTracker() {
   }, []);
 
   useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
     if (userId) {
-       loadVault();
+       setIsLoading(true);
+       unsubscribe = subscribeCloudNotes(userId, (dbNotes) => {
+          setNotes(dbNotes.filter(n => !n.isStaged));
+          setIsLoading(false);
+       });
        const storedOpt = localStorage.getItem(`local_optional_${userId}`);
        if (storedOpt) setOptionalSubject(storedOpt);
        
@@ -234,18 +239,13 @@ export default function NotesTracker() {
           try { setCustomCoreSubjects(JSON.parse(storedCore)); } catch(e) {}
        }
     }
+    return () => {
+       if (unsubscribe) unsubscribe();
+    };
   }, [userId]);
 
   const loadVault = async () => {
-    setIsLoading(true);
-    try {
-      const dbNotes = (await fetchCloudNotes(userId)).filter(n => !n.isStaged);
-      setNotes(dbNotes);
-    } catch(e) {
-      console.error(e);
-    } finally {
-      setIsLoading(false);
-    }
+    // Legacy support for non-reactive triggers, intentionally blanked.
   };
 
   const getNotesForSubject = (subject: string | null) => {
