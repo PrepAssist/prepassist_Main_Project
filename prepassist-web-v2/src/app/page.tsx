@@ -312,7 +312,7 @@ export default function Home() {
             <div className="max-w-7xl mx-auto px-6 mt-32 flex flex-col md:flex-row items-center justify-between border-t border-slate-200 pt-8 text-sm font-semibold text-slate-500">
                <p>© {currentYear} PrepAssist Cloud. All architecture reserved.</p>
                <div className="flex items-center gap-6 mt-4 md:mt-0">
-                  <span className="hover:text-slate-800 cursor-pointer transition-colors">Privacy Paradigm</span>
+                  <Link href="/privacy" className="hover:text-slate-800 transition-colors">Privacy Policy</Link>
                   <span className="hover:text-slate-800 cursor-pointer transition-colors">Terms of Service</span>
                   <Link href="/admin/login" className="hover:text-indigo-600 transition-colors">Admin Gateway</Link>
                </div>
