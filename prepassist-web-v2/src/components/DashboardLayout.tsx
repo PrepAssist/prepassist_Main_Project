@@ -112,7 +112,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      router.push("/");
   };
 
-  const publicRoutes = ["/", "/login", "/pricing"];
+  const publicRoutes = ["/", "/login", "/pricing", "/privacy"];
   if (publicRoutes.includes(pathname) || pathname.startsWith("/admin")) {
      return <>{children}</>;
   }
