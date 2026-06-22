@@ -1,7 +1,7 @@
 import { db, storage } from "./firebase";
 import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
-import { getAuthToken } from "@/lib/auth";
+import { auth } from "./firebase";
 
 // Foundational UPSC Classification Nodes
 export const CORE_SUBJECTS = ["Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology"];
@@ -88,7 +88,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
 
     // Asynchronously trigger server-side Pinecone vectorization and sync in the background
     try {
-      getAuthToken().then((token) => {
+      auth.currentUser?.getIdToken().then((token) => {
         if (token) {
           fetch('/api/notes/vectorize', {
             method: 'POST',
