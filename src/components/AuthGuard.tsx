@@ -14,7 +14,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
   // The explicitly public pages that completely bypass Authentication locking rules natively.
-  const publicRoutes = ["/", "/login", "/admin/login", "/pricing"];
+  const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy", "/terms"];
 
   useEffect(() => {
     const isAdminPath = pathname.startsWith("/admin");
