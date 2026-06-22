@@ -2,16 +2,20 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { auth, db } from "@/lib/firebase";
-import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
 import { Loader2 } from "lucide-react";
 import { isAdminEmail } from "@/lib/rbac";
+import { doc, getDoc } from "firebase/firestore";
+import { db, auth, adminAuth, adminDb } from "@/lib/firebase";
+import { onAuthStateChanged, User } from "firebase/auth";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() || "";
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
+  const [adminAuthResolved, setAdminAuthResolved] = useState(false);
 
   // Normalize pathname by removing trailing slash if it exists
   const normalizedPathname = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
@@ -20,58 +24,71 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy", "/terms"];
 
   useEffect(() => {
-    const isAdminPath = pathname.startsWith("/admin");
-    
-    // Completely delegate Administrative route protection to the dedicated AdminLayout 
-    // to prevent session collision between student (auth) and admin (adminAuth) instances.
-    if (isAdminPath) {
-        setIsAuthenticated(true); 
-        return;
-    }
-
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-       if (user) {
-          const email = user.email;
-          let userIsAdmin = isAdminEmail(email);
-
-          // Structural Segregation check for Admin paths
-          if (isAdminPath && !userIsAdmin && pathname !== "/admin/login") {
-             try {
-                const userDoc = await getDoc(doc(db, "users", user.uid));
-                if (userDoc.exists() && userDoc.data()?.role === "admin") {
-                   userIsAdmin = true;
-                }
-             } catch (e) {
-                console.error("Firebase Role Check failed on guard payload");
-             }
-
-             if (!userIsAdmin) {
-                router.push("/admin/login");
-                return;
-             }
-          }
-          
-          if (pathname === "/admin/login" && userIsAdmin) {
-             router.push("/admin");
-             return;
-          }
-          
-          setIsAuthenticated(true);
-       } else {
-          setIsAuthenticated(false);
-          if (!publicRoutes.includes(normalizedPathname)) {
-             if (isAdminPath) {
-                router.push("/admin/login");
-             } else {
-                router.push("/login");
-             }
-          }
-       }
+    const unsubAuth = onAuthStateChanged(auth, (u) => {
+       setUser(u);
+       setAuthResolved(true);
     });
+    const unsubAdmin = onAuthStateChanged(adminAuth, (u) => {
+       setAdminUser(u);
+       setAdminAuthResolved(true);
+    });
+    return () => { unsubAuth(); unsubAdmin(); };
+  }, []);
 
-    return () => unsubscribe();
-  }, [pathname, router]);
+  useEffect(() => {
+    if (!authResolved || !adminAuthResolved) return;
 
+    const checkAccess = async () => {
+      const isPublic = publicRoutes.includes(normalizedPathname);
+      const isAdminRoute = pathname.startsWith("/admin");
+
+      if (isAdminRoute) {
+        if (pathname === "/admin/login") {
+           if (adminUser) {
+              router.push("/admin");
+              setIsAuthenticated(true);
+           }
+           return;
+        }
+
+        if (adminUser) {
+           let userIsAdmin = isAdminEmail(adminUser.email);
+           if (!userIsAdmin) {
+             try {
+                const userDoc = await getDoc(doc(adminDb, "users", adminUser.uid));
+                if (userDoc.exists() && userDoc.data()?.role === "admin") {
+                  userIsAdmin = true;
+                }
+             } catch (e) {}
+           }
+           
+           if (!userIsAdmin) {
+             router.push("/admin/login");
+             setIsAuthenticated(false);
+           } else {
+             setIsAuthenticated(true);
+           }
+        } else {
+           if (!isPublic) {
+             router.push("/admin/login");
+             setIsAuthenticated(false);
+           }
+        }
+      } else {
+        // Non-admin route
+        if (user) {
+           setIsAuthenticated(true);
+        } else {
+           if (!isPublic) {
+             router.push("/login");
+             setIsAuthenticated(false);
+           }
+        }
+      }
+    };
+
+    checkAccess();
+  }, [pathname, user, adminUser, authResolved, adminAuthResolved, router]);
 
   // Pass-through explicitly if route is inherently public natively (Landing Page / Login Page)
   if (publicRoutes.includes(normalizedPathname)) {
