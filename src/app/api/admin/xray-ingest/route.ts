@@ -31,16 +31,20 @@ export async function POST(req: Request) {
       const { pinecone } = await import('@/lib/pinecone');
       const index = pinecone.index('reference-materials');
 
-      await index.upsert([{
-          id: crypto.randomUUID(),
-          values: vector,
-          metadata: {
-              content: text,
-              subject: subject.toLowerCase(),
-              timestamp: new Date().toISOString(),
-              type: 'reference_material'
-          }
-      }]);
+      await index.upsert({
+          records: [
+              {
+                  id: crypto.randomUUID(),
+                  values: vector,
+                  metadata: {
+                      content: text,
+                      subject: subject.toLowerCase(),
+                      timestamp: new Date().toISOString(),
+                      type: 'reference_material'
+                  }
+              }
+          ]
+      });
 
       return NextResponse.json({ success: true, message: "Text Matrix Successfully Appended to Pinecone Global Memory Array." });
 

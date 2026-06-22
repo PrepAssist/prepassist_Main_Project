@@ -29,6 +29,9 @@ export async function POST(req: Request) {
     }
 
     const noteData = noteSnap.data();
+    if (!noteData) {
+      return NextResponse.json({ error: "Note data is corrupt." }, { status: 500 });
+    }
 
     // Structural Security: strictly enforce user matches owner of note
     if (noteData.userId !== authenticatedUserId) {

@@ -15,16 +15,20 @@ export async function POST(req: Request) {
     // 2. Inject Context string and its semantic vector explicitly into the Pinecone Vault
     const { pinecone } = await import('@/lib/pinecone');
     const index = pinecone.index('reference-materials');
-    await index.upsert([{
-        id: crypto.randomUUID(),
-        values: vector,
-        metadata: {
-            content: text,
-            source: sourceName || "Direct RAG Inject",
-            timestamp: new Date().toISOString(),
-            type: 'knowledge_base'
-        }
-    }]);
+    await index.upsert({
+        records: [
+            {
+                id: crypto.randomUUID(),
+                values: vector,
+                metadata: {
+                    content: text,
+                    source: sourceName || "Direct RAG Inject",
+                    timestamp: new Date().toISOString(),
+                    type: 'knowledge_base'
+                }
+            }
+        ]
+    });
 
     return NextResponse.json({ success: true, message: "Fact securely vectorized and stored in Pinecone Vault." });
 
