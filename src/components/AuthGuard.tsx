@@ -13,6 +13,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "";
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
+  // Normalize pathname by removing trailing slash if it exists
+  const normalizedPathname = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+
   // The explicitly public pages that completely bypass Authentication locking rules natively.
   const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy", "/terms"];
 
@@ -56,7 +59,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
           setIsAuthenticated(true);
        } else {
           setIsAuthenticated(false);
-          if (!publicRoutes.includes(pathname)) {
+          if (!publicRoutes.includes(normalizedPathname)) {
              if (isAdminPath) {
                 router.push("/admin/login");
              } else {
@@ -71,13 +74,13 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
 
   // Pass-through explicitly if route is inherently public natively (Landing Page / Login Page)
-  if (publicRoutes.includes(pathname)) {
+  if (publicRoutes.includes(normalizedPathname)) {
       return <>{children}</>;
   }
 
   // Awaiting validation sequence securely. Prevents DOM-flash exposing locked features.
   // We explicitly show the Loader when auth is missing or redirecting, to prevent Next.js Router destruction by null returns.
-  if (isAuthenticated === null || (!isAuthenticated && !publicRoutes.includes(pathname))) {
+  if (isAuthenticated === null || (!isAuthenticated && !publicRoutes.includes(normalizedPathname))) {
       return (
          <div className="min-h-screen bg-[#020617] flex flex-col justify-center items-center">
             <Loader2 className="w-12 h-12 text-indigo-500 animate-spin mb-4" />
