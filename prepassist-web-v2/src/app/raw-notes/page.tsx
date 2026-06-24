@@ -101,10 +101,10 @@ export default function RawNotesPage() {
            f.name.endsWith('.pdf') || f.name.endsWith('.doc') || f.name.endsWith('.docx') || f.type.startsWith('image/')
         );
         
-        const oversized = incoming.filter(f => f.size > 4 * 1024 * 1024);
+        const oversized = incoming.filter(f => f.size > 100 * 1024 * 1024);
         if (oversized.length > 0) {
-           alert(`Vercel limits uploads to 4MB. Skipped ${oversized.length} oversized document(s).`);
-           incoming = incoming.filter(f => f.size <= 4 * 1024 * 1024);
+           alert(`System limits uploads to 100MB. Skipped ${oversized.length} oversized document(s).`);
+           incoming = incoming.filter(f => f.size <= 100 * 1024 * 1024);
         }
         
         setStagedFiles(prev => [...prev, ...incoming]);
@@ -117,10 +117,10 @@ export default function RawNotesPage() {
            f.name.endsWith('.pdf') || f.name.endsWith('.doc') || f.name.endsWith('.docx') || f.type.startsWith('image/')
         );
 
-        const oversized = incoming.filter(f => f.size > 4 * 1024 * 1024);
+        const oversized = incoming.filter(f => f.size > 100 * 1024 * 1024);
         if (oversized.length > 0) {
-           alert(`Vercel limits uploads to 4MB. Skipped ${oversized.length} oversized document(s).`);
-           incoming = incoming.filter(f => f.size <= 4 * 1024 * 1024);
+           alert(`System limits uploads to 100MB. Skipped ${oversized.length} oversized document(s).`);
+           incoming = incoming.filter(f => f.size <= 100 * 1024 * 1024);
         }
 
         setStagedFiles(prev => [...prev, ...incoming]);
