@@ -115,14 +115,14 @@ export default function Home() {
 
 
         {/* Brand Banner */}
-        <section className="w-full py-16 border-y border-slate-200 flex flex-col items-center justify-center text-center -mt-10 mb-32 bg-white">
+        <section className="w-full py-16 flex flex-col items-center justify-center text-center -mt-10 mb-32">
             <p className="text-sm font-black uppercase tracking-widest text-slate-400 mb-8">Trusted by serious UPSC Aspirants & Rankers</p>
             <div className="flex flex-wrap items-center justify-center gap-8 md:gap-16 opacity-60">
-               <ShieldCheck className="w-8 h-8 text-slate-400" />
-               <Network className="w-8 h-8 text-slate-400" />
-               <BrainCircuit className="w-8 h-8 text-slate-400" />
-               <Target className="w-8 h-8 text-slate-400" />
-               <Database className="w-8 h-8 text-slate-400" />
+               <ShieldCheck className="w-12 h-12 text-slate-400" />
+               <Network className="w-12 h-12 text-slate-400" />
+               <BrainCircuit className="w-12 h-12 text-slate-400" />
+               <Target className="w-12 h-12 text-slate-400" />
+               <Database className="w-12 h-12 text-slate-400" />
             </div>
         </section>
 
