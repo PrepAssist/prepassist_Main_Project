@@ -15,31 +15,43 @@ export async function POST(req: Request) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    let finalBuffer = buffer;
-
-    // Proactive XRef Reconstruction Engine
-    // pdf-lib natively sanitizes and rebuilds complex or broken XRef headers inside the PDF
-    try {
-       const { PDFDocument } = await import('pdf-lib');
-       const tempDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
-       const rebuiltBytes = await tempDoc.save();
-       finalBuffer = Buffer.from(rebuiltBytes);
-    } catch (rebuildErr) {
-       console.warn("PDF-lib reconstruction skipped:", rebuildErr);
+    const { getPdfCache, setPdfCache } = await import('@/lib/pdf-cache');
+    const cachedMarkdown = await getPdfCache(buffer, 'ai_markdown');
+    if (cachedMarkdown) {
+        return NextResponse.json({ text: cachedMarkdown });
     }
 
-    const PDFParser = (await import("pdf2json")).default;
-    let extractedText = await new Promise<string>((resolve, reject) => {
-       const pdfParser = new PDFParser(null, true);
-       pdfParser.on("pdfParser_dataError", (errData: any) => reject(errData.parserError));
-       pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
-       
-       // Run extraction on the chemically cleaned and structurally repaired binary
-       pdfParser.parseBuffer(finalBuffer);
-    });
+    let extractedText = await getPdfCache(buffer, 'raw_text');
+    
+    if (!extractedText) {
+        let finalBuffer = buffer;
 
-    if (!extractedText || extractedText.trim().length < 50) {
-       throw new Error("No readable text found. Ensure the PDF is not purely scanned images without OCR.");
+        // Proactive XRef Reconstruction Engine
+        // pdf-lib natively sanitizes and rebuilds complex or broken XRef headers inside the PDF
+        try {
+           const { PDFDocument } = await import('pdf-lib');
+           const tempDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+           const rebuiltBytes = await tempDoc.save();
+           finalBuffer = Buffer.from(rebuiltBytes);
+        } catch (rebuildErr) {
+           console.warn("PDF-lib reconstruction skipped:", rebuildErr);
+        }
+
+        const PDFParser = (await import("pdf2json")).default;
+        extractedText = await new Promise<string>((resolve, reject) => {
+           const pdfParser = new PDFParser(null, true);
+           pdfParser.on("pdfParser_dataError", (errData: any) => reject(errData.parserError));
+           pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
+           
+           // Run extraction on the chemically cleaned and structurally repaired binary
+           pdfParser.parseBuffer(finalBuffer);
+        });
+
+        if (!extractedText || extractedText.trim().length < 50) {
+           throw new Error("No readable text found. Ensure the PDF is not purely scanned images without OCR.");
+        }
+        
+        await setPdfCache(buffer, 'raw_text', extractedText);
     }
 
     if (extractedText.length > 400000) {
@@ -88,6 +100,7 @@ ${extractedText}`;
     
     const resultText = data.choices[0]?.message?.content?.trim() || "";
     
+    await setPdfCache(buffer, 'ai_markdown', resultText);
     return NextResponse.json({ text: resultText });
       
   } catch (err: any) {

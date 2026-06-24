@@ -59,21 +59,32 @@ export async function POST(req: Request) {
 
     if (isPdf || isImage) {
       try {
-         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-         const prompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
+         const { getPdfCache, setPdfCache } = await import('@/lib/pdf-cache');
+         const cachedRawText = await getPdfCache(buffer, 'raw_text');
          
-         const mimeType = isPdf ? "application/pdf" : file.type;
+         if (cachedRawText && cachedRawText.trim().length > 50) {
+             extractedText = cachedRawText;
+         } else {
+             const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+             const prompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
+             
+             const mimeType = isPdf ? "application/pdf" : file.type;
 
-         const config = {
-            inlineData: {
-               data: buffer.toString("base64"),
-               mimeType: mimeType
-            }
-         };
-         
-         // Fix: Ensure Part array exact mappings
-         const result = await model.generateContent([{ text: prompt }, config]);
-         extractedText = result.response.text();
+             const config = {
+                inlineData: {
+                   data: buffer.toString("base64"),
+                   mimeType: mimeType
+                }
+             };
+             
+             // Fix: Ensure Part array exact mappings
+             const result = await model.generateContent([{ text: prompt }, config]);
+             extractedText = result.response.text();
+             
+             if (extractedText && extractedText.trim().length > 50) {
+                 await setPdfCache(buffer, 'raw_text', extractedText);
+             }
+         }
       } catch (e: any) {
          console.error("Multimodal Extraction Error:", e);
          extractedText = "Fallback: Document Extraction Native Engine Failed.";
