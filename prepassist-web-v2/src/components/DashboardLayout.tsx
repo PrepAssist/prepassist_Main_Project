@@ -170,7 +170,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       {/* Sidebar Navigation Matrix */}
       <aside className={`fixed left-0 top-0 h-screen w-72 bg-gradient-to-br from-indigo-900 via-purple-900 to-indigo-950 backdrop-blur-3xl border-r border-white/5 flex flex-col z-50 shadow-[20px_0_50px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-in-out ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
         <div className="h-20 flex items-center justify-between px-6 border-b border-white/5 bg-transparent shrink-0">
-           <Link href="/dashboard" className="flex items-center justify-center bg-white px-2.5 py-1.5 rounded-xl hover:scale-105 transition-all duration-300 shadow-sm border border-white/10 inline-block mt-2" onClick={() => setIsSidebarOpen(false)}>
+           <Link href="/dashboard" className="flex items-center justify-center bg-white px-2.5 py-1.5 rounded-xl hover:scale-105 transition-all duration-300 shadow-sm border border-white/10 inline-block mt-6" onClick={() => setIsSidebarOpen(false)}>
              <Image src="/brand-logo.jpeg" unoptimized alt="PrepAssist Branding" width={90} height={26} className="object-contain" priority/>
            </Link>
            {/* Mobile Close Button inside Sidebar */}
