@@ -188,19 +188,19 @@ export async function POST(req: Request) {
       // 3. Do NOT already have unread pending updates (don't overwrite what student hasn't acted on)
       // → New notes and notes where student already ignored/merged will always be picked up
       const twentyFourHoursAgo = Date.now() - 24 * 60 * 60 * 1000;
+      const sixHoursAgo = Date.now() - 6 * 60 * 60 * 1000;
       const allMasterNotes = rawDocs
          .filter((n: CloudNote) => !n.isStaged && !n.disableUpdates)
          .filter((n: CloudNote) => {
-            // If the sync is triggered manually (by an admin or user), bypass the time limits!
-            if (trigger === 'manual') return true;
-            
-            // If never synced, run it
+            // If never synced, always run it
             if (!n.lastRAGSyncDate) return true;
-            // If the note was modified since last RAG sync, run it
+            // If the note has new content since last RAG sync, run it
             if (n.lastRAGSyncDate < (n.lastSyncDate || 0)) return true;
-            // If it has been more than 24 hours since the last RAG sync, run it to discover new data
+            // Manual trigger: only re-sync notes not touched in the last 6 hours
+            // This prevents re-running all 118 notes every manual click
+            if (trigger === 'manual') return n.lastRAGSyncDate < sixHoursAgo;
+            // Scheduled/realtime: 24-hour cadence
             if (n.lastRAGSyncDate < twentyFourHoursAgo) return true;
-            // Otherwise, skip
             return false;
          })
          .filter((n: CloudNote) => !(n.lastRAGSyncDate && n.lastRAGSyncDate >= sessionStartTime))
