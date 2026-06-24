@@ -20,18 +20,16 @@ export default function Home() {
       {/* Ultra-Premium Navigation */}
       <nav className="fixed w-full z-50 top-0 border-b border-slate-200/60 bg-white/80 backdrop-blur-3xl transition-all duration-300">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 group">
-             <div className="bg-white border border-slate-200 p-1.5 rounded-xl group-hover:bg-slate-50 transition-colors shadow-sm">
-               <Image 
-                 src="/brand-logo.jpeg" 
-                 alt="PrepAssist Logo" 
-                 width={130} 
-                 height={40} 
-                 className="object-contain translate-y-[4px]" 
-                 unoptimized
-                 priority
-               />
-             </div>
+          <Link href="/" className="flex items-center group">
+             <Image 
+               src="/brand-logo.jpeg" 
+               alt="PrepAssist Logo" 
+               width={110} 
+               height={32} 
+               className="object-contain group-hover:opacity-90 transition-opacity" 
+               unoptimized
+               priority
+             />
           </Link>
           <div className="hidden md:flex items-center gap-8 text-sm font-semibold tracking-wide">
             <a href="#platform" className="text-slate-600 hover:text-indigo-600 transition-colors">The Platform</a>
