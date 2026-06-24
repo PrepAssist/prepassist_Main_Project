@@ -24,8 +24,8 @@ export default function Home() {
              <Image 
                src="/brand-logo.jpeg" 
                alt="PrepAssist Logo" 
-               width={110} 
-               height={32} 
+               width={90} 
+               height={26} 
                className="object-contain group-hover:opacity-90 transition-opacity" 
                unoptimized
                priority

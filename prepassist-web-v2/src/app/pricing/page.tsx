@@ -82,8 +82,8 @@ function PricingContent() {
                src="/brand-logo.jpeg" 
                unoptimized
                alt="PrepAssist Logo" 
-               width={110} 
-               height={32} 
+               width={90} 
+               height={26} 
                className="object-contain hidden sm:block" 
                priority
             />
@@ -91,8 +91,8 @@ function PricingContent() {
                src="/brand-logo.jpeg" 
                unoptimized
                alt="PrepAssist Logo" 
-               width={90} 
-               height={28} 
+               width={75} 
+               height={22} 
                className="object-contain sm:hidden" 
                priority
             />
