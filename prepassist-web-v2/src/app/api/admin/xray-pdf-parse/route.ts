@@ -48,8 +48,23 @@ export async function POST(req: Request) {
 
         const arrayBuffer = await file.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
-        const pdfPart = bufferToGenerativePart(buffer, "application/pdf");
 
+        let extractedText = "";
+        try {
+            const pdfParse = (await import('pdf-parse')).default;
+            const data = await pdfParse(buffer);
+            extractedText = data.text;
+        } catch (err) {
+            console.warn("Native pdf-parse extraction failed or unavailable, falling back to Deep Vision OCR...");
+        }
+
+        if (extractedText && extractedText.trim().length > 50) {
+            return NextResponse.json({ success: true, text: extractedText });
+        }
+
+        // Deep Vision Fallback for scanned/raster PDFs
+        console.log("PDF appears to be rasterized or scanned. Routing to Gemini 2.5 Flash OCR...");
+        const pdfPart = bufferToGenerativePart(buffer, "application/pdf");
         const genAI = new GoogleGenerativeAI(apiKey);
         const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
@@ -59,7 +74,7 @@ export async function POST(req: Request) {
         const responseText = result.response.text();
 
         if (!responseText || responseText.length < 50) {
-            throw new Error("Extraction architecture yielded insufficient matrices. Document may be natively locked or pure raster.");
+            throw new Error("Extraction architecture yielded insufficient matrices. Document may be natively locked or purely blank.");
         }
 
         return NextResponse.json({ success: true, text: responseText });
