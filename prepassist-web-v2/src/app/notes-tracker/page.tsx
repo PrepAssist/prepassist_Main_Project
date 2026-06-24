@@ -1390,7 +1390,9 @@ export default function NotesTracker() {
                                           {/* Expandable content/excerpt */}
                                           {isOpen && (() => {
                                              const isFullOpen = !!expandedUpdates[key + "-full"];
-                                             const hasFullContent = src.content && src.content !== src.excerpt;
+                                             const fullText = src.content || src.excerpt || "";
+                                             const shortText = src.excerpt || src.content || "";
+                                             const hasFullContent = fullText.length > 200;
                                              return (
                                                 <div className="px-5 py-4 bg-[#F9F7F4] border-t border-emerald-100 space-y-3">
                                                    <div className="flex items-center gap-2">
@@ -1406,7 +1408,7 @@ export default function NotesTracker() {
                                                    <div className="bg-white p-5 rounded-2xl border border-[#D1C8B8] shadow-sm mb-4">
                                                       <div className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words font-sans">
                                                          {formatUpdateText(
-                                                            isFullOpen ? (src.content || src.excerpt || "") : (src.excerpt || src.content || "")
+                                                            isFullOpen ? fullText : (shortText.length > 200 ? shortText.substring(0, 200) + "..." : shortText)
                                                          ) || (
                                                             <span className="text-xs text-slate-400 italic">No content available for this source.</span>
                                                          )}
@@ -1483,8 +1485,8 @@ export default function NotesTracker() {
                                                   <div className="whitespace-pre-wrap font-sans">
                                                      {formatUpdateText(
                                                         isExpanded 
-                                                           ? (update.content || fetchedContents[updateKey] || update.excerpt) 
-                                                           : update.excerpt
+                                                           ? (update.content || fetchedContents[updateKey] || update.excerpt || "") 
+                                                           : ((update.excerpt || "").length > 300 ? (update.excerpt || "").substring(0, 300) + "..." : (update.excerpt || ""))
                                                      )}
                                                   </div>
                                                )}
@@ -1589,8 +1591,8 @@ export default function NotesTracker() {
                                             <div className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words font-sans">
                                                {formatUpdateText(
                                                   isExpanded 
-                                                     ? (update.content || fetchedContents[updateKey] || update.excerpt) 
-                                                     : update.excerpt
+                                                     ? (update.content || fetchedContents[updateKey] || update.excerpt || "") 
+                                                     : ((update.excerpt || "").length > 300 ? (update.excerpt || "").substring(0, 300) + "..." : (update.excerpt || ""))
                                                )}
                                             </div>
                                          )}
