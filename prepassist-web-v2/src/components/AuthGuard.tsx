@@ -21,7 +21,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const normalizedPathname = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
 
   // The explicitly public pages that completely bypass Authentication locking rules natively.
-  const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy", "/terms"];
+  const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy", "/terms", "/support"];
 
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (u) => {
