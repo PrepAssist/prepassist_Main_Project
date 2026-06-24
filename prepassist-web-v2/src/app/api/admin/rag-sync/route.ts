@@ -82,11 +82,20 @@ async function verifyAndSnippetMatches(noteTitle: string, noteContent: string, p
       const rawOutput = data.choices?.[0]?.message?.content || "[]";
       const cleanedOutput = rawOutput.replace(/```json/g, '').replace(/```/g, '').trim();
       const verified = JSON.parse(cleanedOutput);
+      const verifiedIds = JSON.parse(cleanedOutput);
 
       const uniqueIndexes = new Set<number>();
       const finalVerified: UpdatePayload[] = [];
 
-      for (const v of verified) {
+      if (!verifiedIds || !Array.isArray(verifiedIds) || verifiedIds.length === 0) {
+            console.log(`[RAG DEBUG] AI Verification rejected matches or failed. Falling back to semantic matches.`);
+            return potentialMatches.map(m => ({
+               ...m,
+               excerpt: m.excerpt.substring(0, 150) + "..."
+            }));
+      }
+
+      for (const v of verifiedIds) {
          if (typeof v.id === 'number' && v.id >= 0 && v.id < potentialMatches.length) {
             if (!uniqueIndexes.has(v.id)) {
                uniqueIndexes.add(v.id);
@@ -180,7 +189,7 @@ export async function POST(req: Request) {
       // → New notes and notes where student already ignored/merged will always be picked up
       const twentyFourHoursAgo = Date.now() - 24 * 60 * 60 * 1000;
       const allMasterNotes = rawDocs
-         .filter((n: CloudNote) => !n.isStaged && !n.disableUpdates && !n.hasUpdates)
+         .filter((n: CloudNote) => !n.isStaged && !n.disableUpdates)
          .filter((n: CloudNote) => {
             // If the sync is triggered manually (by an admin or user), bypass the time limits!
             if (trigger === 'manual') return true;
@@ -223,12 +232,10 @@ export async function POST(req: Request) {
       const batchNotes = allMasterNotes.slice(0, batchSize);
       const hasMore = totalEligible > batchNotes.length;
 
-      // Update total eligible count on first run
-      if (!logSnap.exists) {
-         await logRef.update({
-            processedCount: totalEligible
-         });
-      }
+      // Always update total eligible count so the UI always shows the correct number
+      await logRef.update({
+         processedCount: totalEligible
+      });
 
       const batch = adminDb.batch();
       let updatedCount = 0;
@@ -284,7 +291,7 @@ export async function POST(req: Request) {
 
                      matchedNews.push({
                         title: payload.title || payload.metadata?.title || "Global Update",
-                        source: `[Global News] ${payload.source || payload.metadata?.source || "Current Affairs"}`,
+                        source: `${payload.source || payload.metadata?.source || "Current Affairs"}`,
                         date: (payload.publish_date || payload.publishDate || payload.created_at || payload.metadata?.created_at || new Date().toISOString().split('T')[0]),
                         excerpt: payload.content ? payload.content.substring(0, 5000) : "Context synchronized.",
                         imageUrl: payload.imageUrl || payload.fileUrl || payload.metadata?.imageUrl,
@@ -301,14 +308,15 @@ export async function POST(req: Request) {
                      includeMetadata: true
                   });
 
-                  // 3. SCAN PERSONAL CLOUD VAULT FROM PINECONE
+                  // 3. SCAN PERSONAL CLOUD VAULT FROM PINECONE — only match raw notes (isStaged: true)
                   const personalVaultIndex = pinecone.index('cloud-vault');
                   const personalVaultQuery = await personalVaultIndex.query({
                      vector,
                      topK: 50,
-                     filter: { userId: note.userId || "unknown" },
+                     filter: { userId: note.userId || "unknown", isStaged: true },
                      includeMetadata: true
                   });
+                  console.log(`[RAG DEBUG] Personal vault query for note "${note.title}" returned ${personalVaultQuery.matches?.length || 0} raw note matches`);
 
                   const rawVaultMatches = [
                      ...(vaultQuery.matches || []).map(m => ({ ...m, isGlobal: true })),
@@ -344,23 +352,27 @@ export async function POST(req: Request) {
                      }
 
                      if (!isSubjectMismatch) {
-                        // For Personal Vault, ensure it is actually a raw note (isStaged: true)
                         if (!res.isGlobal) {
-                           const matchDoc = rawDocs.find((d: CloudNote) => d.id === res.id);
-                           if (!matchDoc) {
-                              console.log(`[RAG DEBUG] Skipping ${res.id} - not found in rawDocs`);
-                              continue;
-                           }
-                           if (matchDoc.isStaged !== true) {
-                              console.log(`[RAG DEBUG] Skipping ${res.id} - isStaged is not true`);
-                              continue;
-                           }
+                            const matchSnap = await adminDb.collection("cloud_notes").doc(res.id).get();
+                            if (!matchSnap.exists) {
+                               console.log(`[RAG DEBUG] Skipping ${res.id} - not found in DB`);
+                               continue;
+                            }
+                            // Raw notes from cloud-vault are always trusted — no isStaged gate needed
+                         }
+
+                        // Skip junk global vault entries (no real title or source is current_affairs_sync)
+                        const rawTitle = payload.title || payload.metadata?.title || "";
+                        const rawSource = payload.source || payload.metadata?.source || "";
+                        if (res.isGlobal && (!rawTitle || rawTitle === "Data Insight" || rawSource.toLowerCase().includes("current_affairs_sync"))) {
+                           console.log(`[RAG DEBUG] Skipping junk global vault entry: ${res.id} (title: "${rawTitle}", source: "${rawSource}")`);
+                           continue;
                         }
 
-                        console.log(`[RAG DEBUG] MATCHED VAULT! ${payload.title}`);
+                        console.log(`[RAG DEBUG] MATCHED VAULT! ${rawTitle}`);
                         matchedVault.push({
-                           title: res.isGlobal ? `[Global Vault] ${payload.title || payload.metadata?.title || "Data Insight"}` : `[Personal Vault] ${payload.title || payload.metadata?.title || "Data Insight"}`,
-                           source: res.isGlobal ? `[Knowledge Base] ${payload.source || payload.metadata?.source || "Global Data"}` : `[My Raw Notes] ${payload.source || payload.metadata?.source || "User Upload"}`,
+                           title: res.isGlobal ? rawTitle : `[Personal Vault] ${rawTitle || "Data Insight"}`,
+                           source: res.isGlobal ? rawSource : `Raw Notes - ${rawSource || "User Upload"}`,
                            date: payload.createdAt || payload.metadata?.createdAt ? new Date(payload.createdAt || payload.metadata?.createdAt).toISOString().split('T')[0] : "Recent",
                            excerpt: payload.content || "[Empty Record]",
                            imageUrl: payload.fileUrl || payload.metadata?.fileUrl,
@@ -372,26 +384,36 @@ export async function POST(req: Request) {
                      }
                   }
 
-                  const combinedRaw = [...matchedVault, ...matchedNews];
+                   // Personal vault matches (raw notes) are already trusted by Pinecone — skip AI verification
+                   const personalVaultMatches = matchedVault.filter(m => m.source?.includes("Raw Notes"));
+                   const otherMatches = [...matchedVault.filter(m => !m.source?.includes("Raw Notes")), ...matchedNews];
 
-                  // Remove updates the student already explicitly ignored or merged previously
-                  const ignoredSet = new Set(note.ignoredUpdateIds || []);
-                  const validRaw = combinedRaw.filter(item => !ignoredSet.has(item.id));
+                   const ignoredSet = new Set(note.ignoredUpdateIds || []);
+                   const validPersonal = personalVaultMatches.filter(item => !ignoredSet.has(item.id));
+                   const validOther = otherMatches.filter(item => !ignoredSet.has(item.id));
 
-                  // --- PHASE 4: AI RE-RANKING & SNIPPETING ---
-                  if (validRaw.length > 0) {
-                     finalCombined = await verifyAndSnippetMatches(note.title, note.content || "", validRaw);
-                  }
+                   // --- PHASE 4: AI RE-RANKING & SNIPPETING (news only) ---
+                   let verifiedOther: typeof validOther = [];
+                   if (validOther.length > 0) {
+                      verifiedOther = await verifyAndSnippetMatches(note.title, note.content || "", validOther);
+                   }
+
+                   // Personal vault matches go in directly — no AI gate
+                   finalCombined = [...validPersonal, ...verifiedOther];
                }
             }
          } catch (err) {
             console.error(`Error processing note ${note.title}:`, err);
          }
 
+          const existingUpdates = Array.isArray(note.updatesList) ? note.updatesList : [];
+          const mergedUpdates = [...existingUpdates, ...finalCombined];
+          const uniqueUpdates = mergedUpdates.filter((v, i, a) => a.findIndex(t => (t.id === v.id)) === i);
+
           // ALWAYS update lastSyncDate, lastRAGSyncDate, and cache vector if we generated it, even if there are no matches or it was skipped/failed
           let syncPayload: any = {
-             hasUpdates: finalCombined.length > 0,
-             updatesList: finalCombined,
+             hasUpdates: uniqueUpdates.length > 0,
+             updatesList: uniqueUpdates,
              lastSyncDate: Date.now(),
              lastRAGSyncDate: Date.now()
           };

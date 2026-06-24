@@ -73,12 +73,13 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     const finalNote = {
       ...note,
       id: noteId,
-      hasUpdates: activeUpdates.length > 0,
       updatesList: activeUpdates,
+      hasUpdates: activeUpdates.length > 0,
       tags: normalizedTags,
+      isStaged: note.isStaged !== undefined ? note.isStaged : false, // Fix: Ensure it is explicitly false
+      lastSyncDate: note.lastSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined),
+      lastRAGSyncDate: note.lastRAGSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined),
       createdAt: note.createdAt || Date.now(),
-      lastSyncDate: activeUpdates.length > 0 ? Date.now() : note.lastSyncDate,
-      lastRAGSyncDate: note.lastRAGSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined)
     };
     
     // Clean payload of all explicit undefined values to natively prevent Firebase crashing
@@ -242,8 +243,8 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
 
              if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId && !isIdenticalContent) {
                  updates.push({
-                     title: data.isStaged ? `[Vault Data] ${data.title || "Image/PDF Note"}` : `[Community Insight] ${data.title || "Subject Note"}`,
-                     source: data.isStaged ? "Personal Data Vault" : "Global Database Matrix",
+                     title: data.title || "Raw Note",
+                     source: `Raw Notes - ${data.source || data.title || "User Upload"}`,
                      date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
                      excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
                      imageUrl: data.fileUrl || data.imageUrl,
