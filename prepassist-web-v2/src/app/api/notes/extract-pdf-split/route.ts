@@ -111,12 +111,25 @@ ${extractedText}`;
     }
     resultText = resultText.trim();
     
-    let chunks = {};
+    let chunks: any = {};
     try {
        chunks = JSON.parse(resultText);
     } catch(e) {
-       console.error("Failed to parse JSON:", resultText);
-       throw new Error("AI returned invalid JSON format.");
+       console.warn("JSON parse failed, falling back to regex extraction for truncated payload...");
+       // Robust extraction for truncated JSON strings matching our exact requested keys
+       const subjectRegex = /"(Geography|History|Art & Culture|Economy|Environment|Polity|Science and Technology)"\s*:\s*"([^"]*(?:\\"[^"]*)*)(?:"|$)/g;
+       let match;
+       while ((match = subjectRegex.exec(resultText)) !== null) {
+           const subject = match[1];
+           let content = match[2];
+           // Unescape common JSON string escapes natively
+           content = content.replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+           chunks[subject] = content;
+       }
+       if (Object.keys(chunks).length === 0) {
+           console.error("Failed to salvage any keys from invalid JSON:", resultText.substring(0, 500));
+           throw new Error("AI returned invalid JSON format. Document may be too massive to safely categorize in one pass.");
+       }
     }
     
     return NextResponse.json({ chunks });
