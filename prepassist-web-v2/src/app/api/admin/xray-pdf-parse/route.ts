@@ -49,6 +49,12 @@ export async function POST(req: Request) {
         const arrayBuffer = await file.arrayBuffer();
         const buffer = Buffer.from(arrayBuffer);
 
+        const { getPdfCache, setPdfCache } = await import('@/lib/pdf-cache');
+        const cachedRawText = await getPdfCache(buffer, 'raw_text');
+        if (cachedRawText && cachedRawText.trim().length > 50) {
+            return NextResponse.json({ success: true, text: cachedRawText });
+        }
+
         let extractedText = "";
         try {
             const pdfParse = (await import('pdf-parse')).default;
@@ -59,6 +65,7 @@ export async function POST(req: Request) {
         }
 
         if (extractedText && extractedText.trim().length > 50) {
+            await setPdfCache(buffer, 'raw_text', extractedText);
             return NextResponse.json({ success: true, text: extractedText });
         }
 
@@ -77,6 +84,7 @@ export async function POST(req: Request) {
             throw new Error("Extraction architecture yielded insufficient matrices. Document may be natively locked or purely blank.");
         }
 
+        await setPdfCache(buffer, 'raw_text', responseText);
         return NextResponse.json({ success: true, text: responseText });
     } catch (e: any) {
         console.error("PDF Flash Extractor Node Panic:", e);

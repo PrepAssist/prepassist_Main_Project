@@ -88,11 +88,11 @@ export async function POST(req: Request) {
       buffer = Buffer.from(await file.arrayBuffer());
     }
     
-    const pdfHash = crypto.createHash('sha256').update(buffer).digest('hex');
-
-    const { adminDb } = await import("@/lib/firebase-admin");
-    const cacheSnap = await adminDb.collection('global_cache_pdfs').doc(pdfHash).get();
-    if (cacheSnap.exists) return NextResponse.json({ results: cacheSnap.data()?.results });
+    const { getPdfCache, setPdfCache } = await import('@/lib/pdf-cache');
+    const cachedQuiz = await getPdfCache(buffer, 'ai_quiz');
+    if (cachedQuiz) {
+        return NextResponse.json({ results: cachedQuiz });
+    }
 
     const googleKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_API_KEY;
     const genAI = new GoogleGenerativeAI(googleKey!);
@@ -161,7 +161,8 @@ Persona Rules:
       }, { status: 400 });
     }
     
-    await adminDb.collection('global_cache_pdfs').doc(pdfHash).set({ results: finalResults, hash: pdfHash });
+    await setPdfCache(buffer, 'ai_quiz', finalResults);
+
     return NextResponse.json({ results: finalResults });
 
   } catch (err: any) {
