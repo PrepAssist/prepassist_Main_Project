@@ -42,8 +42,8 @@ export async function POST(req: Request) {
        throw new Error("No readable text found. Ensure the PDF is not purely scanned images without OCR.");
     }
 
-    if (extractedText.length > 80000) {
-       extractedText = extractedText.substring(0, 80000); 
+    if (extractedText.length > 400000) {
+       extractedText = extractedText.substring(0, 400000); 
     }
 
     const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -56,14 +56,16 @@ export async function POST(req: Request) {
     const prompt = `You are an expert UPSC instructor. I have extracted raw text from a PDF study document. 
 Your job is to read the raw, messy text and instantly clean it up into highly readable, structurally brilliant Markdown Study Notes.
 
-Analyze the text and extract ALL KEY INFORMATION. 
+CRITICAL INSTRUCTION: DO NOT summarize the content into short key points. You MUST retain all the comprehensive paragraphs, detailed explanations, and factual depths natively present in the text. 
+Convert the messy raw text into fully comprehensive, highly detailed readable textbook-style notes.
+
 Format using:
 - # Main Headers
 - ## Sub-Topics
-- Explicit Bullet points (-) for facts and stats.
+- Keep full paragraphs and detailed explanations intact.
 - **Bold** critical keywords.
 
-DO NOT hallucinate information not present in the text. Simply clean up and structure the messiness of the raw PDF extraction into a beautiful Markdown note for a student.
+DO NOT hallucinate information not present in the text. Simply clean up and structure the messiness of the raw PDF extraction into a beautiful, highly detailed Markdown textbook chapter for a student.
 
 RAW EXTRACT:
 ${extractedText}`;
