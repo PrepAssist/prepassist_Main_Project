@@ -50,8 +50,8 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     if (e.target.files && e.target.files[0]) {
       let file = e.target.files[0];
       
-      if (file.type === "application/pdf" && file.size > 4 * 1024 * 1024) {
-         alert("Vercel Architecture Limit: Maximum allowed PDF size is 4MB. Please upload a smaller snippet or page.");
+      if (file.type === "application/pdf" && file.size > 100 * 1024 * 1024) {
+         alert("Architecture Limit: Maximum allowed PDF size is 100MB. Please upload a smaller snippet or page.");
          return;
       }
 
