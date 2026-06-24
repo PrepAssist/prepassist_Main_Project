@@ -42,8 +42,8 @@ export async function POST(req: Request) {
        throw new Error("No readable text found. Ensure the PDF is not purely scanned images without OCR.");
     }
 
-    if (extractedText.length > 80000) {
-       extractedText = extractedText.substring(0, 80000); 
+    if (extractedText.length > 400000) {
+       extractedText = extractedText.substring(0, 400000); 
     }
 
     const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -61,10 +61,13 @@ I have extracted raw text from a PDF study document.
 Your job is to read the raw text and automatically categorize all relevant information into chunks based on the following Core Subjects:
 "Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology".
 
+CRITICAL INSTRUCTION: DO NOT summarize the content into short key points. You MUST retain all the comprehensive paragraphs, detailed explanations, and factual depths natively present in the text. 
+Convert the messy raw text into fully comprehensive, highly detailed readable textbook-style notes for each subject.
+
 Rules:
 1. For each chunk of information, classify it into ONE of those subjects.
 2. Group all chunks belonging to the same subject together.
-3. For each subject that has data, write a beautiful Markdown study note organizing the extracted facts. Format using # Main Headers, ## Sub-Topics, - Bullet points, and **Bold** keywords.
+3. For each subject that has data, write a beautifully detailed Markdown study note retaining the full original context and paragraphs. Format using # Main Headers, ## Sub-Topics, and **Bold** keywords. Do NOT reduce everything to tiny bullet points.
 4. Output your response strictly as a valid JSON object. DO NOT output markdown code blocks wrapping the JSON. Just output raw JSON.
 5. The JSON keys MUST be exactly from the allowed subjects list. If a subject has no relevant data in the PDF, do not include that key.
 6. The JSON values MUST be the formatted Markdown strings.
