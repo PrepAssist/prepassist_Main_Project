@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2 } from "lucide-react";
+import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2, AlertCircle } from "lucide-react";
 import { addCurrentAffair, bulkAddCurrentAffairs, fetchAffairsByDate, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
@@ -235,14 +235,17 @@ export default function CurrentAffairsAdmin() {
                throw new Error(data.error || "Unknown error from server");
             }
 
-            // Capture the full total from the first response
-            if (batchNum === 1) totalEligible = data.totalEligible || 0;
+            // Always capture the current total from each response — it shrinks as batches complete
+            totalEligible = data.totalEligible || totalEligible;
 
             totalProcessed += data.processed || 0;
             totalUpdated += data.updated || 0;
 
             // Log progress as X/total e.g. 5/108, 10/108, 108/108
             console.log(`[RAG Pipeline] ${totalProcessed}/${totalEligible} notes synced`);
+            
+            // Refresh logs in UI so the modal updates the count!
+            fetchRagLogs();
 
             if (!data.hasMore) break;
 
@@ -472,6 +475,15 @@ export default function CurrentAffairsAdmin() {
                      </div>
 
                      <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
+                        {isSyncing && (
+                           <div className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-start gap-3">
+                              <Loader2 className="w-5 h-5 text-amber-400 animate-spin shrink-0 mt-0.5" />
+                              <div>
+                                 <h4 className="text-amber-400 font-bold text-sm">Pipeline is currently running</h4>
+                                 <p className="text-amber-400/80 text-xs mt-1">Please do not refresh or navigate away from this page until the sync completes, otherwise the loop will be abandoned.</p>
+                              </div>
+                           </div>
+                        )}
                         {isLoadingLogs ? (
                            <div className="flex flex-col items-center justify-center py-20 gap-4 text-white/50">
                               <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
@@ -515,7 +527,11 @@ export default function CurrentAffairsAdmin() {
                                              {log.status === 'success' ? (
                                                 <span className="flex items-center gap-1.5 text-emerald-400 font-bold"><CheckCircle2 className="w-4 h-4" /> Success</span>
                                              ) : log.status === 'running' ? (
-                                                <span className="flex items-center gap-1.5 text-amber-400 font-bold"><Loader2 className="w-4 h-4 animate-spin" /> Running</span>
+                                                Date.now() - log.startTime > 300000 ? (
+                                                   <span className="flex items-center gap-1.5 text-slate-400 font-bold" title="Browser loop was closed before completion"><AlertCircle className="w-4 h-4" /> Abandoned</span>
+                                                ) : (
+                                                   <span className="flex items-center gap-1.5 text-amber-400 font-bold"><Loader2 className="w-4 h-4 animate-spin" /> Running</span>
+                                                )
                                              ) : (
                                                 <span className="flex items-center gap-1.5 text-red-400 font-bold"><X className="w-4 h-4" /> Error</span>
                                              )}

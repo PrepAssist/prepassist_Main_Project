@@ -48,6 +48,33 @@ const parseBoldText = (text: string) => {
    );
 };
 
+export const formatCleanSource = (source?: string) => {
+   if (!source) return "";
+   return source.replace(/\s*\(\d+% MATCH\)/i, '')
+                .replace(/\[Global News\]\s*/i, '')
+                .replace(/GLOBAL CLOUD VAULT/i, '')
+                .replace(/\[Knowledge Base\]\s*/i, '')
+                .replace(/\[My Raw Notes\]\s*/i, '')
+                .replace(/current_affairs_sync/i, '')
+                .trim();
+};
+
+export const formatUpdateTitle = (title: string, source?: string) => {
+   if (!title) return "Untitled";
+   const cleanTitle = title.replace(/\[Global Vault\]\s*/i, '');
+   const cleanSource = formatCleanSource(source);
+   const isRawNote = (source || "").toLowerCase().includes("raw notes");
+
+   if (isRawNote) {
+      return `CLOUD VAULT - ${cleanTitle}`;
+   } else {
+      if (cleanSource) {
+         return `GLOBAL NEWS - ${cleanTitle} (${cleanSource})`;
+      }
+      return `GLOBAL NEWS - ${cleanTitle}`;
+   }
+};
+
 export const formatNoteTitle = (title: string) => {
    if (!title) return "Untitled";
    
@@ -1355,8 +1382,8 @@ export default function NotesTracker() {
                                          >
                                             <span className="w-5 h-5 rounded-full bg-emerald-200 text-emerald-700 text-[10px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
                                             <div className="flex-1 min-w-0">
-                                               <p className="text-sm font-bold text-slate-800 leading-tight truncate">{src.title}</p>
-                                               <p className="text-[11px] text-slate-500 mt-0.5">{src.source} · {src.date}</p>
+                                               <p className="text-sm font-bold text-slate-800 leading-tight truncate">{formatUpdateTitle(src.title, src.source)}</p>
+                                               <p className="text-[11px] text-slate-500 mt-0.5">{formatCleanSource(src.source)} · {src.date}</p>
                                             </div>
                                             <svg className={`w-4 h-4 text-emerald-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
                                          </button>
@@ -1367,8 +1394,8 @@ export default function NotesTracker() {
                                              return (
                                                 <div className="px-5 py-4 bg-[#F9F7F4] border-t border-emerald-100 space-y-3">
                                                    <div className="flex items-center gap-2">
-                                                      {src.source?.toLowerCase().includes("vault") || src.title.includes("[Vault Data]") ? (
-                                                         <span className="text-[10px] font-black bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full border border-purple-200">PERSONAL VAULT</span>
+                                                      {(src.title?.toLowerCase().includes("[personal vault]") || src.title?.toLowerCase().includes("[vault data]") || src.source?.toLowerCase().includes("my raw notes") || src.source?.toLowerCase().includes("personal vault")) ? (
+                                                         <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">CLOUD VAULT</span>
                                                       ) : (
                                                          <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
                                                       )}
@@ -1399,7 +1426,7 @@ export default function NotesTracker() {
                                                          <img src={src.imageUrl} alt={src.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
                                                       </div>
                                                    ) : (
-                                                      (src.source?.toLowerCase().includes("vault") || src.title.includes("[Vault Data]")) && (!src.excerpt || src.excerpt.includes("Note:")) && (
+                                                      (src.source?.toLowerCase().includes("vault") || src.source?.toLowerCase().includes("raw notes") || src.title.toLowerCase().includes("[personal vault]") || src.title.includes("[Vault Data]")) && (!src.excerpt || src.excerpt.includes("Note:")) && (
                                                          <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
                                                             <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
                                                                <FileText className="w-6 h-6 text-[#F97316]" />
@@ -1410,7 +1437,7 @@ export default function NotesTracker() {
                                                    )}
 
                                                    <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
-                                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {src.source}</span>
+                                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {formatCleanSource(src.source) || "Global Database"}</span>
                                                    </div>
                                                 </div>
                                              );
@@ -1430,7 +1457,13 @@ export default function NotesTracker() {
                                   <BellRing className="w-5 h-5"/> Global Synchronized Updates
                                </h4>
                                <div className="space-y-4">
-                                   {viewingNote.updatesList.map((update, idx) => {
+                                   {[...(viewingNote.updatesList || [])].map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
+                                      const isAVault = a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
+                                      const isBVault = b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
+                                      if (isAVault && !isBVault) return -1;
+                                      if (!isAVault && isBVault) return 1;
+                                      return 0;
+                                   }).map(({ update, originalIndex: idx }) => {
                                       const updateKey = `viewing-${update.id || idx}`;
                                       const isExpanded = !!expandedUpdates[updateKey];
                                       return (
@@ -1472,7 +1505,7 @@ export default function NotesTracker() {
                                                </div>
                                             )}
                                             <div className="mt-3 pt-3 border-t border-[#E5E0D8] pl-3">
-                                               <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {update.source}</span>
+                                               <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {formatCleanSource(update.source) || "Global Database"}</span>
                                             </div>
                                          </div>
                                       );
@@ -1506,7 +1539,13 @@ export default function NotesTracker() {
                    
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
                       <div className="relative pl-6 border-l-4 border-[#E5E0D8] space-y-12">
-                          {showBlockchainUpdates.updatesList?.map((update, idx) => {
+                          {(showBlockchainUpdates.updatesList || []).map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
+                             const isAVault = a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
+                             const isBVault = b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
+                             if (isAVault && !isBVault) return -1;
+                             if (!isAVault && isBVault) return 1;
+                             return 0;
+                          }).map(({ update, originalIndex: idx }) => {
                              const updateKey = `blockchain-${update.id || idx}`;
                              const isExpanded = !!expandedUpdates[updateKey];
                              return (
@@ -1518,12 +1557,12 @@ export default function NotesTracker() {
                                    
                                    <div className="bg-white p-6 rounded-2xl border border-[#D1C8B8] shadow-sm hover:shadow-md hover:border-[#F97316]/40 transition-all">
                                       <div className="flex justify-between items-start mb-3">
-                                         <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{formatNoteTitle(update.title)}</h5>
+                                         <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{formatUpdateTitle(update.title, update.source)}</h5>
                                          <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                       </div>
                                       <div className="flex items-center gap-2 mb-3">
-                                         {update.source?.toLowerCase().includes("vault") || update.title.includes("[Vault Data]") ? (
-                                            <span className="text-[10px] font-black bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full border border-purple-200">PERSONAL VAULT</span>
+                                         {(update.title?.toLowerCase().includes("[personal vault]") || update.title?.toLowerCase().includes("[vault data]") || update.source?.toLowerCase().includes("my raw notes") || update.source?.toLowerCase().includes("personal vault")) ? (
+                                            <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">CLOUD VAULT</span>
                                          ) : (
                                             <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
                                          )}
@@ -1571,7 +1610,7 @@ export default function NotesTracker() {
                                             <img src={update.imageUrl} alt={update.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
                                          </div>
                                       ) : (
-                                         (update.source?.toLowerCase().includes("vault") || update.title.includes("[Vault Data]")) && (!update.excerpt || update.excerpt.includes("Note:")) && (
+                                         (update.source?.toLowerCase().includes("vault") || update.source?.toLowerCase().includes("raw notes") || update.title.toLowerCase().includes("[personal vault]") || update.title.includes("[Vault Data]")) && (!update.excerpt || update.excerpt.includes("Note:")) && (
                                             <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
                                                <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
                                                   <FileText className="w-6 h-6 text-[#F97316]" />
@@ -1581,7 +1620,7 @@ export default function NotesTracker() {
                                          )
                                       )}
                                       <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
-                                         <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {update.source}</span>
+                                         <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {formatCleanSource(update.source) || "Global Database"}</span>
                                       </div>
                                    </div>
                                 </div>

@@ -55,7 +55,8 @@ export async function POST(req: Request) {
           subject: noteData.subject || '',
           type: noteData.type || 'note',
           tags: noteData.tags || [],
-          content: textToEmbed.substring(0, 3000)
+          content: textToEmbed.substring(0, 3000),
+          isStaged: noteData.isStaged === true
         }
       }]
     });
