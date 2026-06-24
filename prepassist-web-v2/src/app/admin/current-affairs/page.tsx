@@ -123,7 +123,7 @@ export default function CurrentAffairsAdmin() {
       try {
          let fileToSend: File | Blob = bulkFile;
 
-         if (bulkFile.size > 4 * 1024 * 1024) {
+         if (bulkFile.size > 100 * 1024 * 1024) {
             try {
                const { PDFDocument } = await import("pdf-lib");
                const arrayBuffer = await bulkFile.arrayBuffer();

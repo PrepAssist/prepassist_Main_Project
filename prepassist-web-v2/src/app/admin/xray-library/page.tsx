@@ -18,8 +18,8 @@ export default function XRayLibraryCommander() {
    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
        if (e.target.files && e.target.files[0]) {
            const file = e.target.files[0];
-           if (file.size > 4 * 1024 * 1024) {
-               alert("Vercel Architecture Limit: Maximum allowed PDF size is 4MB. Uploads over this limit will trigger a Gateway Crash (HTTP 413). Please upload a smaller slice of the document.");
+           if (file.size > 100 * 1024 * 1024) {
+               alert("Architecture Limit: Maximum allowed PDF size is 100MB. Uploads over this limit will trigger a Gateway Crash (HTTP 413). Please upload a smaller slice of the document.");
                if (fileInputRef.current) fileInputRef.current.value = "";
                return;
            }

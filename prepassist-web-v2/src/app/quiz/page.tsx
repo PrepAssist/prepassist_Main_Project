@@ -178,8 +178,8 @@ export default function InteractiveQuizEngine() {
 
        let fileToSend: File | Blob = file;
 
-       // Safety Check for Vercel 4.5MB Gateway Payload Limit
-       if (file.size > 4 * 1024 * 1024) {
+       // Safety Check for Gateway Payload Limit
+       if (file.size > 100 * 1024 * 1024) {
          console.log(`Large PDF detected (${file.size} bytes). Slicing to 10 pages for stable uplink...`);
          try {
             const { PDFDocument } = await import("pdf-lib");
