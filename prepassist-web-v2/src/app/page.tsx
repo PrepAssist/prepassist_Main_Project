@@ -150,6 +150,7 @@ export default function Home() {
                         alt="PrepAssist RAG AI Pipeline Architecture diagram" 
                         fill 
                         className="object-contain p-2" 
+                        unoptimized
                     />
                  </div>
               </div>
