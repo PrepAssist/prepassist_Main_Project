@@ -65,16 +65,6 @@ exports.extractPdfWorker = onObjectFinalized({
             return;
         }
 
-        let finalBuffer = fileBuffer;
-
-        try {
-            const tempDoc = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
-            const rebuiltBytes = await tempDoc.save();
-            finalBuffer = Buffer.from(rebuiltBytes);
-        } catch (err) {
-            console.warn("pdf-lib rebuild skipped", err);
-        }
-
         let extractedText;
         const rawCacheDocId = `${hash}_raw_text`;
         const rawCacheSnap = await db.collection('global_pdf_cache').doc(rawCacheDocId).get();
@@ -82,20 +72,54 @@ exports.extractPdfWorker = onObjectFinalized({
         if (rawCacheSnap.exists) {
             extractedText = rawCacheSnap.data().payload;
         } else {
-            extractedText = await new Promise((resolve, reject) => {
-                const pdfParser = new PDFParser(null, true);
-                pdfParser.on("pdfParser_dataError", errData => reject(errData.parserError));
-                pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
-                pdfParser.parseBuffer(finalBuffer);
-            });
+            const tempFilePath = path.join(os.tmpdir(), `temp_pdf_${jobId}.pdf`);
+            let uploadResponse = null;
+            const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
+            const fileManager = new GoogleAIFileManager(apiKey);
+            const genAI = new GoogleGenerativeAI(apiKey);
 
-            if (!extractedText || extractedText.trim().length < 50) {
-                throw new Error("No readable text found.");
+            try {
+                fs.writeFileSync(tempFilePath, fileBuffer);
+
+                uploadResponse = await fileManager.uploadFile(tempFilePath, {
+                    mimeType: "application/pdf",
+                    displayName: fileName,
+                });
+
+                let fileState = await fileManager.getFile(uploadResponse.file.name);
+                while (fileState.state === "PROCESSING") {
+                    await new Promise((resolve) => setTimeout(resolve, 2000));
+                    fileState = await fileManager.getFile(uploadResponse.file.name);
+                }
+
+                if (fileState.state === "FAILED") {
+                    throw new Error("Gemini File Processing Failed on Google Servers.");
+                }
+
+                const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+                const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
+                const extractResult = await model.generateContent([
+                    { fileData: { mimeType: uploadResponse.file.mimeType, fileUri: uploadResponse.file.uri } },
+                    { text: extractPrompt }
+                ]);
+                
+                extractedText = extractResult.response.text();
+
+                if (!extractedText || extractedText.trim().length < 50) {
+                    throw new Error("No readable text found via Gemini Engine.");
+                }
+                
+                await db.collection('global_pdf_cache').doc(rawCacheDocId).set({
+                    hash, type: 'raw_text', payload: extractedText, createdAt: admin.firestore.FieldValue.serverTimestamp()
+                });
+            } finally {
+                if (uploadResponse) {
+                    try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
+                }
+                if (fs.existsSync(tempFilePath)) {
+                    try { fs.unlinkSync(tempFilePath); } catch(e) {}
+                }
             }
-            
-            await db.collection('global_pdf_cache').doc(rawCacheDocId).set({
-                hash, type: 'raw_text', payload: extractedText, createdAt: admin.firestore.FieldValue.serverTimestamp()
-            });
         }
 
         const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -491,3 +515,5 @@ exports.extractDocxWorker = onObjectFinalized({
         await fileRef.delete().catch(() => {});
     }
 });
+
+exports.xrayAgentWorker = require('./xrayAgentWorker').xrayAgentWorker;
