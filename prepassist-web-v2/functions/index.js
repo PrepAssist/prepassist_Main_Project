@@ -189,7 +189,7 @@ ${textToProcess}`;
                 await db.collection('pdf_jobs').doc(jobId).update({ status: 'COMPLETE', text: resultText });
             }
         } else {
-            const MAX_CHUNK_LENGTH = 15000;
+            const MAX_CHUNK_LENGTH = 400000;
             const textChunks = [];
             for (let i = 0; i < extractedText.length; i += MAX_CHUNK_LENGTH) {
                 textChunks.push(extractedText.substring(i, i + MAX_CHUNK_LENGTH));
