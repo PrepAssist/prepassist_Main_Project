@@ -3,6 +3,8 @@ const admin = require("firebase-admin");
 const { PDFDocument } = require("pdf-lib");
 const PDFParser = require("pdf2json");
 const crypto = require("crypto");
+const { GoogleGenerativeAI } = require("@google/generative-ai");
+const mammoth = require("mammoth");
 
 function getPdfHash(buffer) {
     return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -207,6 +209,245 @@ ${chunkText}`;
     } catch (err) {
         console.error("PDF Job Failed", err);
         await db.collection('pdf_jobs').doc(jobId).update({ status: 'FAILED', error: err.message || String(err) });
+    } finally {
+        await fileRef.delete().catch(() => {});
+    }
+});
+
+function bufferToGenerativePart(buffer, mimeType) {
+    return {
+        inlineData: {
+            data: buffer.toString("base64"),
+            mimeType,
+        },
+    };
+}
+
+function normalizeQuestions(rawQuestions) {
+  if (!Array.isArray(rawQuestions)) return [];
+  
+  return rawQuestions.map(q => {
+    if (!q || typeof q !== 'object') return null;
+    
+    // 1. Normalize Question Text
+    const questionText = q.questionText || q.question || q.text || q.question_text || "";
+    
+    // 2. Normalize Options
+    let options = q.options || q.choices || q.answers || [];
+    if (typeof options === 'object' && !Array.isArray(options)) {
+      options = Object.entries(options).map(([id, text]) => ({ id, text }));
+    }
+    const normalizedOptions = Array.isArray(options) ? options.map((opt, idx) => {
+      if (typeof opt === 'string') {
+        return { id: '', text: opt };
+      }
+      return {
+        id: String(opt?.id || opt?.key || opt?.option || "").toLowerCase().trim(),
+        text: String(opt?.text || opt?.value || opt?.content || "")
+      };
+    }) : [];
+    
+    normalizedOptions.forEach((opt, idx) => {
+      if (!opt.id) {
+        opt.id = String.fromCharCode(97 + idx); // a, b, c, d
+      }
+    });
+
+    // 3. Normalize Correct Option ID
+    let correctOptionId = String(q.correctOptionId || q.correctOption || q.correct_option || q.answer || q.correctAnswer || q.correct_answer || "").toLowerCase().trim();
+    if (correctOptionId.length > 1) {
+      const matchedOpt = normalizedOptions.find(o => o.text.toLowerCase() === correctOptionId.toLowerCase());
+      if (matchedOpt) {
+        correctOptionId = matchedOpt.id;
+      } else {
+        correctOptionId = correctOptionId.charAt(0);
+      }
+    }
+
+    // 4. Normalize Explanation
+    const explanation = q.explanation || q.desc || q.description || q.rationale || q.reason || "UPSC Academic Explanation.";
+
+    return {
+      questionText,
+      options: normalizedOptions,
+      correctOptionId,
+      explanation
+    };
+  }).filter(q => q && q.questionText && q.options.length > 0);
+}
+
+exports.extractQuizWorker = onObjectFinalized({
+    memory: "2GiB",
+    timeoutSeconds: 540,
+}, async (event) => {
+    const fileBucket = event.data.bucket;
+    const filePath = event.data.name;
+
+    if (!filePath.startsWith('extract-quiz/')) return;
+
+    const parts = filePath.split('/');
+    if (parts.length < 4) return;
+    const userId = parts[1];
+    const languageOption = parts[2];
+    const fileName = parts[3];
+    const jobId = fileName.replace('.pdf', '');
+
+    const bucket = admin.storage().bucket(fileBucket);
+    const fileRef = bucket.file(filePath);
+
+    try {
+        await db.collection('quiz_jobs').doc(jobId).set({
+            status: 'PROCESSING',
+            userId,
+            language: languageOption,
+            createdAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        const [fileBuffer] = await fileRef.download();
+
+        // Check cache
+        const hash = getPdfHash(fileBuffer);
+        const docId = `${hash}_ai_quiz`;
+        const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
+        if (cacheSnap.exists) {
+            console.log(`[QUIZ CACHE HIT] Successfully retrieved cached quiz data for PDF ${hash.substring(0,8)}...`);
+            const payload = cacheSnap.data().payload;
+            await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: payload });
+            await fileRef.delete().catch(() => {});
+            return;
+        }
+
+        const googleKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_API_KEY;
+        if (!googleKey) throw new Error("Missing Google API Key");
+        
+        const genAI = new GoogleGenerativeAI(googleKey);
+        const model = genAI.getGenerativeModel({ 
+            model: "gemini-2.5-flash",
+            generationConfig: { responseMimeType: "application/json" }
+        });
+
+        const pdfPart = bufferToGenerativePart(fileBuffer, "application/pdf");
+
+        const prompt = `You are an expert UPSC instructor. I have uploaded a PDF document.
+Your task is to analyze this PDF document and extract or generate Multiple-Choice Questions (MCQs) based on its contents.
+Language: ${languageOption}.
+
+You MUST strictly output a valid, parsable JSON Array matching this exact schema:
+[
+  {
+    "questionText": "Question text goes here...",
+    "options": [
+      { "id": "a", "text": "Text for Option A" },
+      { "id": "b", "text": "Text for Option B" },
+      { "id": "c", "text": "Text for Option C" },
+      { "id": "d", "text": "Text for Option D" }
+    ],
+    "correctOptionId": "a",
+    "explanation": "Detailed, highly educational UPSC deep dive explanation explaining why the correct option is right and why others are wrong."
+  }
+]
+
+Persona Rules:
+1. Scan the document for pre-existing multiple-choice questions (MCQs). If you find pre-existing MCQs in the PDF, extract them exactly as written.
+2. If the document does NOT contain pre-existing MCQs (e.g., it is a textbook chapter, study notes, or an article), you MUST dynamically generate 10 highly challenging, conceptual UPSC Prelims-style MCQs based strictly on the factual and analytical concepts presented in the text.
+3. For each question (whether extracted or generated), formulate exactly 4 distinct options (a, b, c, d), specify the correctOptionId, and write a comprehensive, highly educational UPSC academic explanation.
+4. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
+
+        const result = await model.generateContent([prompt, pdfPart]);
+        const response = await result.response;
+        const aiText = response.text();
+
+        let parsedData = null;
+        try {
+            parsedData = JSON.parse(aiText.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim());
+        } catch (err) {
+            const match = aiText.match(/\\[[\\s\\S]*\\]/) || aiText.match(/\\{[\\s\\S]*\\}/);
+            parsedData = match ? JSON.parse(match[0]) : null;
+        }
+
+        let finalResults = [];
+        if (Array.isArray(parsedData)) {
+           finalResults = parsedData;
+        } else if (parsedData && typeof parsedData === 'object') {
+           const foundArray = Object.values(parsedData).find(val => Array.isArray(val));
+           finalResults = Array.isArray(foundArray) ? foundArray : [];
+        }
+
+        finalResults = normalizeQuestions(finalResults);
+
+        if (finalResults.length < 1) {
+          throw new Error("No multiple-choice questions (MCQs) could be found or extracted from this PDF.");
+        }
+
+        await db.collection('global_pdf_cache').doc(docId).set({
+            hash, type: 'ai_quiz', payload: finalResults, createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: finalResults });
+
+    } catch (err) {
+        console.error("Quiz Job Failed", err);
+        await db.collection('quiz_jobs').doc(jobId).update({ status: 'FAILED', error: err.message || String(err) });
+    } finally {
+        await fileRef.delete().catch(() => {});
+    }
+});
+
+exports.extractDocxWorker = onObjectFinalized({
+    memory: "1GiB",
+    timeoutSeconds: 300,
+}, async (event) => {
+    const fileBucket = event.data.bucket;
+    const filePath = event.data.name;
+
+    if (!filePath.startsWith('extract-docx/')) return;
+
+    const parts = filePath.split('/');
+    if (parts.length < 3) return;
+    const userId = parts[1];
+    const fileName = parts[2];
+    const jobId = fileName.replace('.docx', '');
+
+    const bucket = admin.storage().bucket(fileBucket);
+    const fileRef = bucket.file(filePath);
+
+    try {
+        await db.collection('docx_jobs').doc(jobId).set({
+            status: 'PROCESSING',
+            userId,
+            createdAt: admin.firestore.FieldValue.serverTimestamp()
+        }, { merge: true });
+
+        const [fileBuffer] = await fileRef.download();
+
+        // Check cache (reuse getPdfHash for generic buffer hashing)
+        const hash = getPdfHash(fileBuffer);
+        const docId = `${hash}_docx`;
+        const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
+        if (cacheSnap.exists) {
+            console.log(`[DOCX CACHE HIT] Successfully retrieved cached text for DOCX ${hash.substring(0,8)}...`);
+            const payload = cacheSnap.data().payload;
+            await db.collection('docx_jobs').doc(jobId).update({ status: 'COMPLETE', text: payload });
+            await fileRef.delete().catch(() => {});
+            return;
+        }
+
+        const result = await mammoth.extractRawText({ buffer: fileBuffer });
+        const text = result.value;
+
+        if (!text || text.trim().length === 0) {
+            throw new Error("No text could be extracted from this DOCX file.");
+        }
+
+        await db.collection('global_pdf_cache').doc(docId).set({
+            hash, type: 'docx', payload: text, createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        await db.collection('docx_jobs').doc(jobId).update({ status: 'COMPLETE', text });
+
+    } catch (err) {
+        console.error("DOCX Job Failed", err);
+        await db.collection('docx_jobs').doc(jobId).update({ status: 'FAILED', error: err.message || String(err) });
     } finally {
         await fileRef.delete().catch(() => {});
     }

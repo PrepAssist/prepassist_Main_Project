@@ -8,6 +8,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { doc, onSnapshot } from "firebase/firestore";
+import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
+import { db } from "@/lib/firebase";
 
 interface QuizOption {
   id: string;
@@ -199,19 +202,35 @@ export default function InteractiveQuizEngine() {
          }
        }
 
-       const formData = new FormData();
-       formData.append("pdf", fileToSend, file.name);
-       formData.append("language", selectedLanguage);
+       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+       const storage = getStorage();
+       const storageRef = ref(storage, `extract-quiz/${userId}/${selectedLanguage}/${jobId}.pdf`);
        
-       const res = await fetch("/api/quiz/process-pdf", {
-         method: "POST",
-         body: formData,
-         signal: controller.signal
+       const uploadTask = uploadBytesResumable(storageRef, fileToSend);
+       await new Promise((resolve, reject) => {
+          uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
        });
-       
-       if (!res.ok) throw new Error(await res.text());
-       
-       const { results } = await res.json();
+
+       const results = await new Promise<any[]>((resolve, reject) => {
+          const unsubscribe = onSnapshot(doc(db, 'quiz_jobs', jobId), (docSnap) => {
+             if (docSnap.exists()) {
+                const jobData = docSnap.data();
+                if (jobData.status === 'COMPLETE') {
+                   unsubscribe();
+                   resolve(jobData.results);
+                } else if (jobData.status === 'FAILED') {
+                   unsubscribe();
+                   reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
+                }
+             }
+          });
+          
+          controller.signal.addEventListener('abort', () => {
+              unsubscribe();
+              reject(new DOMException('Aborted', 'AbortError'));
+          });
+       });
+
        if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
        
        setQuestions(results);

@@ -189,16 +189,36 @@ export default function RawNotesPage() {
               extractedText = "Vision Extraction Matrix Failed: Local bytes preserved.";
            }
         } else if (activeFile.name.toLowerCase().endsWith('.docx')) {
-           setFeedingStatus("Executing Cloud Word NLP Vectors...");
-           const formData = new FormData();
-           formData.append('docx', activeFile);
+            setFeedingStatus("Pushing Document to AI Processing Engine...");
+            const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+            const storage = getStorage();
+            const storageRef = ref(storage, `extract-docx/${userId}/${jobId}.docx`);
+            
+            const uploadTask = uploadBytesResumable(storageRef, activeFile);
+            await new Promise((resolve, reject) => {
+               uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
+            });
 
-           const res = await fetch('/api/notes/extract-docx', {
-              method: 'POST',
-              body: formData
-           });
-           const data = await res.json();
-           extractedText = res.ok ? data.text : "AI Extraction Offline: Local Byte payload deployed safely.";
+            setFeedingStatus("Executing Cloud Word NLP Vectors...");
+            try {
+               extractedText = await new Promise<string>((resolve, reject) => {
+                  const unsubscribe = onSnapshot(doc(db, 'docx_jobs', jobId), (docSnap) => {
+                     if (docSnap.exists()) {
+                        const jobData = docSnap.data();
+                        if (jobData.status === 'COMPLETE') {
+                           unsubscribe();
+                           resolve(jobData.text);
+                        } else if (jobData.status === 'FAILED') {
+                           unsubscribe();
+                           reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
+                        }
+                     }
+                  });
+               });
+            } catch (err) {
+               console.error(err);
+               extractedText = "AI Extraction Offline: Local Byte payload deployed safely.";
+            }
         } else {
            setFeedingStatus("Pushing Document to AI Processing Engine...");
            const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
