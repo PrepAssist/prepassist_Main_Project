@@ -72,54 +72,76 @@ exports.extractPdfWorker = onObjectFinalized({
         if (rawCacheSnap.exists) {
             extractedText = rawCacheSnap.data().payload;
         } else {
-            const tempFilePath = path.join(os.tmpdir(), `temp_pdf_${jobId}.pdf`);
-            let uploadResponse = null;
+            const { PDFDocument } = require('pdf-lib');
             const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
             const fileManager = new GoogleAIFileManager(apiKey);
             const genAI = new GoogleGenerativeAI(apiKey);
+            const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+            const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
 
-            try {
-                fs.writeFileSync(tempFilePath, fileBuffer);
+            const pdfDoc = await PDFDocument.load(fileBuffer);
+            const numPages = pdfDoc.getPageCount();
+            let allExtractedText = "";
 
-                uploadResponse = await fileManager.uploadFile(tempFilePath, {
-                    mimeType: "application/pdf",
-                    displayName: fileName,
-                });
-
-                let fileState = await fileManager.getFile(uploadResponse.file.name);
-                while (fileState.state === "PROCESSING") {
-                    await new Promise((resolve) => setTimeout(resolve, 2000));
-                    fileState = await fileManager.getFile(uploadResponse.file.name);
+            const CHUNK_PAGES = 10;
+            for (let i = 0; i < numPages; i += CHUNK_PAGES) {
+                console.log(`Extracting pages ${i + 1} to ${Math.min(i + CHUNK_PAGES, numPages)}...`);
+                const chunkPdf = await PDFDocument.create();
+                const pageIndices = [];
+                for (let j = i; j < Math.min(i + CHUNK_PAGES, numPages); j++) {
+                    pageIndices.push(j);
                 }
-
-                if (fileState.state === "FAILED") {
-                    throw new Error("Gemini File Processing Failed on Google Servers.");
-                }
-
-                const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-                const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
-                const extractResult = await model.generateContent([
-                    { fileData: { mimeType: uploadResponse.file.mimeType, fileUri: uploadResponse.file.uri } },
-                    { text: extractPrompt }
-                ]);
+                const copiedPages = await chunkPdf.copyPages(pdfDoc, pageIndices);
+                copiedPages.forEach((page) => chunkPdf.addPage(page));
+                const chunkBytes = await chunkPdf.save();
                 
-                extractedText = extractResult.response.text();
+                const tempFilePath = path.join(os.tmpdir(), `temp_pdf_${jobId}_chunk_${i}.pdf`);
+                let uploadResponse = null;
+                try {
+                    fs.writeFileSync(tempFilePath, chunkBytes);
+                    uploadResponse = await fileManager.uploadFile(tempFilePath, {
+                        mimeType: "application/pdf",
+                        displayName: `${fileName}_chunk_${i}`,
+                    });
 
-                if (!extractedText || extractedText.trim().length < 50) {
-                    throw new Error("No readable text found via Gemini Engine.");
+                    let fileState = await fileManager.getFile(uploadResponse.file.name);
+                    while (fileState.state === "PROCESSING") {
+                        await new Promise((resolve) => setTimeout(resolve, 2000));
+                        fileState = await fileManager.getFile(uploadResponse.file.name);
+                    }
+
+                    if (fileState.state === "FAILED") {
+                        throw new Error(`Gemini File Processing Failed for chunk ${i}.`);
+                    }
+
+                    const extractResult = await model.generateContent([
+                        { fileData: { mimeType: uploadResponse.file.mimeType, fileUri: uploadResponse.file.uri } },
+                        { text: extractPrompt }
+                    ]);
+                    
+                    allExtractedText += extractResult.response.text() + "\n\n";
+                } catch(err) {
+                    console.error("Chunk extraction failed: ", err);
+                } finally {
+                    if (uploadResponse) {
+                        try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
+                    }
+                    if (fs.existsSync(tempFilePath)) {
+                        try { fs.unlinkSync(tempFilePath); } catch(e) {}
+                    }
                 }
-                
-                await db.collection('global_pdf_cache').doc(rawCacheDocId).set({
-                    hash, type: 'raw_text', payload: extractedText, createdAt: admin.firestore.FieldValue.serverTimestamp()
-                });
-            } finally {
-                if (uploadResponse) {
-                    try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
-                }
-                if (fs.existsSync(tempFilePath)) {
-                    try { fs.unlinkSync(tempFilePath); } catch(e) {}
-                }
+                await new Promise(resolve => setTimeout(resolve, 1500));
             }
+
+            extractedText = allExtractedText;
+
+            if (!extractedText || extractedText.trim().length < 50) {
+                throw new Error("No readable text found via Gemini Engine across chunks.");
+            }
+            
+            await db.collection('global_pdf_cache').doc(rawCacheDocId).set({
+                hash, type: 'raw_text', payload: extractedText, createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
         }
 
         const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -167,7 +189,7 @@ ${textToProcess}`;
                 await db.collection('pdf_jobs').doc(jobId).update({ status: 'COMPLETE', text: resultText });
             }
         } else {
-            const MAX_CHUNK_LENGTH = 50000;
+            const MAX_CHUNK_LENGTH = 15000;
             const textChunks = [];
             for (let i = 0; i < extractedText.length; i += MAX_CHUNK_LENGTH) {
                 textChunks.push(extractedText.substring(i, i + MAX_CHUNK_LENGTH));
@@ -200,23 +222,44 @@ RAW EXTRACT PART ${index + 1}:
 ${chunkText}`;
                     
                     try {
-                        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                        let response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
                             method: "POST",
                             headers: { "Authorization": `Bearer ${openRouterKey}`, "Content-Type": "application/json" },
-                            body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "user", content: prompt }], temperature: 0.1, response_format: { type: "json_object" }, max_tokens: 16000 })
+                            body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "user", content: prompt }], temperature: 0.1, response_format: { type: "json_object" } })
                         });
-                        if (!response.ok) return {};
+                        
+                        if (!response.ok && response.status === 429) {
+                            console.warn(`[RATE LIMIT] Chunk ${index + 1} hit 429. Waiting 5s...`);
+                            await new Promise(r => setTimeout(r, 5000));
+                            response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                                method: "POST",
+                                headers: { "Authorization": `Bearer ${openRouterKey}`, "Content-Type": "application/json" },
+                                body: JSON.stringify({ model: "openai/gpt-4o-mini", messages: [{ role: "user", content: prompt }], temperature: 0.1, response_format: { type: "json_object" } })
+                            });
+                        }
+
+                        if (!response.ok) {
+                            console.error(`Chunk ${index + 1} API Error: ${response.statusText}`);
+                            return {};
+                        }
                         const data = await response.json();
                         let resultText = data.choices[0]?.message?.content?.trim() || "{}";
                         resultText = resultText.replace(/^```json\s*/i, '').replace(/\s*```$/i, '').replace(/^```\s*/i, '').replace(/\s*```$/i, '');
                         return JSON.parse(resultText.trim());
                     } catch (e) {
-                        console.error("Chunk failed", e);
+                        console.error(`Chunk ${index + 1} failed`, e);
                         return {};
                     }
                 };
 
-                const results = await Promise.all(textChunks.map((c, i) => processChunk(c, i)));
+                const results = [];
+                for (let i = 0; i < textChunks.length; i++) {
+                    console.log(`Processing multi-subject chunk ${i + 1} of ${textChunks.length}...`);
+                    const res = await processChunk(textChunks[i], i);
+                    results.push(res);
+                    // Add a tiny delay between chunks to be safe with rate limits
+                    await new Promise(r => setTimeout(r, 1000));
+                }
                 const mergedChunks = {};
                 for (const chunkObj of results) {
                     for (const [subject, content] of Object.entries(chunkObj)) {
