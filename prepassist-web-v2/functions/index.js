@@ -4,7 +4,11 @@ const { PDFDocument } = require("pdf-lib");
 const PDFParser = require("pdf2json");
 const crypto = require("crypto");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
+const { GoogleAIFileManager } = require("@google/generative-ai/server");
 const mammoth = require("mammoth");
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 
 function getPdfHash(buffer) {
     return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -321,14 +325,41 @@ exports.extractQuizWorker = onObjectFinalized({
         if (!googleKey) throw new Error("Missing Google API Key");
         
         const genAI = new GoogleGenerativeAI(googleKey);
+        const fileManager = new GoogleAIFileManager(googleKey);
+        
         const model = genAI.getGenerativeModel({ 
             model: "gemini-2.5-flash",
             generationConfig: { responseMimeType: "application/json" }
         });
 
-        const pdfPart = bufferToGenerativePart(fileBuffer, "application/pdf");
+        const tempFilePath = path.join(os.tmpdir(), `temp_quiz_${jobId}.pdf`);
+        fs.writeFileSync(tempFilePath, fileBuffer);
 
-        const prompt = `You are an expert UPSC instructor. I have uploaded a PDF document.
+        let uploadResponse;
+        try {
+            uploadResponse = await fileManager.uploadFile(tempFilePath, {
+                mimeType: "application/pdf",
+                displayName: `Quiz Document ${jobId}`,
+            });
+
+            let fileState = await fileManager.getFile(uploadResponse.file.name);
+            while (fileState.state === "PROCESSING") {
+                await new Promise((resolve) => setTimeout(resolve, 5000));
+                fileState = await fileManager.getFile(uploadResponse.file.name);
+            }
+            
+            if (fileState.state === "FAILED") {
+                throw new Error("File processing failed by Gemini AI.");
+            }
+
+            const pdfPart = {
+                fileData: {
+                    mimeType: uploadResponse.file.mimeType,
+                    fileUri: uploadResponse.file.uri
+                }
+            };
+
+            const prompt = `You are an expert UPSC instructor. I have uploaded a PDF document.
 Your task is to analyze this PDF document and extract or generate Multiple-Choice Questions (MCQs) based on its contents.
 Language: ${languageOption}.
 
@@ -353,11 +384,11 @@ Persona Rules:
 3. For each question (whether extracted or generated), formulate exactly 4 distinct options (a, b, c, d), specify the correctOptionId, and write a comprehensive, highly educational UPSC academic explanation.
 4. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
 
-        const result = await model.generateContent([prompt, pdfPart]);
-        const response = await result.response;
-        const aiText = response.text();
+            const result = await model.generateContent([prompt, pdfPart]);
+            const response = await result.response;
+            const aiText = response.text();
 
-        let parsedData = null;
+            let parsedData = null;
         try {
             parsedData = JSON.parse(aiText.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim());
         } catch (err) {
@@ -384,6 +415,14 @@ Persona Rules:
         });
 
         await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: finalResults });
+
+        } finally {
+            if (uploadResponse) {
+                try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
+            }
+            try { fs.unlinkSync(tempFilePath); } catch(e) {}
+        }
+
 
     } catch (err) {
         console.error("Quiz Job Failed", err);
