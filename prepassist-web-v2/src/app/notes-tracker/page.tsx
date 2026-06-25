@@ -16,7 +16,8 @@ import {
 } from "@/lib/cloud_notes";
 import { deductCredit } from "@/lib/credits";
 import { db } from "@/lib/firebase";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 
 const RichTextEditor = ({ value, onChange, placeholder, className }: { value: string, onChange: (v: string) => void, placeholder: string, className: string }) => {
     const ref = useRef<HTMLDivElement>(null);
@@ -530,19 +531,43 @@ export default function NotesTracker() {
      }
 
      try {
-        const formData = new FormData();
-        formData.append('pdf', activeFile);
-
-        abortControllerRef.current = new AbortController();
-        const res = await fetch('/api/notes/extract-pdf', {
-           method: 'POST',
-           body: formData,
-           signal: abortControllerRef.current.signal
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        const storage = getStorage();
+        const storageRef = ref(storage, `extract-single/${userId}/${jobId}.pdf`);
         
-        setNoteContent(data.text);
+        setSavingStatus("Uploading to AI Engine...");
+        const uploadTask = uploadBytesResumable(storageRef, activeFile);
+
+        await new Promise((resolve, reject) => {
+           uploadTask.on('state_changed', 
+              null, 
+              (error) => reject(error), 
+              () => resolve(true)
+           );
+        });
+
+        setSavingStatus("Extracting Content (This might take a minute)...");
+        
+        await new Promise<void>((resolve, reject) => {
+           abortControllerRef.current = new AbortController();
+           const unsubscribe = onSnapshot(doc(db, 'pdf_jobs', jobId), (docSnap) => {
+              if (abortControllerRef.current?.signal.aborted) {
+                 unsubscribe();
+                 reject(new Error("AbortError"));
+              }
+              if (docSnap.exists()) {
+                 const jobData = docSnap.data();
+                 if (jobData.status === 'COMPLETE') {
+                    setNoteContent(jobData.text);
+                    unsubscribe();
+                    resolve();
+                 } else if (jobData.status === 'FAILED') {
+                    unsubscribe();
+                    reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
+                 }
+              }
+           });
+        });
      } catch (err: any) {
         if (err.name === 'AbortError') {
            console.log("Extraction aborted safely by user.");
@@ -573,19 +598,43 @@ export default function NotesTracker() {
      }
 
      try {
-        const formData = new FormData();
-        formData.append('pdf', pdfSplitFile);
-
-        abortControllerRef.current = new AbortController();
-        const res = await fetch('/api/notes/extract-pdf-split', {
-           method: 'POST',
-           body: formData,
-           signal: abortControllerRef.current.signal
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        const storage = getStorage();
+        const storageRef = ref(storage, `extract-split/${userId}/${jobId}.pdf`);
         
-        const chunks = data.chunks;
+        setSavingStatus("Uploading to AI Engine...");
+        const uploadTask = uploadBytesResumable(storageRef, pdfSplitFile);
+
+        await new Promise((resolve, reject) => {
+           uploadTask.on('state_changed', 
+              null, 
+              (error) => reject(error), 
+              () => resolve(true)
+           );
+        });
+
+        setSavingStatus("Analyzing & Chunking PDF by Subject (This might take a few minutes)...");
+        
+        const chunks = await new Promise<Record<string, string>>((resolve, reject) => {
+           abortControllerRef.current = new AbortController();
+           const unsubscribe = onSnapshot(doc(db, 'pdf_jobs', jobId), (docSnap) => {
+              if (abortControllerRef.current?.signal.aborted) {
+                 unsubscribe();
+                 reject(new Error("AbortError"));
+              }
+              if (docSnap.exists()) {
+                 const jobData = docSnap.data();
+                 if (jobData.status === 'COMPLETE') {
+                    unsubscribe();
+                    resolve(jobData.chunks || {});
+                 } else if (jobData.status === 'FAILED') {
+                    unsubscribe();
+                    reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
+                 }
+              }
+           });
+        });
+
         if (!chunks || Object.keys(chunks).length === 0) {
            throw new Error("AI could not extract any Core Subject information from this document.");
         }

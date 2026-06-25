@@ -7,6 +7,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { saveCloudNote, uploadNoteStorage, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
+import { doc, onSnapshot } from "firebase/firestore";
+import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
+import { db } from "@/lib/firebase";
 
 export default function RawNotesPage() {
   const [userId, setUserId] = useState<string>("");
@@ -197,16 +200,31 @@ export default function RawNotesPage() {
            const data = await res.json();
            extractedText = res.ok ? data.text : "AI Extraction Offline: Local Byte payload deployed safely.";
         } else {
-           setFeedingStatus("Executing Cloud PDF Vectors...");
-           const formData = new FormData();
-           formData.append('pdf', activeFile);
-
-           const res = await fetch('/api/notes/extract-pdf', {
-              method: 'POST',
-              body: formData
+           setFeedingStatus("Pushing Document to AI Processing Engine...");
+           const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+           const storage = getStorage();
+           const storageRef = ref(storage, `extract-single/${userId}/${jobId}.pdf`);
+           
+           const uploadTask = uploadBytesResumable(storageRef, activeFile);
+           await new Promise((resolve, reject) => {
+              uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
            });
-           const data = await res.json();
-           extractedText = res.ok ? data.text : "AI Extraction Offline: Local Byte payload deployed safely.";
+
+           setFeedingStatus("Executing Cloud PDF Vectors (This might take a minute)...");
+           extractedText = await new Promise<string>((resolve, reject) => {
+              const unsubscribe = onSnapshot(doc(db, 'pdf_jobs', jobId), (docSnap) => {
+                 if (docSnap.exists()) {
+                    const jobData = docSnap.data();
+                    if (jobData.status === 'COMPLETE') {
+                       unsubscribe();
+                       resolve(jobData.text);
+                    } else if (jobData.status === 'FAILED') {
+                       unsubscribe();
+                       reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
+                    }
+                 }
+              });
+           });
         }
 
         setFeedingStatus("Pushing Bytes to Vault Storage...");
