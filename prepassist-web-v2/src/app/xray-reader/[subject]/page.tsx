@@ -6,7 +6,8 @@ import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, In
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
 import { db } from "@/lib/firebase";
-import { collection, query, orderBy, onSnapshot } from "firebase/firestore";
+import { collection, query, orderBy, onSnapshot, doc } from "firebase/firestore";
+import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 import imageCompression from 'browser-image-compression';
 
 interface XRayReaderProps {
@@ -89,36 +90,46 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     setParsedData(null);
     
     try {
-      const token = await getAuthToken();
-      if (!token) {
+      const user = await getCurrentUser();
+      if (!user) {
          alert("Secure User Token missing. Please reload your dashboard.");
          setIsUploading(false);
          return;
       }
+      const userId = user.uid;
 
-      const formData = new FormData();
-      formData.append("file", selectedFile);
-      formData.append("subject", displaySubject);
-
-      const response = await fetch('/api/xray-agent', {
-        method: 'POST',
-        headers: {
-            "Authorization": `Bearer ${token}`
-        },
-        body: formData
+      const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      const storage = getStorage();
+      const fileExt = selectedFile.name.split('.').pop();
+      const storageRef = ref(storage, `xray-uploads/${userId}/${displaySubject}/${jobId}.${fileExt}`);
+      
+      const uploadTask = uploadBytesResumable(storageRef, selectedFile);
+      await new Promise((resolve, reject) => {
+         uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
       });
 
-      const data = await response.json();
-      if (response.ok) {
+      const data = await new Promise<any>((resolve, reject) => {
+         const unsubscribe = onSnapshot(doc(db, 'xray_jobs', jobId), (docSnap) => {
+            if (docSnap.exists()) {
+               const jobData = docSnap.data();
+               if (jobData.status === 'COMPLETE') {
+                  unsubscribe();
+                  resolve(jobData.results);
+               } else if (jobData.status === 'FAILED') {
+                  unsubscribe();
+                  reject(new Error(jobData.error || "Agent Engine failed in Cloud Function"));
+               }
+            }
+         });
+      });
+
+      if (data) {
         setParsedData(data);
         setIsDrawerOpen(true);
-      } else {
-        console.error("Agent Engine failed:", data.error);
-        alert(data.error || "CrewAI Python Proxy Failed.");
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
-      alert("Network Error pinging Agent Interface.");
+      alert(e.message || "Network Error pinging Agent Interface.");
     } finally {
       setIsUploading(false);
     }
