@@ -8,11 +8,8 @@ import { ShieldCheck, Mail, Lock, Loader2, ArrowRight, User } from "lucide-react
 import Image from "next/image";
 import Link from "next/link";
 
-import { doc, getDoc } from "firebase/firestore";
-import { adminDb as db } from "@/lib/firebase";
-
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { adminAuth as auth } from "@/lib/firebase";
+import { auth, db } from "@/lib/firebase";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
@@ -32,6 +29,7 @@ export default function AdminLogin() {
       const user = userCredential.user;
 
       // 2. Cross-reference Firestore users table for assigned Role clearance
+      const { doc, getDoc } = await import("firebase/firestore");
       const userDoc = await getDoc(doc(db, "users", user.uid));
       const userData = userDoc.exists() ? userDoc.data() : null;
       
