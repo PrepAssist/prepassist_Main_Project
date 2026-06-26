@@ -21,7 +21,7 @@ function AccountBillingContent() {
   const [isRedeeming, setIsRedeeming] = useState(false);
   const [promoMessage, setPromoMessage] = useState<{text: string, type: 'error' | 'success'} | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
-  const [unlockedTier, setUnlockedTier] = useState<'pro' | 'ultimate' | null>(null);
+  const [unlockedTier, setUnlockedTier] = useState<'starter' | 'pro' | 'ultimate' | null>(null);
   const currentTierRef = useRef<string>("free");
   
   const [selectedPack, setSelectedPack] = useState(1);
@@ -53,8 +53,8 @@ function AccountBillingContent() {
                  const prevTier = currentTierRef.current;
                  
                  // If tier changed from free/pro to higher tier dynamically (ignore initial load)
-                 if (!isFirstSnapshot && prevTier !== newTier && (newTier === 'pro' || newTier === 'ultimate')) {
-                     setUnlockedTier(newTier as 'pro'|'ultimate');
+                 if (!isFirstSnapshot && prevTier !== newTier && (newTier === 'starter' || newTier === 'pro' || newTier === 'ultimate')) {
+                     setUnlockedTier(newTier as 'starter'|'pro'|'ultimate');
                      setPaymentStatus('idle'); // Clear pending banner
                  }
                  
@@ -139,11 +139,12 @@ function AccountBillingContent() {
   };
 
   const PAYMENT_LINKS = {
+     starter:  'https://rzp.io/rzp/Robbfn2c',
      pro:      'https://rzp.io/rzp/e2h4CpU',
      ultimate: 'https://rzp.io/rzp/wdhlXpKA',
   };
 
-  const handlePaymentLink = (tier: 'pro' | 'ultimate') => {
+  const handlePaymentLink = (tier: 'starter' | 'pro' | 'ultimate') => {
      const currentUser = auth.currentUser;
      if (!currentUser) {
          router.push('/login');
@@ -202,7 +203,7 @@ function AccountBillingContent() {
                
                <div className="text-center mb-8">
                   <h2 className="text-3xl font-black text-white mb-2">
-                     {unlockedTier === 'pro' ? 'UPSC Pro' : 'UPSC Ultimate'} Unlocked
+                     {unlockedTier === 'starter' ? 'Starter' : unlockedTier === 'pro' ? 'UPSC Pro' : 'UPSC Ultimate'} Unlocked
                   </h2>
                   <p className="text-emerald-400 text-sm font-bold tracking-widest uppercase">System Core Upgraded Successfully</p>
                </div>
@@ -210,6 +211,13 @@ function AccountBillingContent() {
                <div className="bg-white/5 border border-white/10 rounded-2xl p-5 mb-8 space-y-3">
                   <p className="text-xs font-black uppercase tracking-widest text-white/50 mb-4">New Capabilities Natively Active:</p>
                   
+                  {unlockedTier === 'starter' && (
+                     <>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">20 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Trial Pipeline Execution</span></div>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Entry-level Analytics</span></div>
+                     </>
+                  )}
                   {unlockedTier === 'pro' && (
                      <>
                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">200 AI Credits natively injected</span></div>
@@ -270,7 +278,7 @@ function AccountBillingContent() {
         <p className="text-sm text-white/50 font-medium">Manage your UPSC Core Subscription, augment cloud endpoints, and execute AI Top-Ups directly from the internal ledger.</p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
          {/* Free Tier */}
          <div className="glass border border-white/5 bg-[#020617]/50 rounded-3xl p-6 flex flex-col relative shadow-xl">
             <h3 className="text-xl font-black text-white mb-2">UPSC Default</h3>
@@ -284,7 +292,33 @@ function AccountBillingContent() {
                <li className="flex items-center gap-2 text-white/70 font-medium"><Check className="w-4 h-4 text-emerald-400 shrink-0"/> Standard News Analytics</li>
                <li className="flex items-center gap-2 text-white/40 font-medium"><Check className="w-4 h-4 text-white/20 shrink-0"/> Local Notes Tracker (No RAG)</li>
             </ul>
-            <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-white/5 text-white/30 border border-white/5">Active Primary Tier</button>
+            <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-white/5 text-white/30 border border-white/5">{currentTier === 'free' ? 'Active Primary Tier' : 'Default Base'}</button>
+         </div>
+
+         {/* Starter Tier */}
+         <div className="glass border border-sky-500/30 bg-sky-500/5 rounded-3xl p-6 flex flex-col relative shadow-xl hover:border-sky-500/50 transition-colors">
+            <h3 className="text-xl font-black text-white mb-2">Starter</h3>
+            <p className="text-sky-200/60 text-xs font-medium h-8">A trial expansion array to test the primary capabilities live.</p>
+            <div className="my-6 flex items-baseline gap-1">
+               <span className="text-4xl font-black text-white">₹1</span>
+               <span className="text-white/40 font-bold text-xs">/mo</span>
+            </div>
+            <ul className="space-y-4 mb-6 flex-1 text-xs">
+               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> 20 AI Credits natively</li>
+               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Trial Pipeline Execution</li>
+               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Entry-level Analytics</li>
+            </ul>
+            {currentTier === 'starter' ? (
+               <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-sky-500/20 text-sky-300 border border-sky-500/50">Active Tier</button>
+            ) : (
+               <button 
+                  onClick={() => handlePaymentLink('starter')} 
+                  disabled={isProcessing} 
+                  className="w-full py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all border flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 text-white shadow-lg border-sky-500 disabled:opacity-50"
+               >
+                  Unlock Starter
+               </button>
+            )}
          </div>
 
          {/* Pro Tier */}
@@ -301,14 +335,18 @@ function AccountBillingContent() {
                <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> Premium RAG DB Interface</li>
                <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> Vision AI Mains Evaluator</li>
             </ul>
-            <button 
-               onClick={() => handlePaymentLink('pro')} 
-               disabled={isProcessing} 
-               className="w-full py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all border flex items-center justify-center gap-2 bg-indigo-500 hover:bg-indigo-400 text-white shadow-lg shadow-indigo-500/20 border-indigo-400 disabled:opacity-50"
-            >
-               <Zap className="w-4 h-4" /> 
-               Expand Limits
-            </button>
+            {currentTier === 'pro' ? (
+               <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/50">Active Tier</button>
+            ) : (
+               <button 
+                  onClick={() => handlePaymentLink('pro')} 
+                  disabled={isProcessing} 
+                  className="w-full py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all border flex items-center justify-center gap-2 bg-indigo-500 hover:bg-indigo-400 text-white shadow-lg shadow-indigo-500/20 border-indigo-400 disabled:opacity-50"
+               >
+                  <Zap className="w-4 h-4" /> 
+                  Expand Limits
+               </button>
+            )}
          </div>
 
          {/* Ultimate Tier */}
@@ -324,13 +362,17 @@ function AccountBillingContent() {
                <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> 2 GB Cloud Vault natively</li>
                <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> Private AI Network Tools</li>
             </ul>
-            <button 
-               onClick={() => handlePaymentLink('ultimate')} 
-               disabled={isProcessing} 
-               className="w-full py-3 rounded-xl font-bold text-xs transition-all shadow-xl bg-white text-black hover:bg-white/80 disabled:opacity-50"
-            >
-               Engage Ultimate Mode
-            </button>
+            {currentTier === 'ultimate' ? (
+               <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-amber-500/20 text-amber-300 border border-amber-500/50">Active Tier</button>
+            ) : (
+               <button 
+                  onClick={() => handlePaymentLink('ultimate')} 
+                  disabled={isProcessing} 
+                  className="w-full py-3 rounded-xl font-bold text-xs transition-all shadow-xl bg-white text-black hover:bg-white/80 disabled:opacity-50"
+               >
+                  Engage Ultimate Mode
+               </button>
+            )}
          </div>
       </div>
 
