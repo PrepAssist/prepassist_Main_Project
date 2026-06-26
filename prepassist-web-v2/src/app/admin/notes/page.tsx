@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FolderCheck, X, Database, Search, Trash2, Eye, ExternalLink, RefreshCw, AlertTriangle, FileText, CheckCircle2 } from "lucide-react";
-import { adminDb as db } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, deleteDoc, updateDoc } from "firebase/firestore";
 
 interface CloudNoteModel {

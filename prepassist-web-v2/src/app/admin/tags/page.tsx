@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Hash, X, Database, Save, Settings, Trash2, Plus, RefreshCw } from "lucide-react";
-import { adminDb as db } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, setDoc, deleteDoc } from "firebase/firestore";
 
 interface HashtagModel {

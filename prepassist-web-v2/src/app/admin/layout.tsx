@@ -3,7 +3,7 @@
 import { ReactNode, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { LayoutDashboard, Users, FileText, Settings, LogOut, BookOpen, Share2, ListChecks, Hash, Network, FolderCheck, FileKey, Tag, PenTool, Layers, Database, Menu, X, HeadphonesIcon } from "lucide-react";
+import { LayoutDashboard, Users, FileText, Settings, LogOut, BookOpen, Share2, ListChecks, Hash, Network, FolderCheck, FileKey, Tag, PenTool, Layers, Database, Menu, X, HeadphonesIcon, CreditCard } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -51,6 +51,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           {[
             { name: 'Dashboard Overview', icon: <LayoutDashboard className="w-5 h-5" />, href: '/admin' },
             { name: 'User Ecosystem', icon: <Users className="w-5 h-5 text-indigo-400" />, href: '/admin/users' },
+            { name: 'Global Financial Ledger', icon: <CreditCard className="w-5 h-5 text-emerald-500" />, href: '/admin/payments' },
             { name: 'Support Requests', icon: <HeadphonesIcon className="w-5 h-5 text-rose-400" />, href: '/admin/support' },
             { name: 'Hashtag Ontology', icon: <Hash className="w-5 h-5" />, href: '/admin/tags' },
             { name: 'Notes Staging Triage', icon: <FolderCheck className="w-5 h-5" />, href: '/admin/notes' },
