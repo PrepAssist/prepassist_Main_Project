@@ -139,7 +139,11 @@ export const addCredits = async (userId: string, amount: number): Promise<void> 
  */
 export const upgradeTier = async (userId: string, tier: 'free'|'pro'|'ultimate'): Promise<void> => {
    const userRef = doc(db, "users", userId);
-   await updateDoc(userRef, { tier });
+   const payload: any = { tier };
+   if (tier === 'ultimate') {
+      payload.hasCloudNotes = true;
+   }
+   await updateDoc(userRef, payload);
 };
 
 // --- Native Ledger System Extensions ---
@@ -157,17 +161,23 @@ export interface TransactionRecord {
 /**
  * Commits a physical transaction receipt directly to the Ledger natively.
  */
-export const logTransaction = async (userId: string, amount: number, costINR: number, planName: string, status: 'Success'|'Failed'|'Pending' = 'Success') => {
+export const logTransaction = async (userId: string, amount: number, costINR: number, planName: string, status: 'Success'|'Failed'|'Pending' = 'Success', transactionId?: string) => {
    if (!userId) return;
    try {
-      await addDoc(collection(db, "users", userId, "transactions"), {
+      const data = {
          userId,
          amount,
          costINR,
          planName,
          status,
          createdAt: serverTimestamp()
-      });
+      };
+      
+      if (transactionId) {
+         await setDoc(doc(db, "users", userId, "transactions", transactionId), data);
+      } else {
+         await addDoc(collection(db, "users", userId, "transactions"), data);
+      }
    } catch(e) {
       console.error("[Native Ledger Fault] Transactions array dropped.", e);
    }

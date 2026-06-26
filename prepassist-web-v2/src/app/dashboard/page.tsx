@@ -5,7 +5,6 @@ import { getCurrentUser } from "@/lib/auth";
 import { motion } from "framer-motion";
 import { FileText, Target, Activity, ArrowRight, BrainCircuit, PenTool, Globe, Cloud, Network, Megaphone, ShieldAlert, Layers } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams, useRouter } from "next/navigation";
 import { addCredits, logTransaction, unlockCloudVault } from "@/lib/credits";
 import { fetchNotices, Notice } from "@/lib/notices";
 import { fetchFlashcards, Flashcard } from "@/lib/flashcards";
@@ -28,9 +27,6 @@ function DashboardContent() {
      }
   };
   
-  const searchParams = useSearchParams();
-  const router = useRouter();
-
   useEffect(() => {
      const fetchUser = async () => {
         const user = await getCurrentUser();
@@ -54,42 +50,6 @@ function DashboardContent() {
      fetchNotices(3).then(setNotices);
      fetchFlashcards("English", 10).then(setFlashcards);
   }, []);
-
-  useEffect(() => {
-     const purchaseId = searchParams.get('dodo_purchase_id');
-
-     if (purchaseId && userId) {
-         if (purchaseId === 'cloud_vault_expansion') {
-             unlockCloudVault(userId).then(() => {
-                 alert("Cloud Vault Storage Unlocked! You now have unlimited native PDF Extraction and Storage.");
-                 router.replace('/dashboard');
-             });
-             return;
-         }
-
-         let qty = 0;
-         let costINR = 0;
-         let planName = 'Custom Pack';
-
-         switch (purchaseId) {
-             case 'topup_40':    qty = 40;  costINR = 99;  planName = 'Micro Pack'; break;
-             case 'topup_100':   qty = 100; costINR = 199; planName = 'Standard Pack'; break;
-             case 'topup_260':   qty = 260; costINR = 499; planName = 'Mega Pack'; break;
-             case 'sub_pro':     qty = 200; costINR = 399; planName = 'UPSC Pro Tier'; break;
-             case 'sub_ultimate':qty = 400; costINR = 699; planName = 'Ultimate Tier'; break;
-         }
-
-         if (qty > 0) {
-             Promise.all([
-                 addCredits(userId, qty),
-                 logTransaction(userId, qty, costINR, planName, 'Success')
-             ]).then(() => {
-                 alert(`Payment Successfully Verified by Dodo! ${qty} AI Credits have been instantly deposited via ${planName}.`);
-                 router.replace('/dashboard');
-             });
-         }
-     }
-  }, [searchParams, userId, router]);
 
   return (
     <div className="max-w-[1600px] mx-auto min-h-screen bg-[#FDFCFB] font-sans selection:bg-[#F97316]/20 pb-20">

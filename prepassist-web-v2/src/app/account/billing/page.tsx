@@ -1,19 +1,14 @@
 "use client";
 
 import { useState, useEffect, Suspense } from "react";
-import { Check, Star, Zap, CreditCard, Loader2, Bot, ScanSearch, FileText } from "lucide-react";
-import { getCurrentUser } from "@/lib/auth";
-import { fetchUserProfile } from "@/lib/credits";
+import { Check, Star, Zap, CreditCard, Loader2, Bot, ScanSearch, FileText, CheckCircle } from "lucide-react";
+import { doc, onSnapshot } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { fetchUserProfile, addCredits, logTransaction, unlockCloudVault } from "@/lib/credits";
 import { redeemPromocode } from "@/lib/promocodes";
 import { useRouter } from "next/navigation";
-
-const DODO_PRODUCTS = {
-    sub_basic: 'pdt_0NWfLOSWmnFywSwZldAHa', // ₹399/mo
-    sub_pro: 'pdt_0NWfLU5OfjnVhmPz86wWZ',   // ₹699/mo
-    pack_50: 'pdt_0NWfLXQfz6P34vDNgGT6J',   // ₹99
-    pack_120: 'pdt_0NWfLZHVYcwnA37B60iio',  // ₹199
-    pack_300: 'pdt_0NWfLbT49dqQm9bNqVVjS',  // ₹399
-};
+import Script from "next/script";
 
 function AccountBillingContent() {
   const router = useRouter();
@@ -25,47 +20,150 @@ function AccountBillingContent() {
   const [promoCodeInput, setPromoCodeInput] = useState("");
   const [isRedeeming, setIsRedeeming] = useState(false);
   const [promoMessage, setPromoMessage] = useState<{text: string, type: 'error' | 'success'} | null>(null);
+  const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
+  const [unlockedTier, setUnlockedTier] = useState<'pro' | 'ultimate' | null>(null);
   
-  const [selectedPack, setSelectedPack] = useState(40);
+  const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
-     40: { price: 99, dodoId: DODO_PRODUCTS.pack_50, purchaseId: 'topup_40' },
-     100: { price: 199, dodoId: DODO_PRODUCTS.pack_120, purchaseId: 'topup_100' },
-     260: { price: 499, dodoId: DODO_PRODUCTS.pack_300, purchaseId: 'topup_260' }
+     1: { price: 1, name: 'Single Pack' },
+     40: { price: 99, name: 'Micro Pack' },
+     100: { price: 199, name: 'Standard Pack' },
+     260: { price: 499, name: 'Mega Pack' }
   };
 
   useEffect(() => {
-     const initAuth = async () => {
-        const user = await getCurrentUser();
+     let unsubSnapshot: (() => void) | undefined;
+     
+     const unsubscribe = onAuthStateChanged(auth, async (user) => {
         if (user) {
            setUserId(user.uid);
            setUserEmail(user.email || "");
-           const profile = await fetchUserProfile(user.uid);
-           setCurrentCredits(profile.credits);
-           setCurrentTier(profile.tier);
+           // Ensure profile exists natively
+           await fetchUserProfile(user.uid);
+           
+           // Bind real-time telemetry array
+           let isFirstSnapshot = true;
+           unsubSnapshot = onSnapshot(doc(db, "users", user.uid), (docSnap) => {
+              if (docSnap.exists()) {
+                 const data = docSnap.data();
+                 setCurrentCredits(data.credits || 0);
+                 
+                 setCurrentTier((prev) => {
+                    const newTier = data.tier || "free";
+                    // If tier changed from free/pro to higher tier dynamically (ignore initial load)
+                    if (!isFirstSnapshot && prev !== newTier && (newTier === 'pro' || newTier === 'ultimate')) {
+                        setUnlockedTier(newTier);
+                        setPaymentStatus('idle'); // Clear pending banner
+                    }
+                    return newTier;
+                 });
+                 isFirstSnapshot = false;
+              }
+           });
+        } else {
+           setUserId("");
+           setUserEmail("");
         }
+     });
+     return () => {
+        unsubscribe();
+        if (unsubSnapshot) unsubSnapshot();
      };
-     initAuth();
   }, []);
+
+  const processRazorpayPayment = async (amountPaise: number, planName: string, onSuccess: () => void) => {
+     try {
+         const response = await fetch("/api/razorpay/order", {
+             method: "POST",
+             headers: {
+                 "Content-Type": "application/json"
+             },
+             body: JSON.stringify({
+                 amount: amountPaise,
+                 currency: "INR",
+                 receipt: "receipt_" + userId.slice(0, 10) + "_" + Date.now(),
+             })
+         });
+
+         const orderData = await response.json();
+         if (!orderData.id) throw new Error("Failed to generate Order ID");
+
+         const options = {
+             key: 'rzp_live_T50sCCcuIGMoAb',
+             amount: amountPaise,
+             currency: 'INR',
+             name: 'PrepAssist',
+             description: `${planName} Access`,
+             image: 'https://i.imgur.com/3g7nmJC.png',
+             order_id: orderData.id,
+             handler: async function (response: any) {
+                 await onSuccess();
+             },
+             prefill: { email: userEmail || '', contact: '' },
+             theme: { color: '#6366F1' },
+             modal: {
+                 ondismiss: () => {
+                     setIsProcessing(false);
+                 }
+             }
+         };
+
+         const rzp = new (window as any).Razorpay(options);
+         rzp.on('payment.failed', function (response: any) {
+             setIsProcessing(false);
+             router.push(`/payment-failed?reason=${encodeURIComponent(response?.error?.description || 'Payment was declined or cancelled.')}&plan=${encodeURIComponent(planName)}`);
+         });
+         rzp.open();
+     } catch (error) {
+         console.error(error);
+         setIsProcessing(false);
+         router.push('/payment-failed?reason=Could+not+initiate+payment.+Please+try+again.');
+     }
+  };
 
   const handleTopUp = async () => {
      if (!userId) return alert("Please authenticate first.");
      setIsProcessing(true);
      const pack = topUpPricing[selectedPack as keyof typeof topUpPricing];
-     const redirectUrl = encodeURIComponent(`${window.location.origin}/dashboard?dodo_purchase_id=${pack.purchaseId}`);
-     window.open(`https://checkout.dodopayments.com/buy/${pack.dodoId}?email=${encodeURIComponent(userEmail)}&quantity=1&redirect_url=${redirectUrl}`, '_blank');
-     setIsProcessing(false);
+     
+     await processRazorpayPayment(pack.price * 100, pack.name, async () => {
+         await Promise.all([
+             addCredits(userId, selectedPack),
+             logTransaction(userId, selectedPack, pack.price, pack.name, 'Success')
+         ]);
+         router.push(`/payment-success?plan=${encodeURIComponent(pack.name)}&credits=${selectedPack}&amount=${pack.price}`);
+     });
   };
 
-  const handleSubscribe = async (tierName: string, purchaseId: string, dodoId: string) => {
-     if (!userId) return alert("Please authenticate first.");
-     const redirectUrl = encodeURIComponent(`${window.location.origin}/dashboard?dodo_purchase_id=${purchaseId}`);
-     window.open(`https://checkout.dodopayments.com/buy/${dodoId}?email=${encodeURIComponent(userEmail)}&quantity=1&redirect_url=${redirectUrl}`, '_blank');
+  const PAYMENT_LINKS = {
+     pro:      'https://rzp.io/rzp/e2h4CpU',
+     ultimate: 'https://rzp.io/rzp/wdhlXpKA',
+  };
+
+  const handlePaymentLink = (tier: 'pro' | 'ultimate') => {
+     const currentUser = auth.currentUser;
+     if (!currentUser) {
+         router.push('/login');
+         return;
+     }
+     const email = currentUser.email || '';
+     const base = PAYMENT_LINKS[tier];
+     const url = email ? `${base}?prefill_email=${encodeURIComponent(email)}` : base;
+     setPaymentStatus('pending');
+     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handleBuyCloudNotes = async () => {
      if (!userId) return alert("Please authenticate first.");
-     const redirectUrl = encodeURIComponent(`${window.location.origin}/dashboard?dodo_purchase_id=cloud_vault_expansion`);
-     window.open(`https://checkout.dodopayments.com/buy/${DODO_PRODUCTS.pack_120}?email=${encodeURIComponent(userEmail)}&quantity=1&redirect_url=${redirectUrl}`, '_blank');
+     setIsProcessing(true);
+
+     await processRazorpayPayment(19900, "Cloud Vault Storage", async () => {
+         await Promise.all([
+             unlockCloudVault(userId),
+             logTransaction(userId, 0, 199, "Cloud Vault Storage", 'Success')
+         ]);
+         router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=199`);
+     });
   };
 
   const handleRedeem = async () => {
@@ -85,6 +183,85 @@ function AccountBillingContent() {
 
   return (
     <div className="w-full text-white pb-20">
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" />
+
+      {/* Tier Unlocked Modal */}
+      {unlockedTier && (
+         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <div className="bg-[#020617] border border-emerald-500/30 w-full max-w-lg rounded-[2rem] p-8 shadow-2xl shadow-emerald-500/20 relative overflow-hidden">
+               <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/20 rounded-full blur-[80px] -z-10 pointer-events-none translate-x-1/2 -translate-y-1/2"></div>
+               
+               <div className="flex justify-center mb-6">
+                  <div className="w-20 h-20 bg-emerald-500/10 rounded-full flex items-center justify-center border-2 border-emerald-500/30">
+                     <span className="text-4xl">🎉</span>
+                  </div>
+               </div>
+               
+               <div className="text-center mb-8">
+                  <h2 className="text-3xl font-black text-white mb-2">
+                     {unlockedTier === 'pro' ? 'UPSC Pro' : 'UPSC Ultimate'} Unlocked
+                  </h2>
+                  <p className="text-emerald-400 text-sm font-bold tracking-widest uppercase">System Core Upgraded Successfully</p>
+               </div>
+               
+               <div className="bg-white/5 border border-white/10 rounded-2xl p-5 mb-8 space-y-3">
+                  <p className="text-xs font-black uppercase tracking-widest text-white/50 mb-4">New Capabilities Natively Active:</p>
+                  
+                  {unlockedTier === 'pro' && (
+                     <>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">200 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Premium RAG DB Interface unlocked</span></div>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Vision AI Mains Evaluator online</span></div>
+                     </>
+                  )}
+                  {unlockedTier === 'ultimate' && (
+                     <>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">400 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">2 GB Cloud Vault natively assigned</span></div>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Private AI Network Tools online</span></div>
+                     </>
+                  )}
+               </div>
+               
+               <button 
+                  onClick={() => setUnlockedTier(null)}
+                  className="w-full py-4 rounded-xl font-black uppercase tracking-widest text-sm bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg transition-all"
+               >
+                  Initialize Subsystems
+               </button>
+            </div>
+         </div>
+      )}
+
+      {/* Payment Status Banner */}
+      {paymentStatus === 'pending' && (
+        <div className="mb-6 flex items-center justify-between bg-indigo-500/10 border border-indigo-500/30 rounded-2xl px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+            <span className="text-indigo-300 text-sm font-bold">Payment page opened in new tab — complete your payment there.</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setPaymentStatus('cancelled')}
+              className="text-rose-400 text-xs font-black uppercase tracking-widest hover:text-rose-300 transition-colors"
+            >Payment cancelled?</button>
+            <button onClick={() => setPaymentStatus('idle')} className="text-white/30 hover:text-white/60 text-xs font-bold transition-colors">✕</button>
+          </div>
+        </div>
+      )}
+      {paymentStatus === 'cancelled' && (
+        <div className="mb-6 flex items-center justify-between bg-rose-500/10 border border-rose-500/30 rounded-2xl px-5 py-4">
+          <div className="flex items-center gap-3">
+            <span className="text-2xl">❌</span>
+            <div>
+              <p className="text-rose-300 text-sm font-black">Payment was cancelled.</p>
+              <p className="text-white/40 text-xs font-medium">No amount was deducted. You can try again anytime.</p>
+            </div>
+          </div>
+          <button onClick={() => setPaymentStatus('idle')} className="text-white/30 hover:text-white/60 text-xs font-bold transition-colors">✕ Dismiss</button>
+        </div>
+      )}
+
       <div className="mb-10 text-left">
         <h1 className="text-3xl font-black text-white drop-shadow-sm tracking-tight mb-2">Native Billing Matrix</h1>
         <p className="text-sm text-white/50 font-medium">Manage your UPSC Core Subscription, augment cloud endpoints, and execute AI Top-Ups directly from the internal ledger.</p>
@@ -121,7 +298,14 @@ function AccountBillingContent() {
                <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> Premium RAG DB Interface</li>
                <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> Vision AI Mains Evaluator</li>
             </ul>
-            <button onClick={() => handleSubscribe("UPSC Pro", "sub_pro", DODO_PRODUCTS.sub_basic)} className="w-full py-3 rounded-xl text-xs font-black uppercase tracking-widest bg-indigo-500 hover:bg-indigo-400 text-white shadow-lg shadow-indigo-500/20 transition-all border border-indigo-400 flex items-center justify-center gap-2"><Zap className="w-4 h-4" /> Expand Limits</button>
+            <button 
+               onClick={() => handlePaymentLink('pro')} 
+               disabled={isProcessing} 
+               className="w-full py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all border flex items-center justify-center gap-2 bg-indigo-500 hover:bg-indigo-400 text-white shadow-lg shadow-indigo-500/20 border-indigo-400 disabled:opacity-50"
+            >
+               <Zap className="w-4 h-4" /> 
+               Expand Limits
+            </button>
          </div>
 
          {/* Ultimate Tier */}
@@ -137,7 +321,13 @@ function AccountBillingContent() {
                <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> 2 GB Cloud Vault natively</li>
                <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> Private AI Network Tools</li>
             </ul>
-            <button onClick={() => handleSubscribe("UPSC Ultimate", "sub_ultimate", DODO_PRODUCTS.sub_pro)} className="w-full py-3 rounded-xl font-bold text-xs bg-white text-black hover:bg-white/80 transition-all shadow-xl">Engage Ultimate Mode</button>
+            <button 
+               onClick={() => handlePaymentLink('ultimate')} 
+               disabled={isProcessing} 
+               className="w-full py-3 rounded-xl font-bold text-xs transition-all shadow-xl bg-white text-black hover:bg-white/80 disabled:opacity-50"
+            >
+               Engage Ultimate Mode
+            </button>
          </div>
       </div>
 
@@ -157,7 +347,7 @@ function AccountBillingContent() {
                      <div className="text-white/30 text-[10px] font-black uppercase tracking-widest">Base Rate</div>
                      <span className="text-3xl font-black text-sky-400 border-b border-sky-500/30">₹199</span>
                   </div>
-                  <button onClick={handleBuyCloudNotes} className="py-2.5 px-6 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-black shadow-[0_0_15px_rgba(2,132,199,0.5)] transition-all">
+                  <button onClick={handleBuyCloudNotes} disabled={isProcessing} className="py-2.5 px-6 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-black shadow-[0_0_15px_rgba(2,132,199,0.5)] transition-all disabled:opacity-50">
                      Construct Storage
                   </button>
                </div>
@@ -174,8 +364,8 @@ function AccountBillingContent() {
                </div>
             </div>
             
-            <div className="flex gap-2 mb-6 bg-white/[0.02] p-1.5 rounded-xl border border-white/5">
-                {[40, 100, 260].map(amt => (
+            <div className="flex gap-2 mb-6 bg-white/[0.02] p-1.5 rounded-xl border border-white/5 overflow-x-auto custom-scrollbar">
+                {[1, 40, 100, 260].map(amt => (
                   <button 
                      key={amt} 
                      onClick={() => setSelectedPack(amt)}

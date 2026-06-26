@@ -10,7 +10,8 @@ import {
   signInWithRedirect,
   getRedirectResult,
   GoogleAuthProvider,
-  updateProfile
+  updateProfile,
+  onAuthStateChanged
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { isAdminEmail } from "@/lib/rbac";
@@ -23,6 +24,7 @@ export default function LoginPage() {
   const [isLogin, setIsLogin] = useState(true);
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
   const [message, setMessage] = useState({ text: "", type: "" }); // type: "error" | "success"
 
   // Form Fields natively matching the DB Schema
@@ -36,6 +38,18 @@ export default function LoginPage() {
   // Custom visibility toggle parameters
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  // Auto-redirect if already logged in — block form render until auth is confirmed
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        window.location.href = "/dashboard";
+      } else {
+        setAuthChecked(true);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
 
   // Dynamically catch Route Queries routing users instantly to Registration Mode securely
   useEffect(() => {
@@ -215,6 +229,17 @@ export default function LoginPage() {
       setLoading(false);
     }
   };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-[#020617] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-10 h-10 border-4 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin" />
+          <p className="text-white/40 text-sm font-medium tracking-widest uppercase">Verifying session...</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#020617] flex font-sans overflow-hidden">
