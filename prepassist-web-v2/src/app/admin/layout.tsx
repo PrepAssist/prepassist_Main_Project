@@ -13,7 +13,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const handleAdminSignOut = async () => {
-     const { adminAuth: auth } = await import("@/lib/firebase");
+     const { auth } = await import("@/lib/firebase");
      const { signOut } = await import("firebase/auth");
      await signOut(auth);
      router.push("/admin/login");
