@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Users, X, Database, Shield, ShieldAlert, CreditCard, Save, Settings } from "lucide-react";
-import { adminDb as db } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 
 interface PrepUserModel {

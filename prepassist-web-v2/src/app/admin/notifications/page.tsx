@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { adminDb as db } from "@/lib/firebase";
+import { db } from "@/lib/firebase";
 import { collection, addDoc, serverTimestamp } from "firebase/firestore";
 import { Send, Bell, Loader2, Globe, Database } from "lucide-react";
 
