@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, Suspense, useRef } from "react";
 import { Check, Star, Zap, CreditCard, Loader2, ListTree, Target, PenTool, Database } from "lucide-react";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
@@ -18,6 +18,7 @@ function PricingContent() {
   const [userEmail, setUserEmail] = useState<string>("");
   const [currentCredits, setCurrentCredits] = useState<number | null>(null);
   const [currentTier, setCurrentTier] = useState<string>("free");
+  const currentTierRef = useRef<string>("free");
   const [isProcessing, setIsProcessing] = useState(false);
   const [authLoaded, setAuthLoaded] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
@@ -46,14 +47,16 @@ function PricingContent() {
                  const data = docSnap.data();
                  setCurrentCredits(data.credits || 0);
                  
-                 setCurrentTier((prev) => {
-                    const newTier = data.tier || "free";
-                    if (!isFirstSnapshot && prev !== newTier && (newTier === 'pro' || newTier === 'ultimate')) {
-                        setUnlockedTier(newTier);
-                        setPaymentStatus('idle');
-                    }
-                    return newTier;
-                 });
+                 const newTier = data.tier || "free";
+                 const prevTier = currentTierRef.current;
+                 
+                 if (!isFirstSnapshot && prevTier !== newTier && (newTier === 'pro' || newTier === 'ultimate')) {
+                     setUnlockedTier(newTier as 'pro'|'ultimate');
+                     setPaymentStatus('idle');
+                 }
+                 
+                 currentTierRef.current = newTier;
+                 setCurrentTier(newTier);
                  isFirstSnapshot = false;
               }
            });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, Suspense, useRef } from "react";
 import { Check, Star, Zap, CreditCard, Loader2, Bot, ScanSearch, FileText, CheckCircle } from "lucide-react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
@@ -22,6 +22,7 @@ function AccountBillingContent() {
   const [promoMessage, setPromoMessage] = useState<{text: string, type: 'error' | 'success'} | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
   const [unlockedTier, setUnlockedTier] = useState<'pro' | 'ultimate' | null>(null);
+  const currentTierRef = useRef<string>("free");
   
   const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
@@ -48,15 +49,17 @@ function AccountBillingContent() {
                  const data = docSnap.data();
                  setCurrentCredits(data.credits || 0);
                  
-                 setCurrentTier((prev) => {
-                    const newTier = data.tier || "free";
-                    // If tier changed from free/pro to higher tier dynamically (ignore initial load)
-                    if (!isFirstSnapshot && prev !== newTier && (newTier === 'pro' || newTier === 'ultimate')) {
-                        setUnlockedTier(newTier);
-                        setPaymentStatus('idle'); // Clear pending banner
-                    }
-                    return newTier;
-                 });
+                 const newTier = data.tier || "free";
+                 const prevTier = currentTierRef.current;
+                 
+                 // If tier changed from free/pro to higher tier dynamically (ignore initial load)
+                 if (!isFirstSnapshot && prevTier !== newTier && (newTier === 'pro' || newTier === 'ultimate')) {
+                     setUnlockedTier(newTier as 'pro'|'ultimate');
+                     setPaymentStatus('idle'); // Clear pending banner
+                 }
+                 
+                 currentTierRef.current = newTier;
+                 setCurrentTier(newTier);
                  isFirstSnapshot = false;
               }
            });
