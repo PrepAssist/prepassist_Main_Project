@@ -50,12 +50,12 @@ function PaymentSuccessContent() {
                   if (verifyData.verified) {
                      // Payment is legitimate and captured!
                      const creditsToAdd = parseInt(credits, 10) || 0;
-                     const internalTier = plan.toLowerCase().includes('pro') ? 'pro' : plan.toLowerCase().includes('ultimate') ? 'ultimate' : 'free';
+                     const internalTier = plan.toLowerCase().includes('pro') ? 'pro' : plan.toLowerCase().includes('ultimate') ? 'ultimate' : plan.toLowerCase().includes('starter') ? 'starter' : 'free';
                      const amountValue = parseFloat(amount) || 0;
                      
                      await Promise.all([
                         addCredits(user.uid, creditsToAdd),
-                        upgradeTier(user.uid, internalTier as 'pro'|'ultimate'),
+                        upgradeTier(user.uid, internalTier as 'starter'|'pro'|'ultimate'),
                         logTransaction(user.uid, creditsToAdd, amountValue, plan, 'Success', paymentId)
                      ]);
                   } else {

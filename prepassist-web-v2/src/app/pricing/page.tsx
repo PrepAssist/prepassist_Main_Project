@@ -145,11 +145,12 @@ function PricingContent() {
   };
 
   const PAYMENT_LINKS = {
+     starter: 'https://rzp.io/rzp/Robbfn2c',
      pro:     'https://rzp.io/rzp/e2h4CpU',
      ultimate: 'https://rzp.io/rzp/wdhlXpKA',
   };
 
-  const handlePaymentLink = (tier: 'pro' | 'ultimate') => {
+  const handlePaymentLink = (tier: 'starter' | 'pro' | 'ultimate') => {
      const currentUser = auth.currentUser;
      if (!currentUser) {
          router.push('/login');
@@ -319,6 +320,28 @@ function PricingContent() {
                className={`w-full py-4 rounded-xl font-bold border transition-all ${userId ? 'bg-slate-900 text-slate-600 border-slate-800 cursor-not-allowed' : 'bg-white hover:bg-slate-50 text-indigo-600 border-indigo-200 shadow-sm'}`}
             >
                {userId ? 'Active Default' : 'Get Started Free'}
+            </button>
+         </div>
+
+         {/* Starter Tier */}
+         <div className="bg-[#0a0f1e] border border-sky-500/30 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
+            <h3 className="text-2xl font-black text-white mb-2">Starter</h3>
+            <p className="text-slate-500 text-sm font-medium h-10">A trial expansion array to test the primary capabilities live.</p>
+            <div className="my-8 flex items-baseline gap-1">
+               <span className="text-5xl font-black text-white">₹1</span>
+               <span className="text-slate-500 font-bold">/mo</span>
+            </div>
+            <ul className="space-y-4 mb-8 flex-1">
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> 20 AI Credits natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Trial Pipeline Execution</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Entry-level Analytics</li>
+            </ul>
+            <button 
+               onClick={() => handlePaymentLink('starter')} 
+               disabled={isProcessing} 
+               className="w-full py-4 rounded-xl font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-lg transition-all disabled:opacity-50"
+            >
+               Unlock Starter
             </button>
          </div>
 
