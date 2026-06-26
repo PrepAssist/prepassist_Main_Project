@@ -5,7 +5,7 @@ export interface UserSubscriptionProfile {
   userId: string;
   email?: string;
   credits: number;
-  tier: 'free' | 'pro' | 'ultimate';
+  tier: 'free' | 'starter' | 'pro' | 'ultimate';
   hasCloudNotes?: boolean;
   createdAt?: unknown;
 }
@@ -137,7 +137,7 @@ export const addCredits = async (userId: string, amount: number): Promise<void> 
 /**
  * Upgrades the subscription tier natively.
  */
-export const upgradeTier = async (userId: string, tier: 'free'|'pro'|'ultimate'): Promise<void> => {
+export const upgradeTier = async (userId: string, tier: 'free'|'starter'|'pro'|'ultimate'): Promise<void> => {
    const userRef = doc(db, "users", userId);
    const payload: any = { tier };
    if (tier === 'ultimate') {
