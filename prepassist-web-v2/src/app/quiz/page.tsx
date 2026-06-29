@@ -559,23 +559,45 @@ export default function InteractiveQuizEngine() {
                    })}
                 </div>
 
-                {/* Explanation Reveal */}
-                <AnimatePresence>
-                   {isRevealed && (
-                      <motion.div 
-                        initial={{opacity:0, height:0, marginTop:0}} 
-                        animate={{opacity:1, height:'auto', marginTop:40}} 
-                        className="overflow-hidden"
-                      >
-                         <div className="bg-white border border-slate-300 p-6 md:p-8 rounded-2xl relative shadow-inner">
-                            <h4 className="text-xs uppercase tracking-widest text-sky-400 font-black mb-3">AI Deep Explanation</h4>
-                            <p className="text-slate-600 leading-relaxed prose ">
-                               {questions[currentIndex].explanation}
-                            </p>
-                         </div>
-                      </motion.div>
-                   )}
-                </AnimatePresence>
+                 {/* Explanation Reveal */}
+                 <AnimatePresence>
+                    {isRevealed && (() => {
+                       const isCorrect = selectedOptionId === questions[currentIndex].correctOptionId;
+                       const correctOption = questions[currentIndex].options.find(o => o.id === questions[currentIndex].correctOptionId);
+                       
+                       return (
+                       <motion.div 
+                         initial={{opacity:0, height:0, marginTop:0}} 
+                         animate={{opacity:1, height:'auto', marginTop:40}} 
+                         className="overflow-hidden"
+                       >
+                          <div className={`p-6 md:p-8 rounded-2xl relative shadow-inner border ${isCorrect ? 'bg-green-500/5 border-green-500/30' : 'bg-rose-500/5 border-rose-500/30'}`}>
+                             <div className="flex items-center gap-2 mb-4">
+                                {isCorrect ? <CheckCircle2 className="w-5 h-5 text-green-500" /> : <XCircle className="w-5 h-5 text-rose-500" />}
+                                <h4 className={`text-sm uppercase tracking-widest font-black ${isCorrect ? 'text-green-500' : 'text-rose-500'}`}>
+                                   {isCorrect ? "Correct!" : "Incorrect"}
+                                </h4>
+                             </div>
+
+                             {!isCorrect && correctOption && (
+                                <div className="mb-4 pb-4 border-b border-rose-500/20">
+                                   <p className="text-xs uppercase tracking-widest text-rose-400/80 font-bold mb-1">The correct answer is:</p>
+                                   <p className="text-slate-700 font-medium">
+                                      <span className="font-black uppercase mr-2">[{correctOption.id}]</span>
+                                      {correctOption.text}
+                                   </p>
+                                </div>
+                             )}
+
+                             <h4 className="text-xs uppercase tracking-widest text-sky-400 font-black mb-2 mt-4">AI Deep Explanation</h4>
+                             <p className="text-slate-600 leading-relaxed prose ">
+                                {questions[currentIndex].explanation}
+                             </p>
+                          </div>
+                       </motion.div>
+                       );
+                    })()}
+                 </AnimatePresence>
              </div>
 
              {/* Footer Controls */}
