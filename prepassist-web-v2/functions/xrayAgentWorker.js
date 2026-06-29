@@ -100,37 +100,56 @@ exports.xrayAgentWorker = onObjectFinalized({
         const fileManager = new GoogleAIFileManager(apiKey);
 
         const mimeType = fileName.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
+        let extractedText = "";
 
-        const uploadResponse = await fileManager.uploadFile(tempFilePath, {
-            mimeType: mimeType,
-            displayName: fileName,
-        });
-
-        let fileState = await fileManager.getFile(uploadResponse.file.name);
-        while (fileState.state === "PROCESSING") {
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-            fileState = await fileManager.getFile(uploadResponse.file.name);
+        if (mimeType === "application/pdf") {
+            const PDFParser = require("pdf2json");
+            try {
+                extractedText = await new Promise((resolve, reject) => {
+                    const pdfParser = new PDFParser(this, 1);
+                    pdfParser.on("pdfParser_dataError", errData => reject(errData.parserError));
+                    pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
+                    pdfParser.loadPDF(tempFilePath);
+                });
+            } catch(e) {
+                console.log("pdf2json failed, falling back to Gemini", e);
+            }
         }
 
-        if (fileState.state === "FAILED") {
-            throw new Error("Gemini File Processing Failed.");
-        }
+        if (!extractedText || extractedText.trim().length < 100) {
+            const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+            const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
+            
+            if (mimeType === "application/pdf") {
+                const uploadResponse = await fileManager.uploadFile(tempFilePath, {
+                    mimeType: mimeType,
+                    displayName: fileName,
+                });
 
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-        
-        // PHASE 1: Extraction
-        const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
-        const extractResult = await model.generateContent([
-            { fileData: { mimeType: uploadResponse.file.mimeType, fileUri: uploadResponse.file.uri } },
-            { text: extractPrompt }
-        ]);
-        
-        let extractedText = extractResult.response.text();
-        
-        try {
-            await fileManager.deleteFile(uploadResponse.file.name);
-        } catch (e) {
-            console.warn("Failed to delete temp file from Gemini API:", e);
+                let fileState = await fileManager.getFile(uploadResponse.file.name);
+                while (fileState.state === "PROCESSING") {
+                    await new Promise((resolve) => setTimeout(resolve, 2000));
+                    fileState = await fileManager.getFile(uploadResponse.file.name);
+                }
+
+                if (fileState.state === "FAILED") {
+                    throw new Error("Gemini File Processing Failed.");
+                }
+
+                const extractResult = await model.generateContent([
+                    { fileData: { mimeType: uploadResponse.file.mimeType, fileUri: uploadResponse.file.uri } },
+                    { text: extractPrompt }
+                ]);
+                extractedText = extractResult.response.text();
+                try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
+            } else {
+                const imageBuffer = fs.readFileSync(tempFilePath);
+                const extractResult = await model.generateContent([
+                    { inlineData: { data: imageBuffer.toString("base64"), mimeType: mimeType } },
+                    { text: extractPrompt }
+                ]);
+                extractedText = extractResult.response.text();
+            }
         }
 
         if (!extractedText || extractedText.trim().length < 50) {
