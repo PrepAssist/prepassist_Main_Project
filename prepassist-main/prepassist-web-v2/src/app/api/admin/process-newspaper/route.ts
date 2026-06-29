@@ -41,10 +41,9 @@ export async function POST(req: Request) {
        console.log("No readable text found via pdf2json. Engaging Google Cloud Vision OCR Fallback Pipeline...");
        
        try {
-           const { ImageAnnotatorClient } = require('@google-cloud/vision');
            const { PDFDocument } = require('pdf-lib');
 
-           // 1. Slice PDF to max 5 pages for synchronous Vision OCR limits.
+           // 1. Slice PDF to max 5 pages for synchronous limits.
            const pdfDoc = await PDFDocument.load(buffer);
            const totalPages = pdfDoc.getPageCount();
            const pagesToExtract = Math.min(totalPages, 5);
@@ -56,47 +55,36 @@ export async function POST(req: Request) {
            const slicedPdfBytes = await newPdf.save();
            const slicedBase64 = Buffer.from(slicedPdfBytes).toString('base64');
            
-           // 2. Instantiate Vision Client using standard ENV overrides or GCP Default chaining.
-           let visionClient;
-           if (process.env.GCP_PRIVATE_KEY && process.env.GCP_CLIENT_EMAIL) {
-              visionClient = new ImageAnnotatorClient({
-                 credentials: {
-                    client_email: process.env.GCP_CLIENT_EMAIL,
-                    private_key: process.env.GCP_PRIVATE_KEY.replace(/\\n/g, '\n'),
-                 },
-                 projectId: process.env.GCP_PROJECT_ID,
-              });
-           } else {
-              visionClient = new ImageAnnotatorClient(); // Relies natively on GOOGLE_APPLICATION_CREDENTIALS
+           // 2. Instantiate Gemini Client for multimodal OCR fallback
+           const { GoogleGenerativeAI: GAI } = require('@google/generative-ai');
+           const apiKeyForOcr = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
+           if (!apiKeyForOcr) {
+              throw new Error("Missing Google API Credentials for multimodal OCR fallback.");
            }
+           const genAIForOcr = new GAI(apiKeyForOcr);
+           const ocrModel = genAIForOcr.getGenerativeModel({ model: "gemini-2.5-flash" });
 
-           // 3. Dispatch to GCP processing engine
-           const [result] = await visionClient.batchAnnotateFiles({
-              requests: [{
-                 inputConfig: {
-                    mimeType: 'application/pdf',
-                    content: slicedBase64
-                 },
-                 features: [{ type: 'DOCUMENT_TEXT_DETECTION' }],
-                 pages: Array.from({length: pagesToExtract}, (_, i) => i + 1)
-              }]
-           });
+           // 3. Dispatch to Gemini processing engine
+           const ocrPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document. Provide only the raw transcription.";
+           const ocrResult = await ocrModel.generateContent([
+              {
+                 inlineData: {
+                    data: slicedBase64,
+                    mimeType: 'application/pdf'
+                 }
+              },
+              { text: ocrPrompt }
+           ]);
 
-           // 4. Re-construct the massive OCR text payload
-           extractedText = "";
-           const responses = result.responses?.[0]?.responses || [];
-           responses.forEach((pageResponse: any) => {
-               if (pageResponse.fullTextAnnotation?.text) {
-                  extractedText += pageResponse.fullTextAnnotation.text + "\n\n";
-               }
-           });
+           // 4. Re-construct the OCR text payload
+           extractedText = ocrResult.response.text();
 
            if (!extractedText || extractedText.trim().length < 100) {
-              throw new Error("GCP Vision engine finalized analysis but found zero comprehensible text block structures.");
+              throw new Error("Gemini OCR engine finalized analysis but found zero comprehensible text structures.");
            }
            
        } catch (ocrError: any) {
-           throw new Error("GCP Vision OCR Fallback engaged but crashed: " + ocrError.message + ". Ensure GCP_PRIVATE_KEY Env variables or GOOGLE_APPLICATION_CREDENTIALS are linked!");
+           throw new Error("Gemini Multimodal OCR Fallback engaged but crashed: " + ocrError.message);
        }
     }
 

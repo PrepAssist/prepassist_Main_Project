@@ -11,7 +11,10 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID
 };
 
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+const isConfigValid = !!firebaseConfig.apiKey;
+const activeConfig = isConfigValid ? firebaseConfig : { ...firebaseConfig, apiKey: "mock-api-key-for-build-safety" };
+
+const app = !getApps().length ? initializeApp(activeConfig) : getApp();
 
 // Firebase Storage specifically optimized for Cloud Notes Vault
 export const storage = getStorage(app);
