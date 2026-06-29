@@ -367,6 +367,9 @@ exports.extractQuizWorker = onObjectFinalized({
     const fileRef = bucket.file(filePath);
 
     try {
+        const jobSnap = await db.collection('quiz_jobs').doc(jobId).get();
+        const maxQuestions = jobSnap.exists ? (jobSnap.data().maxQuestions || 100) : 100;
+
         await db.collection('quiz_jobs').doc(jobId).set({
             status: 'PROCESSING',
             userId,
@@ -447,7 +450,7 @@ You MUST strictly output a valid, parsable JSON Array matching this exact schema
 
 Persona Rules:
 1. Scan the document for pre-existing multiple-choice questions (MCQs). If you find pre-existing MCQs in the PDF, extract them exactly as written.
-2. If the document does NOT contain pre-existing MCQs (e.g., it is a textbook chapter, study notes, or an article), you MUST dynamically generate 10 highly challenging, conceptual UPSC Prelims-style MCQs based strictly on the factual and analytical concepts presented in the text.
+2. If the document does NOT contain pre-existing MCQs (e.g., it is a textbook chapter, study notes, or an article), you MUST dynamically generate up to ${maxQuestions} highly challenging, conceptual UPSC Prelims-style MCQs based strictly on the factual and analytical concepts presented in the text.
 3. For each question (whether extracted or generated), formulate exactly 4 distinct options (a, b, c, d), specify the correctOptionId, and write a comprehensive, highly educational UPSC academic explanation.
 4. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
 
@@ -471,9 +474,9 @@ Persona Rules:
            finalResults = Array.isArray(foundArray) ? foundArray : [];
         }
 
-        finalResults = normalizeQuestions(finalResults);
+        finalResults = normalizeQuestions(finalResults).slice(0, maxQuestions);
 
-        if (finalResults.length < 1) {
+        if (finalResults.length === 0) {
           throw new Error("No multiple-choice questions (MCQs) could be found or extracted from this PDF.");
         }
 
