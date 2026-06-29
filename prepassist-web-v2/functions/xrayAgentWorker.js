@@ -3,6 +3,7 @@ const admin = require("firebase-admin");
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require("crypto");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { GoogleAIFileManager } = require("@google/generative-ai/server");
 const { Pinecone } = require('@pinecone-database/pinecone');
@@ -64,7 +65,35 @@ exports.xrayAgentWorker = onObjectFinalized({
         });
 
         tempFilePath = path.join(os.tmpdir(), `temp_xray_${jobId}_${fileName}`);
-        await fileRef.download({ destination: tempFilePath });
+        const [fileBuffer] = await fileRef.download();
+        fs.writeFileSync(tempFilePath, fileBuffer);
+
+        const hash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+        const docId = `${hash}_ai_xray_${subject.replace(/[^a-zA-Z0-9]/g, '_')}`;
+
+        // CACHE ENABLED
+        const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
+        if (cacheSnap.exists) {
+            console.log(`[XRAY CACHE HIT] Successfully retrieved cached X-Ray data for ${hash.substring(0,8)}...`);
+            const payload = cacheSnap.data().payload;
+            
+            try {
+                await db.collection("users").doc(userId).collection("xray_history").add({
+                   subject: subject,
+                   sentenceExtracted: payload.sentenceExtracted || "Cached X-Ray Matrix",
+                   matchFound: payload.match,
+                   payload: payload,
+                   createdAt: admin.firestore.FieldValue.serverTimestamp()
+                });
+            } catch(err) {}
+
+            await db.collection('xray_jobs').doc(jobId).update({
+                status: 'COMPLETE',
+                results: payload
+            });
+            await fileRef.delete().catch(() => {});
+            return;
+        }
 
         const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
         const genAI = new GoogleGenerativeAI(apiKey);
@@ -250,8 +279,13 @@ exports.xrayAgentWorker = onObjectFinalized({
         const results = {
            match: ragContext !== "", 
            similarity: 0,
+           sentenceExtracted: extractedText.substring(0, 150) + "...",
            ...enforcedPayload
         };
+
+        await db.collection('global_pdf_cache').doc(docId).set({
+            hash, type: 'ai_xray', subject, payload: results, createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
 
         await db.collection('xray_jobs').doc(jobId).update({
             status: 'COMPLETE',
