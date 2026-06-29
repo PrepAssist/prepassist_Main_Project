@@ -153,7 +153,7 @@ exports.xrayAgentWorker = onObjectFinalized({
         const agentPrompt = `
           I have just submitted a parsed document to you relating to ${subject}.
           Extracted Document Text:
-          "${extractedText.substring(0, 3000)}" ${ragInjection}
+          "${extractedText.substring(0, 15000)}" ${ragInjection}
           
           Using the "UPSC Master Mentor" methodology:
           Analyze this text strictly from a UPSC Civil Services perspective.
@@ -188,12 +188,30 @@ exports.xrayAgentWorker = onObjectFinalized({
         const jsonMatch = responseText.match(/```json\n?([\s\S]*?)```/) || responseText.match(/```\n?([\s\S]*?)```/);
         const cleanJsonString = jsonMatch ? jsonMatch[1].trim() : responseText.trim().replace(/^\{/g, '{').replace(/\}$/g, '}');
 
-        let crewPayload;
-        try {
-           crewPayload = JSON.parse(cleanJsonString);
-        } catch(e) {
-           throw new Error("Generative Engine failed to strictly structure JSON matrices securely.");
-        }
+        const parseJsonSafely = (text) => {
+            let parsedObj = null;
+            try {
+                parsedObj = JSON.parse(text);
+                if (parsedObj && typeof parsedObj === 'object') return parsedObj;
+            } catch (err) {}
+
+            const regex = /\{\s*\"deep_dive\"[\s\S]*\}\s*$/g;
+            let match;
+            while ((match = regex.exec(text)) !== null) {
+                try {
+                    return JSON.parse(match[0]);
+                } catch (e) {}
+            }
+            return {
+                deep_dive: "Partial failure in JSON parsing.",
+                current_affairs: "",
+                prelims_practice: "",
+                history: "",
+                references: ""
+            };
+        };
+
+        const crewPayload = parseJsonSafely(cleanJsonString);
         
         const enforceString = (val) => {
            if (typeof val === 'string') {
