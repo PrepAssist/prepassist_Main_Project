@@ -123,6 +123,7 @@ exports.extractPdfWorker = onObjectFinalized({
                 } catch(err) {
                     console.error("Chunk extraction failed: ", err);
                 } finally {
+
                     if (uploadResponse) {
                         try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
                     }
@@ -383,15 +384,15 @@ exports.extractQuizWorker = onObjectFinalized({
         const hash = getPdfHash(fileBuffer);
         const docId = `${hash}_ai_quiz`;
         
-        // --- TEMPORARILY BYPASS CACHE ---
-        // const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
-        // if (cacheSnap.exists) {
-        //     console.log(`[QUIZ CACHE HIT] Successfully retrieved cached quiz data for PDF ${hash.substring(0,8)}...`);
-        //     const payload = cacheSnap.data().payload;
-        //     await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: payload });
-        //     await fileRef.delete().catch(() => {});
-        //     return;
-        // }
+        // --- CACHE ENABLED ---
+        const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
+        if (cacheSnap.exists) {
+            console.log(`[QUIZ CACHE HIT] Successfully retrieved cached quiz data for PDF ${hash.substring(0,8)}...`);
+            const payload = cacheSnap.data().payload;
+            await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: payload });
+            await fileRef.delete().catch(() => {});
+            return;
+        }
         // --------------------------------
 
         const googleKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_API_KEY;
