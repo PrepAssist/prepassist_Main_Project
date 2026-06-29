@@ -432,14 +432,15 @@ exports.extractQuizWorker = onObjectFinalized({
                 }
             };
 
-            const prompt = `You are an expert UPSC instructor. I have uploaded a PDF document.
-Your task is to analyze this PDF document and extract or generate Multiple-Choice Questions (MCQs) based on its contents.
+            const prompt1 = `You are an expert UPSC instructor. I have uploaded a PDF document.
+Your task is to analyze this PDF document and extract or generate Multiple-Choice Questions (MCQs).
 Language: ${languageOption}.
+Focus on the FIRST HALF (Beginning to Middle) of the document.
 
 You MUST strictly output a valid, parsable JSON Array matching this exact schema:
 [
   {
-    "questionText": "Question text goes here...",
+    "questionText": "Sample question?",
     "options": [
       { "id": "a", "text": "Text for Option A" },
       { "id": "b", "text": "Text for Option B" },
@@ -447,36 +448,49 @@ You MUST strictly output a valid, parsable JSON Array matching this exact schema
       { "id": "d", "text": "Text for Option D" }
     ],
     "correctOptionId": "a",
-    "explanation": "Detailed, highly educational UPSC deep dive explanation explaining why the correct option is right and why others are wrong."
+    "explanation": "Strictly ONE short sentence explaining the correct option."
   }
 ]
 
 Persona Rules:
-1. Scan the document for pre-existing multiple-choice questions (MCQs). Extract them exactly as written.
-2. If the total number of pre-existing MCQs is less than 100, or if there are no pre-existing MCQs, you MUST dynamically generate highly challenging, conceptual UPSC Prelims-style MCQs based strictly on the factual and analytical concepts presented in the text until you reach AT LEAST 100 total questions. 
-3. You are encouraged to generate up to 150 questions if the document contains enough content.
-4. For each question (whether extracted or generated), formulate exactly 4 distinct options (a, b, c, d), specify the correctOptionId, and write a comprehensive, highly educational UPSC academic explanation.
-5. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
+1. Scan the FIRST HALF of the document for pre-existing multiple-choice questions (MCQs). Extract them exactly as written.
+2. If the total number of pre-existing MCQs in the first half is less than 50, you MUST dynamically generate highly challenging UPSC Prelims-style MCQs based strictly on the text until you reach EXACTLY 50 total questions.
+3. CRITICAL TOKEN LIMIT RULE: The "explanation" for each question MUST be strictly ONE very short sentence to avoid getting cut off.
+4. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
 
-            const result = await model.generateContent([prompt, pdfPart]);
-            const response = await result.response;
-            const aiText = response.text();
+            const prompt2 = prompt1.replace(/FIRST HALF \(Beginning to Middle\)/g, "SECOND HALF (Middle to End)").replace(/FIRST HALF of the/g, "SECOND HALF of the");
 
-            let parsedData = null;
-        try {
-            parsedData = JSON.parse(aiText.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim());
-        } catch (err) {
-            const match = aiText.match(/\\[[\\s\\S]*\\]/) || aiText.match(/\\{[\\s\\S]*\\}/);
-            parsedData = match ? JSON.parse(match[0]) : null;
-        }
+            console.log("Launching 2 parallel Gemini requests to generate 50 questions each...");
+            const [result1, result2] = await Promise.all([
+                model.generateContent([prompt1, pdfPart]),
+                model.generateContent([prompt2, pdfPart])
+            ]);
 
-        let finalResults = [];
-        if (Array.isArray(parsedData)) {
-           finalResults = parsedData;
-        } else if (parsedData && typeof parsedData === 'object') {
-           const foundArray = Object.values(parsedData).find(val => Array.isArray(val));
-           finalResults = Array.isArray(foundArray) ? foundArray : [];
-        }
+            const aiText1 = (await result1.response).text();
+            const aiText2 = (await result2.response).text();
+
+            const parseJsonSafely = (text) => {
+                let parsedArray = [];
+                try {
+                    parsedArray = JSON.parse(text.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim());
+                    if (Array.isArray(parsedArray)) return parsedArray;
+                } catch (err) {}
+
+                const questions = [];
+                const regex = /\{\s*\"questionText\"[\s\S]*?\"explanation\"\s*:\s*\"[^\"]*\"\s*\}/g;
+                let match;
+                while ((match = regex.exec(text)) !== null) {
+                    try {
+                        questions.push(JSON.parse(match[0]));
+                    } catch (e) {}
+                }
+                return questions.length > 0 ? questions : [];
+            };
+
+            const parsedData1 = parseJsonSafely(aiText1);
+            const parsedData2 = parseJsonSafely(aiText2);
+
+            let finalResults = [...parsedData1, ...parsedData2];
 
         finalResults = normalizeQuestions(finalResults);
 
