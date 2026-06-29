@@ -72,16 +72,34 @@ exports.extractPdfWorker = onObjectFinalized({
         if (rawCacheSnap.exists) {
             extractedText = rawCacheSnap.data().payload;
         } else {
-            const { PDFDocument } = require('pdf-lib');
-            const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
-            const fileManager = new GoogleAIFileManager(apiKey);
-            const genAI = new GoogleGenerativeAI(apiKey);
-            const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-            const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
+            const tempFastPath = path.join(os.tmpdir(), `temp_pdf_fast_${jobId}.pdf`);
+            fs.writeFileSync(tempFastPath, fileBuffer);
+            
+            const PDFParser = require("pdf2json");
+            try {
+                extractedText = await new Promise((resolve, reject) => {
+                    const pdfParser = new PDFParser(this, 1);
+                    pdfParser.on("pdfParser_dataError", errData => reject(errData.parserError));
+                    pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
+                    pdfParser.loadPDF(tempFastPath);
+                });
+            } catch (e) {
+                console.log("pdf2json failed on Quiz worker, falling back to Gemini...");
+            }
+            try { fs.unlinkSync(tempFastPath); } catch(e) {}
+            
+            // If fast extraction didn't yield enough text (likely a scanned PDF), use Gemini Vision fallback
+            if (!extractedText || extractedText.trim().length < 200) {
+                const { PDFDocument } = require('pdf-lib');
+                const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
+                const fileManager = new GoogleAIFileManager(apiKey);
+                const genAI = new GoogleGenerativeAI(apiKey);
+                const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+                const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
 
-            const pdfDoc = await PDFDocument.load(fileBuffer);
-            const numPages = pdfDoc.getPageCount();
-            let allExtractedText = "";
+                const pdfDoc = await PDFDocument.load(fileBuffer);
+                const numPages = pdfDoc.getPageCount();
+                let allExtractedText = "";
 
             const CHUNK_PAGES = 10;
             for (let i = 0; i < numPages; i += CHUNK_PAGES) {
@@ -139,8 +157,9 @@ exports.extractPdfWorker = onObjectFinalized({
             if (!extractedText || extractedText.trim().length < 50) {
                 throw new Error("No readable text found via Gemini Engine across chunks.");
             }
+          }
             
-            await db.collection('global_pdf_cache').doc(rawCacheDocId).set({
+          await db.collection('global_pdf_cache').doc(rawCacheDocId).set({
                 hash, type: 'raw_text', payload: extractedText, createdAt: admin.firestore.FieldValue.serverTimestamp()
             });
         }
