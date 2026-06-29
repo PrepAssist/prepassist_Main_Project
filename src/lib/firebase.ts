@@ -12,8 +12,11 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID
 };
 
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
-const adminApp = !getApps().find(a => a.name === "admin") ? initializeApp(firebaseConfig, "admin") : getApp("admin");
+const isConfigValid = !!firebaseConfig.apiKey;
+const activeConfig = isConfigValid ? firebaseConfig : { ...firebaseConfig, apiKey: "mock-api-key-for-build-safety" };
+
+const app = !getApps().length ? initializeApp(activeConfig) : getApp();
+const adminApp = !getApps().find(a => a.name === "admin") ? initializeApp(activeConfig, "admin") : getApp("admin");
 
 // Firebase Auth for Identity management
 export const auth = getAuth(app);
