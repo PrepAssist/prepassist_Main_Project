@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bookmark, Globe, ArrowRight, Link as LinkIcon, Trash2, X, XCircle, FileText, Loader2, BookOpen, Plus, Search, CheckCircle2 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
-import { fetchSavedWebsites, addSavedWebsite, deleteSavedWebsite, SavedWebsite } from "@/lib/saved_articles";
+import { subscribeSavedWebsites, addSavedWebsite, deleteSavedWebsite, updateSavedWebsite, SavedWebsite } from "@/lib/saved_articles";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
 
 export default function SavedArticlesPage() {
@@ -22,7 +22,7 @@ export default function SavedArticlesPage() {
   const [errorMsg, setErrorMsg] = useState("");
 
   // Saving to Notes State
-  const [selectedSubject, setSelectedSubject] = useState<string>(CORE_SUBJECTS[0]);
+  const [selectedSubject, setSelectedSubject] = useState<string>("None");
   const [isSavingToNotes, setIsSavingToNotes] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [optionalSubject, setOptionalSubject] = useState<string | null>(null);
@@ -41,8 +41,9 @@ export default function SavedArticlesPage() {
   }, []);
 
   useEffect(() => {
+    let unsub = () => {};
     if (userId && userId !== "local_guest_tracker") {
-       loadSavedSites();
+       unsub = subscribeSavedWebsites(userId, (data) => setWebsites(data));
        
        const storedOpt = localStorage.getItem(`local_optional_${userId}`);
        if (storedOpt) setOptionalSubject(storedOpt);
@@ -52,12 +53,8 @@ export default function SavedArticlesPage() {
           try { setCustomCoreSubjects(JSON.parse(storedCore)); } catch(e) {}
        }
     }
+    return () => unsub();
   }, [userId]);
-
-  const loadSavedSites = async () => {
-     const data = await fetchSavedWebsites(userId);
-     setWebsites(data);
-  };
 
   const handleSaveWebsite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,7 +69,6 @@ export default function SavedArticlesPage() {
        setIsAdding(true);
        await addSavedWebsite(urlToSave, userId);
        setNewUrl("");
-       await loadSavedSites();
     } catch(err) {
        console.error(err);
     } finally {
@@ -83,14 +79,21 @@ export default function SavedArticlesPage() {
   const handleDelete = async (id: string, e: React.MouseEvent) => {
      e.stopPropagation();
      await deleteSavedWebsite(id, userId);
-     await loadSavedSites();
   };
 
   const openExtractionModal = async (site: SavedWebsite) => {
      setActiveSite(site);
-     setExtractedContent(null);
      setErrorMsg("");
      setSavedSuccess(false);
+
+     if (site.content) {
+         setExtractedContent(site.content);
+         setPageTitle(site.title || site.domain);
+         setIsExtracting(false);
+         return;
+     }
+
+     setExtractedContent(null);
      setIsExtracting(true);
 
      try {
@@ -108,6 +111,8 @@ export default function SavedArticlesPage() {
 
        setExtractedContent(data.text);
        setPageTitle(data.pageTitle || site.domain);
+
+       await updateSavedWebsite(site.id, { content: data.text, extractedAt: Date.now() });
      } catch(err: any) {
        setErrorMsg(err.message || "Failed to ping website extraction LLM.");
      } finally {
@@ -247,6 +252,11 @@ export default function SavedArticlesPage() {
                                   <h4 className="font-bold text-[#2A2A2A] text-lg mb-2 line-clamp-2 leading-tight pr-4 font-serif">
                                      {site.title || site.domain}
                                   </h4>
+                                  {site.extractedAt && (
+                                     <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-green-50 border border-green-200 text-green-700 text-[10px] font-bold uppercase tracking-wider mb-2">
+                                        <CheckCircle2 className="w-3 h-3" /> Extracted
+                                     </div>
+                                  )}
                                   <p className="text-[#8B5A2B]/60 text-xs truncate font-medium">{site.url}</p>
                                </div>
 
@@ -255,7 +265,7 @@ export default function SavedArticlesPage() {
                                      onClick={() => openExtractionModal(site)}
                                      className="w-full flex items-center justify-center gap-2 py-3 bg-[#FDF4ED] hover:bg-[#F97316] hover:text-white text-[#F97316] text-sm font-bold rounded-xl transition-colors border border-[#F97316]/20"
                                   >
-                                     <FileText className="w-4 h-4"/> Extract Content
+                                     <FileText className="w-4 h-4"/> {site.content ? "Read Extracted" : "Extract Content"}
                                   </button>
                                </div>
                             </motion.div>
@@ -339,6 +349,9 @@ export default function SavedArticlesPage() {
                                      onChange={(e) => setSelectedSubject(e.target.value)}
                                      className="w-full md:w-64 bg-[#F3EFE9] border border-[#E5E0D8] rounded-xl px-4 py-3 text-sm font-bold text-[#2A2A2A] outline-none focus:bg-white focus:border-[#F97316]/50"
                                   >
+                                  <optgroup label="General">
+                                     <option value="None">None</option>
+                                  </optgroup>
                                   <optgroup label="Core Headquarters">
                                     {CORE_SUBJECTS.map(s => <option key={s} value={s}>{s}</option>)}
                                     {customCoreSubjects.map(s => <option key={s} value={s}>{s}</option>)}
