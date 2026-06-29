@@ -1,5 +1,5 @@
 import { db } from "./firebase";
-import { collection, query, where, getDocs, doc, setDoc, deleteDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, setDoc, deleteDoc, onSnapshot } from "firebase/firestore";
 
 export interface SavedWebsite {
   id: string;
@@ -8,6 +8,8 @@ export interface SavedWebsite {
   domain: string;
   title?: string;
   dateAdded: number;
+  content?: string;
+  extractedAt?: number;
 }
 
 export const fetchSavedWebsites = async (userId: string): Promise<SavedWebsite[]> => {
@@ -23,6 +25,17 @@ export const fetchSavedWebsites = async (userId: string): Promise<SavedWebsite[]
     console.error("Cloud Saved Websites Fetch Error:", error);
     return [];
   }
+};
+
+export const subscribeSavedWebsites = (userId: string, callback: (sites: SavedWebsite[]) => void): (() => void) => {
+  const q = query(collection(db, "saved_websites"), where("userId", "==", userId));
+  return onSnapshot(q, (snap) => {
+    const existing: SavedWebsite[] = [];
+    snap.forEach(docSnap => {
+        existing.push(docSnap.data() as SavedWebsite);
+    });
+    callback(existing.sort((a, b) => b.dateAdded - a.dateAdded));
+  });
 };
 
 export const addSavedWebsite = async (url: string, userId: string, title?: string): Promise<SavedWebsite> => {
@@ -50,6 +63,15 @@ export const addSavedWebsite = async (url: string, userId: string, title?: strin
     return newSite;
   } catch (error) {
     console.error("Cloud Saved Websites Add Error:", error);
+    throw error;
+  }
+};
+
+export const updateSavedWebsite = async (id: string, patch: Partial<SavedWebsite>): Promise<void> => {
+  try {
+    await setDoc(doc(db, "saved_websites", id), patch, { merge: true });
+  } catch (error) {
+    console.error("Cloud Saved Websites Update Error:", error);
     throw error;
   }
 };
