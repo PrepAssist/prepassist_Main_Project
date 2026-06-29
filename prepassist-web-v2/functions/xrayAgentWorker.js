@@ -57,12 +57,16 @@ exports.xrayAgentWorker = onObjectFinalized({
     let tempFilePath = null;
 
     try {
+        // Retrieve optional chapter selection staged by the client
+        const jobSnap = await db.collection('xray_jobs').doc(jobId).get();
+        const chapterFilter = jobSnap.exists ? jobSnap.data().chapterFilter : "";
+
         await db.collection('xray_jobs').doc(jobId).set({
             status: 'PROCESSING',
             userId,
             subject,
             createdAt: admin.firestore.FieldValue.serverTimestamp()
-        });
+        }, { merge: true });
 
         tempFilePath = path.join(os.tmpdir(), `temp_xray_${jobId}_${fileName}`);
         const [fileBuffer] = await fileRef.download();
@@ -198,25 +202,25 @@ exports.xrayAgentWorker = onObjectFinalized({
         // PHASE 3: Synthesis
         const ragInjection = ragContext ? `\n\n[SYSTEM VECTOR DB MATCHES FOR '${subject}']:\n${ragContext}\nYou MUST heavily prioritize these exact Deep Dives and Current Affairs arrays above your own synthesis!` : '';
 
+        const chapterContext = chapterFilter ? `\n\n[USER DIRECTIVE]: Focus strictly on analyzing the chapter, lesson, or section specified as: "${chapterFilter}".` : '';
+
         const agentPrompt = `
-          I have just submitted a parsed document to you relating to ${subject}.
+          I have just submitted a parsed document relating to ${subject}. ${chapterContext}
           Extracted Document Text:
-          "${extractedText.substring(0, 15000)}" ${ragInjection}
+          "${extractedText.substring(0, 10000)}" ${ragInjection}
           
           Using the "UPSC Master Mentor" methodology:
-          Analyze this text strictly from a UPSC Civil Services perspective.
-          1. Formulate your response using standard 'Intro-Body-Conclusion' flow.
-          2. Synthesize Vector DB Matches if any exist into the Deep Dive and current affairs nodes.
+          1. Identify all sentences (or combine consecutive short sentences into logical statements) in the extracted text.
+          2. For each sentence/statement, perform a deep UPSC Master Mentor analysis.
+          3. You MUST output a JSON object containing a "sentences" array.
           
-          You MUST output EXACTLY raw parseable JSON strictly using this format, and absolutely nothing else.
-          IMPORTANT: DO NOT USE NESTED JSON OBJECTS. Write highly readable, plain-text paragraphs or markdown bullet points natively inside these 5 exact string fields:
-          {
-            "deep_dive": "Write detailed, fully readable paragraphs here...",
-            "current_affairs": "Write your readable notes here...",
-            "prelims_practice": "...",
-            "history": "...",
-            "references": "..."
-          }
+          Each object in the "sentences" array MUST have these exact fields:
+          - "text" (String): The exact original sentence from the document text.
+          - "context_depth" (String): Explain this sentence's UPSC relevance, standard context, and deep implications.
+          - "history" (String): Analyze any historical background, historical comparisons, constitutional history, or core static history relevant to this statement.
+          - "vocabulary" (String): Explain complex terms, institutional terms, or keyword definitions found in this sentence.
+          - "prelims_practice" (String): Design one challenging UPSC Prelims-style multiple choice question (with options A, B, C, D and correct answer + explanation) based on the context of this sentence.
+          - "sources" (String): Identify standard UPSC books, government reports, committees, or current affairs sources where this concept is typically discussed.
         `;
 
         const subjectInstructions = {
@@ -269,10 +273,36 @@ exports.xrayAgentWorker = onObjectFinalized({
         - Map perfectly to the General Studies (GS) syllabus.
         - Provide highly analytical, objective, and balanced viewpoints suitable for Mains answers.
         - NEVER use conversational filler, greetings, or introductory remarks. 
-        - OUTPUT ONLY flat JSON strings for the 5 requested keys ("deep_dive", "current_affairs", "prelims_practice", "history", "references"). Do not nest JSON objects under these keys.`;
+        - OUTPUT ONLY raw parseable JSON matching the requested schema.`;
+
+        const responseSchema = {
+            type: "OBJECT",
+            properties: {
+                sentences: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            text: { type: "STRING" },
+                            context_depth: { type: "STRING" },
+                            history: { type: "STRING" },
+                            vocabulary: { type: "STRING" },
+                            prelims_practice: { type: "STRING" },
+                            sources: { type: "STRING" }
+                        },
+                        required: ["text", "context_depth", "history", "vocabulary", "prelims_practice", "sources"]
+                    }
+                }
+            },
+            required: ["sentences"]
+        };
 
         const synthesisModel = genAI.getGenerativeModel({ 
            model: "gemini-2.5-flash",
+           generationConfig: { 
+               responseMimeType: "application/json",
+               responseSchema: responseSchema
+           },
            systemInstruction: systemInstruction
         });
 
@@ -283,49 +313,30 @@ exports.xrayAgentWorker = onObjectFinalized({
         const cleanJsonString = jsonMatch ? jsonMatch[1].trim() : responseText.trim().replace(/^\{/g, '{').replace(/\}$/g, '}');
 
         const parseJsonSafely = (text) => {
-            let parsedObj = null;
             try {
-                parsedObj = JSON.parse(text);
-                if (parsedObj && typeof parsedObj === 'object') return parsedObj;
-            } catch (err) {}
-
-            const regex = /\{\s*\"deep_dive\"[\s\S]*\}\s*$/g;
-            let match;
-            while ((match = regex.exec(text)) !== null) {
-                try {
-                    return JSON.parse(match[0]);
-                } catch (e) {}
+                return JSON.parse(text);
+            } catch (err) {
+                console.error("Failed to parse JSON string natively in synthesis step:", err);
+                return { sentences: [] };
             }
-            return {
-                deep_dive: "Partial failure in JSON parsing.",
-                current_affairs: "",
-                prelims_practice: "",
-                history: "",
-                references: ""
-            };
         };
 
         const crewPayload = parseJsonSafely(cleanJsonString);
         
-        const enforceString = (val) => {
-           if (typeof val === 'string') {
-               return val.replace(/```json/gi, '').replace(/```/g, '').trim();
-           }
-           if (Array.isArray(val)) {
-               return val.map(v => enforceString(v)).join('\n\n');
-           }
-           if (typeof val === 'object' && val !== null) {
-               return Object.entries(val).map(([k, v]) => `**${k.toUpperCase().replace(/_/g, ' ')}**\n${enforceString(v)}`).join('\n\n');
-           }
-           return String(val || "Processing Synthesis Missing");
-        };
-        
-        const enforcedPayload = {
-           deep_dive: enforceString(crewPayload.deep_dive),
-           current_affairs: enforceString(crewPayload.current_affairs),
-           prelims_practice: enforceString(crewPayload.prelims_practice),
-           history: enforceString(crewPayload.history),
-           references: enforceString(crewPayload.references)
+        const sanitizedSentences = (crewPayload.sentences || []).map((s) => ({
+            text: String(s.text || ""),
+            context_depth: String(s.context_depth || "N/A"),
+            history: String(s.history || "N/A"),
+            vocabulary: String(s.vocabulary || "N/A"),
+            prelims_practice: String(s.prelims_practice || "N/A"),
+            sources: String(s.sources || "N/A")
+        })).filter(s => s.text.length > 5);
+
+        const results = {
+            match: ragContext !== "", 
+            similarity: 0,
+            sentenceExtracted: extractedText.substring(0, 150) + "...",
+            sentences: sanitizedSentences
         };
 
         // Firebase Historical Insertion
@@ -334,7 +345,7 @@ exports.xrayAgentWorker = onObjectFinalized({
                subject: subject,
                sentenceExtracted: extractedText.substring(0, 150) + "...",
                matchFound: ragContext !== "",
-               payload: enforcedPayload,
+               payload: results,
                createdAt: admin.firestore.FieldValue.serverTimestamp()
             });
         } catch(err) {
