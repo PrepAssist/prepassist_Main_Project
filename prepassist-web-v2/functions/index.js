@@ -382,14 +382,17 @@ exports.extractQuizWorker = onObjectFinalized({
         // Check cache
         const hash = getPdfHash(fileBuffer);
         const docId = `${hash}_ai_quiz`;
-        const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
-        if (cacheSnap.exists) {
-            console.log(`[QUIZ CACHE HIT] Successfully retrieved cached quiz data for PDF ${hash.substring(0,8)}...`);
-            const payload = cacheSnap.data().payload;
-            await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: payload });
-            await fileRef.delete().catch(() => {});
-            return;
-        }
+        
+        // --- TEMPORARILY BYPASS CACHE ---
+        // const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
+        // if (cacheSnap.exists) {
+        //     console.log(`[QUIZ CACHE HIT] Successfully retrieved cached quiz data for PDF ${hash.substring(0,8)}...`);
+        //     const payload = cacheSnap.data().payload;
+        //     await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: payload });
+        //     await fileRef.delete().catch(() => {});
+        //     return;
+        // }
+        // --------------------------------
 
         const googleKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_API_KEY;
         if (!googleKey) throw new Error("Missing Google API Key");
@@ -449,10 +452,11 @@ You MUST strictly output a valid, parsable JSON Array matching this exact schema
 ]
 
 Persona Rules:
-1. Scan the document for pre-existing multiple-choice questions (MCQs). If you find pre-existing MCQs in the PDF, extract them exactly as written.
-2. If the document does NOT contain pre-existing MCQs (e.g., it is a textbook chapter, study notes, or an article), you MUST dynamically generate up to ${maxQuestions} highly challenging, conceptual UPSC Prelims-style MCQs based strictly on the factual and analytical concepts presented in the text.
-3. For each question (whether extracted or generated), formulate exactly 4 distinct options (a, b, c, d), specify the correctOptionId, and write a comprehensive, highly educational UPSC academic explanation.
-4. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
+1. Scan the document for pre-existing multiple-choice questions (MCQs). Extract them exactly as written.
+2. If the total number of pre-existing MCQs is less than 100, or if there are no pre-existing MCQs, you MUST dynamically generate highly challenging, conceptual UPSC Prelims-style MCQs based strictly on the factual and analytical concepts presented in the text until you reach AT LEAST 100 total questions. 
+3. You are encouraged to generate up to 150 questions if the document contains enough content.
+4. For each question (whether extracted or generated), formulate exactly 4 distinct options (a, b, c, d), specify the correctOptionId, and write a comprehensive, highly educational UPSC academic explanation.
+5. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
 
             const result = await model.generateContent([prompt, pdfPart]);
             const response = await result.response;
@@ -474,7 +478,7 @@ Persona Rules:
            finalResults = Array.isArray(foundArray) ? foundArray : [];
         }
 
-        finalResults = normalizeQuestions(finalResults).slice(0, maxQuestions);
+        finalResults = normalizeQuestions(finalResults);
 
         if (finalResults.length === 0) {
           throw new Error("No multiple-choice questions (MCQs) could be found or extracted from this PDF.");

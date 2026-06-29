@@ -143,13 +143,13 @@ export default function CurrentAffairsAdmin() {
          }
 
          const cleanName = `${Date.now()}_${bulkFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
-         const { adminStorage, adminAuth } = await import("@/lib/firebase");
+         const { storage, auth } = await import("@/lib/firebase");
          const { ref, uploadBytes, getDownloadURL } = await import("firebase/storage");
 
-         console.log("DEBUG AUTH STATE:", adminAuth.currentUser ? "Logged in as " + adminAuth.currentUser.email : "NOT LOGGED IN");
+         console.log("DEBUG AUTH STATE:", auth.currentUser ? "Logged in as " + auth.currentUser.email : "NOT LOGGED IN");
          console.log("DEBUG FILE:", fileToSend);
 
-         const storageRef = ref(adminStorage, `newspapers/${cleanName}`);
+         const storageRef = ref(storage, `newspapers/${cleanName}`);
          await uploadBytes(storageRef, fileToSend, { contentType: "application/pdf" });
          const publicUrl = await getDownloadURL(storageRef);
 
