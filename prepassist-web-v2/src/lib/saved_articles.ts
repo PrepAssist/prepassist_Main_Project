@@ -18,7 +18,7 @@ export const fetchSavedWebsites = async (userId: string): Promise<SavedWebsite[]
     const snap = await getDocs(q);
     const existing: SavedWebsite[] = [];
     snap.forEach(doc => {
-        existing.push(doc.data() as SavedWebsite);
+        existing.push({ id: doc.id, ...doc.data() } as SavedWebsite);
     });
     return existing.sort((a, b) => b.dateAdded - a.dateAdded);
   } catch (error) {
@@ -32,7 +32,7 @@ export const subscribeSavedWebsites = (userId: string, callback: (sites: SavedWe
   return onSnapshot(q, (snap) => {
     const existing: SavedWebsite[] = [];
     snap.forEach(docSnap => {
-        existing.push(docSnap.data() as SavedWebsite);
+        existing.push({ id: docSnap.id, ...docSnap.data() } as SavedWebsite);
     });
     callback(existing.sort((a, b) => b.dateAdded - a.dateAdded));
   });
