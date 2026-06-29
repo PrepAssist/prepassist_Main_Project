@@ -413,49 +413,63 @@ exports.extractQuizWorker = onObjectFinalized({
             return;
         }
         // --------------------------------
-
         const googleKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY || process.env.GOOGLE_API_KEY;
         if (!googleKey) throw new Error("Missing Google API Key");
         
         const genAI = new GoogleGenerativeAI(googleKey);
-        const fileManager = new GoogleAIFileManager(googleKey);
         
+        const responseSchema = {
+            type: "ARRAY",
+            items: {
+                type: "OBJECT",
+                properties: {
+                    questionText: { type: "STRING" },
+                    options: {
+                        type: "ARRAY",
+                        items: {
+                            type: "OBJECT",
+                            properties: {
+                                id: { type: "STRING" },
+                                text: { type: "STRING" }
+                            },
+                            required: ["id", "text"]
+                        }
+                    },
+                    correctOptionId: { type: "STRING" },
+                    explanation: { type: "STRING" }
+                },
+                required: ["questionText", "options", "correctOptionId", "explanation"]
+            }
+        };
+
         const model = genAI.getGenerativeModel({ 
             model: "gemini-2.5-flash",
-            generationConfig: { responseMimeType: "application/json" }
+            generationConfig: { 
+                responseMimeType: "application/json",
+                responseSchema: responseSchema
+            }
         });
 
-        const tempFilePath = path.join(os.tmpdir(), `temp_quiz_${jobId}.pdf`);
-        fs.writeFileSync(tempFilePath, fileBuffer);
-
-        let uploadResponse;
+        // 1. Try local PDF text extraction first to save tokens and speed up execution
+        let extractedText = "";
         try {
-            uploadResponse = await fileManager.uploadFile(tempFilePath, {
-                mimeType: "application/pdf",
-                displayName: `Quiz Document ${jobId}`,
+            extractedText = await new Promise((resolve, reject) => {
+                const pdfParser = new PDFParser(null, 1);
+                pdfParser.on("pdfParser_dataError", errData => reject(errData.parserError));
+                pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
+                pdfParser.parseBuffer(fileBuffer);
             });
+        } catch (e) {
+            console.log("Local pdf2json extraction failed in Quiz worker, falling back to multimodal Gemini OCR...");
+        }
 
-            let fileState = await fileManager.getFile(uploadResponse.file.name);
-            while (fileState.state === "PROCESSING") {
-                await new Promise((resolve) => setTimeout(resolve, 5000));
-                fileState = await fileManager.getFile(uploadResponse.file.name);
-            }
-            
-            if (fileState.state === "FAILED") {
-                throw new Error("File processing failed by Gemini AI.");
-            }
+        const isTextValid = extractedText && extractedText.replace(/-+Page \(\d+\) Break-+/g, "").trim().length > 200;
+        let finalResults = [];
 
-            const pdfPart = {
-                fileData: {
-                    mimeType: uploadResponse.file.mimeType,
-                    fileUri: uploadResponse.file.uri
-                }
-            };
-
-            const prompt1 = `You are an expert UPSC instructor. I have uploaded a PDF document.
-Your task is to analyze this PDF document and extract or generate Multiple-Choice Questions (MCQs).
+        const prompt1 = `You are an expert UPSC instructor.
+Your task is to analyze the provided study document content and extract or generate Multiple-Choice Questions (MCQs).
 Language: ${languageOption}.
-Focus on the FIRST HALF (Beginning to Middle) of the document.
+Focus on the FIRST HALF (Beginning to Middle) of the content.
 
 You MUST strictly output a valid, parsable JSON Array matching this exact schema:
 [
@@ -473,45 +487,96 @@ You MUST strictly output a valid, parsable JSON Array matching this exact schema
 ]
 
 Persona Rules:
-1. Scan the FIRST HALF of the document for pre-existing multiple-choice questions (MCQs). Extract them exactly as written.
+1. Scan the FIRST HALF of the content for pre-existing multiple-choice questions (MCQs). Extract them exactly as written.
 2. If the total number of pre-existing MCQs in the first half is less than 50, you MUST dynamically generate highly challenging UPSC Prelims-style MCQs based strictly on the text until you reach EXACTLY 50 total questions.
 3. CRITICAL TOKEN LIMIT RULE: The "explanation" for each question MUST be strictly ONE very short sentence to avoid getting cut off.
 4. Ensure the output is strictly a JSON array matching the schema, with absolutely no surrounding introductory or explanatory text.`;
 
-            const prompt2 = prompt1.replace(/FIRST HALF \(Beginning to Middle\)/g, "SECOND HALF (Middle to End)").replace(/FIRST HALF of the/g, "SECOND HALF of the");
+        const prompt2 = prompt1.replace(/FIRST HALF \(Beginning to Middle\)/g, "SECOND HALF (Middle to End)").replace(/FIRST HALF of the/g, "SECOND HALF of the");
 
-            console.log("Launching 2 parallel Gemini requests to generate 50 questions each...");
+        if (isTextValid) {
+            // OPTIMIZED FAST PATH: Generate directly from text
+            console.log("Extracted text successfully. Generating MCQs directly using Gemini Flash text processing...");
+            
+            const firstHalfText = extractedText.substring(0, Math.floor(extractedText.length / 2));
+            const secondHalfText = extractedText.substring(Math.floor(extractedText.length / 2));
+
             const [result1, result2] = await Promise.all([
-                model.generateContent([prompt1, pdfPart]),
-                model.generateContent([prompt2, pdfPart])
+                model.generateContent([prompt1, firstHalfText]),
+                model.generateContent([prompt2, secondHalfText])
             ]);
 
-            const aiText1 = (await result1.response).text();
-            const aiText2 = (await result2.response).text();
+            const aiText1 = result1.response.text();
+            const aiText2 = result2.response.text();
 
             const parseJsonSafely = (text) => {
-                let parsedArray = [];
                 try {
-                    parsedArray = JSON.parse(text.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim());
-                    if (Array.isArray(parsedArray)) return parsedArray;
-                } catch (err) {}
-
-                const questions = [];
-                const regex = /\{\s*\"questionText\"[\s\S]*?\"explanation\"\s*:\s*\"[^\"]*\"\s*\}/g;
-                let match;
-                while ((match = regex.exec(text)) !== null) {
-                    try {
-                        questions.push(JSON.parse(match[0]));
-                    } catch (e) {}
+                    return JSON.parse(text.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim());
+                } catch (e) {
+                    console.error("JSON parse failed on direct structured response, fallback parsing...", e);
+                    return [];
                 }
-                return questions.length > 0 ? questions : [];
             };
 
-            const parsedData1 = parseJsonSafely(aiText1);
-            const parsedData2 = parseJsonSafely(aiText2);
+            finalResults = [...parseJsonSafely(aiText1), ...parseJsonSafely(aiText2)];
 
-            let finalResults = [...parsedData1, ...parsedData2];
+        } else {
+            // MULTIMODAL FALLBACK PATH: Upload PDF to File Manager and call Gemini
+            console.log("No selectable text found. Falling back to uploading PDF for Multimodal Gemini OCR...");
+            const fileManager = new GoogleAIFileManager(googleKey);
+            
+            const tempFilePath = path.join(os.tmpdir(), `temp_quiz_${jobId}.pdf`);
+            fs.writeFileSync(tempFilePath, fileBuffer);
 
+            let uploadResponse;
+            try {
+                uploadResponse = await fileManager.uploadFile(tempFilePath, {
+                    mimeType: "application/pdf",
+                    displayName: `Quiz Document ${jobId}`,
+                });
+
+                let fileState = await fileManager.getFile(uploadResponse.file.name);
+                while (fileState.state === "PROCESSING") {
+                    await new Promise((resolve) => setTimeout(resolve, 5000));
+                    fileState = await fileManager.getFile(uploadResponse.file.name);
+                }
+                
+                if (fileState.state === "FAILED") {
+                    throw new Error("File processing failed by Gemini AI.");
+                }
+
+                const pdfPart = {
+                    fileData: {
+                        mimeType: uploadResponse.file.mimeType,
+                        fileUri: uploadResponse.file.uri
+                    }
+                };
+
+                const [result1, result2] = await Promise.all([
+                    model.generateContent([prompt1, pdfPart]),
+                    model.generateContent([prompt2, pdfPart])
+                ]);
+
+                const aiText1 = result1.response.text();
+                const aiText2 = result2.response.text();
+
+                const parseJsonSafely = (text) => {
+                    try {
+                        return JSON.parse(text.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim());
+                    } catch (e) {
+                        return [];
+                    }
+                };
+
+                finalResults = [...parseJsonSafely(aiText1), ...parseJsonSafely(aiText2)];
+
+            } finally {
+                if (uploadResponse) {
+                    try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
+                }
+                try { fs.unlinkSync(tempFilePath); } catch(e) {}
+            }
+        }
         finalResults = normalizeQuestions(finalResults);
 
         if (finalResults.length === 0) {
