@@ -57,9 +57,9 @@ exports.xrayAgentWorker = onObjectFinalized({
     let tempFilePath = null;
 
     try {
-        // Retrieve optional chapter selection staged by the client
+        // Retrieve optional page range selection staged by the client
         const jobSnap = await db.collection('xray_jobs').doc(jobId).get();
-        const chapterFilter = jobSnap.exists ? jobSnap.data().chapterFilter : "";
+        const pageFilter = jobSnap.exists ? jobSnap.data().pageFilter : "";
 
         await db.collection('xray_jobs').doc(jobId).set({
             status: 'PROCESSING',
@@ -202,25 +202,30 @@ exports.xrayAgentWorker = onObjectFinalized({
         // PHASE 3: Synthesis
         const ragInjection = ragContext ? `\n\n[SYSTEM VECTOR DB MATCHES FOR '${subject}']:\n${ragContext}\nYou MUST heavily prioritize these exact Deep Dives and Current Affairs arrays above your own synthesis!` : '';
 
-        const chapterContext = chapterFilter ? `\n\n[USER DIRECTIVE]: Focus strictly on analyzing the chapter, lesson, or section specified as: "${chapterFilter}".` : '';
+        const pageContext = pageFilter ? `\n\n[USER DIRECTIVE]: Focus strictly on analyzing only pages: "${pageFilter}" of the uploaded document.` : '';
 
         const agentPrompt = `
-          I have just submitted a parsed document relating to ${subject}. ${chapterContext}
+          I have just submitted a parsed document relating to ${subject}. ${pageContext}
           Extracted Document Text:
           "${extractedText.substring(0, 10000)}" ${ragInjection}
           
           Using the "UPSC Master Mentor" methodology:
-          1. Identify all sentences (or combine consecutive short sentences into logical statements) in the extracted text.
-          2. For each sentence/statement, perform a deep UPSC Master Mentor analysis.
-          3. You MUST output a JSON object containing a "sentences" array.
+          1. Identify all key sentences (or combine consecutive short sentences into logical statements) in the extracted text.
+          2. Identify 5 to 10 high-frequency, complex, or academic terms across the entire text and provide their simple dictionary meanings.
+          3. For each sentence/statement, perform a deep UPSC Master Mentor analysis.
+          4. You MUST output a JSON object containing a "dictionary" array and a "sentences" array.
+          
+          The "dictionary" array items must have:
+          - "word" (String): The key word/phrase from the text.
+          - "meaning" (String): The dictionary definition/meaning.
           
           Each object in the "sentences" array MUST have these exact fields:
           - "text" (String): The exact original sentence from the document text.
           - "context_depth" (String): Explain this sentence's UPSC relevance, standard context, and deep implications.
           - "history" (String): Analyze any historical background, historical comparisons, constitutional history, or core static history relevant to this statement.
-          - "vocabulary" (String): Explain complex terms, institutional terms, or keyword definitions found in this sentence.
-          - "prelims_practice" (String): Design one challenging UPSC Prelims-style multiple choice question (with options A, B, C, D and correct answer + explanation) based on the context of this sentence.
-          - "sources" (String): Identify standard UPSC books, government reports, committees, or current affairs sources where this concept is typically discussed.
+          - "prelims_practice" (String): Generate AT LEAST 5 challenging, distinct UPSC Prelims-style multiple choice questions (MCQs) complete with options A, B, C, D, key answer, and explanation. Format them clearly.
+          - "current_affairs" (String): Recent current affairs updates, news, or contemporary developments related to this statement.
+          - "references" (String): References from other standard sources like newspapers, government reports, committees, or specific UPSC textbooks.
         `;
 
         const subjectInstructions = {
@@ -278,6 +283,17 @@ exports.xrayAgentWorker = onObjectFinalized({
         const responseSchema = {
             type: "OBJECT",
             properties: {
+                dictionary: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            word: { type: "STRING" },
+                            meaning: { type: "STRING" }
+                        },
+                        required: ["word", "meaning"]
+                    }
+                },
                 sentences: {
                     type: "ARRAY",
                     items: {
@@ -286,15 +302,15 @@ exports.xrayAgentWorker = onObjectFinalized({
                             text: { type: "STRING" },
                             context_depth: { type: "STRING" },
                             history: { type: "STRING" },
-                            vocabulary: { type: "STRING" },
                             prelims_practice: { type: "STRING" },
-                            sources: { type: "STRING" }
+                            current_affairs: { type: "STRING" },
+                            references: { type: "STRING" }
                         },
-                        required: ["text", "context_depth", "history", "vocabulary", "prelims_practice", "sources"]
+                        required: ["text", "context_depth", "history", "prelims_practice", "current_affairs", "references"]
                     }
                 }
             },
-            required: ["sentences"]
+            required: ["dictionary", "sentences"]
         };
 
         const synthesisModel = genAI.getGenerativeModel({ 
@@ -317,7 +333,7 @@ exports.xrayAgentWorker = onObjectFinalized({
                 return JSON.parse(text);
             } catch (err) {
                 console.error("Failed to parse JSON string natively in synthesis step:", err);
-                return { sentences: [] };
+                return { dictionary: [], sentences: [] };
             }
         };
 
@@ -327,16 +343,22 @@ exports.xrayAgentWorker = onObjectFinalized({
             text: String(s.text || ""),
             context_depth: String(s.context_depth || "N/A"),
             history: String(s.history || "N/A"),
-            vocabulary: String(s.vocabulary || "N/A"),
             prelims_practice: String(s.prelims_practice || "N/A"),
-            sources: String(s.sources || "N/A")
+            current_affairs: String(s.current_affairs || "N/A"),
+            references: String(s.references || "N/A")
         })).filter(s => s.text.length > 5);
+
+        const sanitizedDict = (crewPayload.dictionary || []).map((d) => ({
+            word: String(d.word || "").trim(),
+            meaning: String(d.meaning || "").trim()
+        })).filter(d => d.word.length > 1);
 
         const results = {
             match: ragContext !== "", 
             similarity: 0,
             sentenceExtracted: extractedText.substring(0, 150) + "...",
-            sentences: sanitizedSentences
+            sentences: sanitizedSentences,
+            dictionary: sanitizedDict
         };
 
         // Firebase Historical Insertion
@@ -351,13 +373,6 @@ exports.xrayAgentWorker = onObjectFinalized({
         } catch(err) {
             console.error("Firebase History Push Error:", err);
         }
-
-        const results = {
-           match: ragContext !== "", 
-           similarity: 0,
-           sentenceExtracted: extractedText.substring(0, 150) + "...",
-           ...enforcedPayload
-        };
 
         await db.collection('global_pdf_cache').doc(docId).set({
             hash, type: 'ai_xray', subject, payload: results, createdAt: admin.firestore.FieldValue.serverTimestamp()

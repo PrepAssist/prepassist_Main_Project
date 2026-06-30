@@ -27,11 +27,15 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   const [history, setHistory] = useState<any[]>([]);
 
   // Interactive Sentence-Level States
-  const [isChapterModalOpen, setIsChapterModalOpen] = useState(false);
-  const [chapterInput, setChapterInput] = useState("");
+  const [isPageModalOpen, setIsPageModalOpen] = useState(false);
+  const [pageRangeInput, setPageRangeInput] = useState("");
   const [activeSentence, setActiveSentence] = useState<any | null>(null);
   const [isSentenceModalOpen, setIsSentenceModalOpen] = useState(false);
-  const [activeSubTab, setActiveSubTab] = useState<"DEPTH" | "HISTORY" | "VOCAB" | "PRELIMS" | "SOURCES">("DEPTH");
+  const [activeSubTab, setActiveSubTab] = useState<"DEPTH" | "HISTORY" | "PRELIMS" | "CURRENT" | "REFERENCES">("DEPTH");
+
+  // Dictionary States
+  const [activeWord, setActiveWord] = useState<any | null>(null);
+  const [isWordModalOpen, setIsWordModalOpen] = useState(false);
 
   // Capitalize subject dynamically
   const displaySubject = subject.charAt(0).toUpperCase() + subject.slice(1);
@@ -107,10 +111,10 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-      // Stage the chapter filter if it exists
-      if (selectedFile.type === "application/pdf" && chapterInput.trim()) {
+      // Stage the page filter if it exists
+      if (selectedFile.type === "application/pdf" && pageRangeInput.trim()) {
          await setDoc(doc(db, 'xray_jobs', jobId), {
-            chapterFilter: chapterInput.trim(),
+            pageFilter: pageRangeInput.trim(),
             status: 'STAGED',
             userId
          });
@@ -163,10 +167,47 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
   const handleExecuteClick = () => {
      if (selectedFile?.type === "application/pdf") {
-        setIsChapterModalOpen(true);
+        setIsPageModalOpen(true);
      } else {
         triggerCrewAIEngine();
      }
+  };
+
+  const renderSentenceWithWords = (sentObj: any) => {
+     const text = sentObj.text;
+     if (!parsedData || !parsedData.dictionary || parsedData.dictionary.length === 0) {
+        return text;
+     }
+
+     const dictWords = [...parsedData.dictionary].sort((a, b) => b.word.length - a.word.length);
+     const escapedWords = dictWords.map(d => d.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
+     const regex = new RegExp(`\\b(${escapedWords.join('|')})\\b`, 'gi');
+
+     const parts = text.split(regex);
+     if (parts.length === 1) {
+        return text;
+     }
+
+     return parts.map((part: string, i: number) => {
+        const matchedWord = dictWords.find(d => d.word.toLowerCase() === part.toLowerCase());
+        if (matchedWord) {
+           return (
+              <span 
+                 key={i}
+                 onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveWord(matchedWord);
+                    setIsWordModalOpen(true);
+                 }}
+                 className="text-sky-600 font-bold bg-sky-50 px-1 rounded hover:bg-sky-100 cursor-pointer underline transition-all duration-150 relative inline-block mx-0.5"
+                 title={`Dictionary definition for ${matchedWord.word}`}
+              >
+                 {part}
+              </span>
+           );
+        }
+        return part;
+     });
   };
 
   return (
@@ -284,19 +325,19 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         {/* Interactive Sentence-Level Highlights Workspace */}
         {parsedData && parsedData.sentences && (
           <div className="bg-slate-50 border border-slate-200 rounded-3xl p-8 mt-10 shadow-sm relative overflow-hidden">
-             <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/5 rounded-full blur-3xl"></div>
+             <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50/5 rounded-full blur-3xl"></div>
              
              <div className="flex items-center justify-between border-b border-slate-200 pb-4 mb-6">
                 <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
                    <Bot className="w-5 h-5 text-indigo-500" />
-                   Interactive X-Ray Text Matrix
+                   Interactive X-Ray Text Sheet
                 </h3>
                 <button 
                    onClick={() => {
                       setParsedData(null);
                       setSelectedFile(null);
                       setFilePreview(null);
-                      setChapterInput("");
+                      setPageRangeInput("");
                    }}
                    className="text-xs font-bold text-rose-500 hover:text-rose-600 bg-rose-50 px-3 py-1.5 rounded-lg border border-rose-100 transition-colors"
                 >
@@ -318,9 +359,9 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                          <div className="flex flex-col items-center justify-center text-slate-400 gap-4">
                             <FileText className="w-16 h-16 text-indigo-200 animate-bounce" />
                             <span className="font-bold text-xs uppercase tracking-widest text-slate-400">PDF E-Book Source Staged</span>
-                            {chapterInput && (
+                            {pageRangeInput && (
                                <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-2.5 py-1.5 rounded border border-indigo-100 max-w-xs text-center truncate">
-                                  Focus Section: {chapterInput}
+                                  Pages Target: {pageRangeInput}
                                </span>
                             )}
                          </div>
@@ -331,13 +372,13 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 {/* Right column: Interactive sentence viewer */}
                 <div className="flex flex-col gap-4">
                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black tracking-widest text-slate-400 uppercase">Interactive X-Ray Layer</span>
+                      <span className="text-xs font-black tracking-widest text-slate-400 uppercase">Interactive Sheet Layer</span>
                       <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 px-2 py-1 rounded border border-indigo-100 flex items-center gap-1 animate-pulse">
-                         Click any sentence to explain
+                         Click yellow sentences / blue words
                       </span>
                    </div>
                    
-                   <div className="bg-white border border-slate-200 rounded-2xl p-6 h-[400px] overflow-y-auto shadow-inner leading-loose text-slate-700 text-lg font-serif">
+                   <div className="bg-white border border-slate-200 rounded-2xl p-6 h-[400px] overflow-y-auto shadow-inner leading-loose text-slate-700 text-base md:text-lg font-serif animate-in fade-in duration-200">
                       {parsedData.sentences.map((sentObj: any, idx: number) => (
                          <span 
                             key={idx}
@@ -346,10 +387,10 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                                setIsSentenceModalOpen(true);
                                setActiveSubTab("DEPTH");
                             }}
-                            className="inline cursor-pointer border-b border-indigo-200 hover:bg-indigo-50/70 hover:text-indigo-900 transition-colors mx-1 px-1 rounded selection:bg-indigo-100 duration-150"
+                            className="inline cursor-pointer bg-yellow-100 hover:bg-yellow-200 border-b-2 border-yellow-300 transition-all mx-1 px-1 py-0.5 rounded text-slate-800"
                             title="Click for UPSC Analysis"
                          >
-                            {sentObj.text}
+                            {renderSentenceWithWords(sentObj)}
                          </span>
                       ))}
                    </div>
@@ -406,29 +447,29 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         externalData={parsedData}
       />
 
-      {/* Chapter Selection Modal */}
-      {isChapterModalOpen && (
+      {/* PDF Page Selection Modal */}
+      {isPageModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200">
              <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl"></div>
              <h3 className="text-2xl font-black text-slate-800 mb-2 flex items-center gap-2">
                 <FileText className="w-6 h-6 text-indigo-600" />
-                Specify E-Book Target
+                Specify Pages Target
              </h3>
              <p className="text-slate-500 text-sm mb-6 font-medium">
-                Which chapter, lesson, topic, or page range would you like the X-Ray Agent to analyze? (Leave empty to process the whole document)
+                Enter the exact page numbers you want to extract and analyze with X-Ray. (Leave blank to process the whole document)
              </p>
              <input 
                 type="text" 
-                value={chapterInput}
-                onChange={(e) => setChapterInput(e.target.value)}
-                placeholder="e.g. Chapter 3: Federalism, Pages 23-28" 
+                value={pageRangeInput}
+                onChange={(e) => setPageRangeInput(e.target.value)}
+                placeholder="e.g. 5-7, 10, or leave empty" 
                 className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium text-slate-700 placeholder-slate-400 mb-6 bg-slate-50"
              />
              <div className="flex gap-4">
                 <button 
                    onClick={() => {
-                      setIsChapterModalOpen(false);
+                      setIsPageModalOpen(false);
                       setSelectedFile(null);
                    }}
                    className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all"
@@ -437,7 +478,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 </button>
                 <button 
                    onClick={() => {
-                      setIsChapterModalOpen(false);
+                      setIsPageModalOpen(false);
                       triggerCrewAIEngine();
                    }}
                    className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-indigo-200"
@@ -499,13 +540,6 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                    {activeSubTab === "HISTORY" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
                 </button>
                 <button 
-                   onClick={() => setActiveSubTab("VOCAB")}
-                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "VOCAB" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
-                >
-                   <div className="flex items-center gap-1.5"><Bot className="w-4 h-4"/> Vocabulary</div>
-                   {activeSubTab === "VOCAB" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
-                </button>
-                <button 
                    onClick={() => setActiveSubTab("PRELIMS")}
                    className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "PRELIMS" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
                 >
@@ -513,49 +547,101 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                    {activeSubTab === "PRELIMS" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
                 </button>
                 <button 
-                   onClick={() => setActiveSubTab("SOURCES")}
-                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "SOURCES" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
+                   onClick={() => setActiveSubTab("CURRENT")}
+                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "CURRENT" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
                 >
-                   <div className="flex items-center gap-1.5"><FileText className="w-4 h-4"/> Sources</div>
-                   {activeSubTab === "SOURCES" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
+                   <div className="flex items-center gap-1.5"><Bot className="w-4 h-4"/> Current Affairs</div>
+                   {activeSubTab === "CURRENT" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
+                </button>
+                <button 
+                   onClick={() => setActiveSubTab("REFERENCES")}
+                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "REFERENCES" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
+                >
+                   <div className="flex items-center gap-1.5"><FileText className="w-4 h-4"/> Sources & References</div>
+                   {activeSubTab === "REFERENCES" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
                 </button>
              </div>
 
              {/* Tab Content Panel */}
              <div className="flex-1 overflow-y-auto p-6 min-h-[250px]">
                 {activeSubTab === "DEPTH" && (
-                   <div className="space-y-2">
+                   <div className="space-y-2 animate-in fade-in duration-200">
                       <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest text-indigo-700 mb-2">Contextual Depth & Analytical Breakdown</h4>
                       <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{activeSentence.context_depth}</p>
                    </div>
                 )}
                 {activeSubTab === "HISTORY" && (
-                   <div className="space-y-2">
+                   <div className="space-y-2 animate-in fade-in duration-200">
                       <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest text-amber-700 mb-2">Historical Background & Static Linkages</h4>
                       <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{activeSentence.history}</p>
                    </div>
                 )}
-                {activeSubTab === "VOCAB" && (
-                   <div className="space-y-2">
-                      <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest text-sky-700 mb-2">Syllabus Vocabulary & Terminologies</h4>
-                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{activeSentence.vocabulary}</p>
-                   </div>
-                )}
                 {activeSubTab === "PRELIMS" && (
-                   <div className="bg-amber-50/50 border border-amber-200 rounded-2xl p-6 space-y-2">
+                   <div className="bg-amber-50/50 border border-amber-200 rounded-2xl p-6 space-y-2 animate-in fade-in duration-200">
                       <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-3 flex items-center gap-2">
-                         <Target className="w-4 h-4" /> Practice Prelims MCQ
+                         <Target className="w-4 h-4" /> Practice Prelims MCQ (At least 5 Questions)
                       </h4>
                       <p className="text-slate-800 leading-relaxed font-bold whitespace-pre-line text-sm md:text-base">{activeSentence.prelims_practice}</p>
                    </div>
                 )}
-                {activeSubTab === "SOURCES" && (
-                   <div className="space-y-2">
-                      <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest text-emerald-700 mb-2">Recommended References & Core Syllabus Sources</h4>
-                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line text-xs font-mono">{activeSentence.sources}</p>
+                {activeSubTab === "CURRENT" && (
+                   <div className="space-y-2 animate-in fade-in duration-200">
+                      <h4 className="text-sm font-black text-slate-850 uppercase tracking-widest text-sky-700 mb-2">Recent Current Affairs On Context</h4>
+                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{activeSentence.current_affairs}</p>
+                   </div>
+                )}
+                {activeSubTab === "REFERENCES" && (
+                   <div className="space-y-2 animate-in fade-in duration-200">
+                      <h4 className="text-sm font-black text-slate-850 uppercase tracking-widest text-emerald-700 mb-2">References and External Materials</h4>
+                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line text-sm">{activeSentence.references}</p>
                    </div>
                 )}
              </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dictionary Definition Pop-up Modal */}
+      {isWordModalOpen && activeWord && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[250] flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200">
+             <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl"></div>
+             
+             <div className="flex items-center justify-between border-b pb-3 mb-4">
+                <h4 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                   <Bot className="w-5 h-5 text-sky-500" />
+                   UPSC Dictionary
+                </h4>
+                <button 
+                   onClick={() => {
+                      setIsWordModalOpen(false);
+                      setActiveWord(null);
+                   }}
+                   className="p-1.5 hover:bg-slate-100 rounded-full transition-colors"
+                >
+                   <X className="w-4 h-4 text-slate-500" />
+                </button>
+             </div>
+
+             <div className="space-y-3">
+                <span className="text-xs font-black tracking-widest text-sky-600 uppercase">Term</span>
+                <h5 className="text-2xl font-bold text-slate-900 leading-tight">{activeWord.word}</h5>
+                
+                <span className="text-xs font-black tracking-widest text-slate-400 uppercase pt-2 block">Definition & Meaning</span>
+                <p className="text-slate-700 leading-relaxed font-medium text-sm bg-slate-50 p-4 rounded-xl border border-slate-100">
+                   {activeWord.meaning}
+                </p>
+             </div>
+
+             <button 
+                onClick={() => {
+                   setIsWordModalOpen(false);
+                   setActiveWord(null);
+                }}
+                className="mt-6 w-full py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-sky-200"
+             >
+                Close Definition
+             </button>
           </div>
         </div>
       )}
