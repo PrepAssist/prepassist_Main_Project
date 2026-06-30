@@ -322,16 +322,21 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
            </div>
         </div>
 
-        {/* Interactive Sentence-Level Highlights Workspace */}
+        {/* STEP 3: Full-Width Extracted Text Sheet */}
         {parsedData && parsedData.sentences && (
-          <div className="bg-slate-50 border border-slate-200 rounded-3xl p-8 mt-10 shadow-sm relative overflow-hidden">
-             <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-50/5 rounded-full blur-3xl"></div>
-             
-             <div className="flex items-center justify-between border-b border-slate-200 pb-4 mb-6">
-                <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
-                   <Bot className="w-5 h-5 text-indigo-500" />
-                   Interactive X-Ray Text Sheet
-                </h3>
+          <div className="mt-10">
+             {/* Sheet Header */}
+             <div className="flex items-center justify-between mb-4">
+                <div>
+                   <h3 className="text-2xl font-black text-slate-800 flex items-center gap-3">
+                      <Bot className="w-6 h-6 text-indigo-500" />
+                      Extracted Text — Interactive Sheet
+                   </h3>
+                   <p className="text-slate-500 text-sm mt-1 font-medium">
+                      Click any <span className="bg-yellow-100 border-b-2 border-yellow-400 px-1 rounded text-slate-800 font-bold">yellow sentence</span> for detailed UPSC analysis 
+                      &nbsp;·&nbsp; Click any <span className="text-sky-600 font-bold bg-sky-50 px-1 rounded underline">blue word</span> for dictionary meaning
+                   </p>
+                </div>
                 <button 
                    onClick={() => {
                       setParsedData(null);
@@ -339,62 +344,29 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                       setFilePreview(null);
                       setPageRangeInput("");
                    }}
-                   className="text-xs font-bold text-rose-500 hover:text-rose-600 bg-rose-50 px-3 py-1.5 rounded-lg border border-rose-100 transition-colors"
+                   className="text-xs font-bold text-rose-500 hover:text-rose-600 bg-rose-50 px-4 py-2 rounded-xl border border-rose-100 transition-colors flex-shrink-0"
                 >
-                   Reset Workspace
+                   Reset
                 </button>
              </div>
 
-             {/* Main split workspace */}
-             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                {/* Left column: Original Source View */}
-                <div className="flex flex-col gap-4">
-                   <span className="text-xs font-black tracking-widest text-slate-400 uppercase">Original Document Source</span>
-                   <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-center relative overflow-hidden h-[400px]">
-                      {filePreview ? (
-                         <div className="w-full h-full relative">
-                            <Image src={filePreview} alt="Original Page" fill className="object-contain" />
-                         </div>
-                      ) : (
-                         <div className="flex flex-col items-center justify-center text-slate-400 gap-4">
-                            <FileText className="w-16 h-16 text-indigo-200 animate-bounce" />
-                            <span className="font-bold text-xs uppercase tracking-widest text-slate-400">PDF E-Book Source Staged</span>
-                            {pageRangeInput && (
-                               <span className="bg-indigo-50 text-indigo-600 text-[10px] font-black px-2.5 py-1.5 rounded border border-indigo-100 max-w-xs text-center truncate">
-                                  Pages Target: {pageRangeInput}
-                               </span>
-                            )}
-                         </div>
-                      )}
-                   </div>
-                </div>
-
-                {/* Right column: Interactive sentence viewer */}
-                <div className="flex flex-col gap-4">
-                   <div className="flex items-center justify-between">
-                      <span className="text-xs font-black tracking-widest text-slate-400 uppercase">Interactive Sheet Layer</span>
-                      <span className="text-[10px] font-black text-indigo-600 bg-indigo-50 px-2 py-1 rounded border border-indigo-100 flex items-center gap-1 animate-pulse">
-                         Click yellow sentences / blue words
-                      </span>
-                   </div>
-                   
-                   <div className="bg-white border border-slate-200 rounded-2xl p-6 h-[400px] overflow-y-auto shadow-inner leading-loose text-slate-700 text-base md:text-lg font-serif animate-in fade-in duration-200">
-                      {parsedData.sentences.map((sentObj: any, idx: number) => (
-                         <span 
-                            key={idx}
-                            onClick={() => {
-                               setActiveSentence(sentObj);
-                               setIsSentenceModalOpen(true);
-                               setActiveSubTab("DEPTH");
-                            }}
-                            className="inline cursor-pointer bg-yellow-100 hover:bg-yellow-200 border-b-2 border-yellow-300 transition-all mx-1 px-1 py-0.5 rounded text-slate-800"
-                            title="Click for UPSC Analysis"
-                         >
-                            {renderSentenceWithWords(sentObj)}
-                         </span>
-                      ))}
-                   </div>
-                </div>
+             {/* The Document Sheet — full width, single column, like reading a page */}
+             <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-8 md:p-12 max-w-4xl mx-auto min-h-[300px] leading-[2.2] text-slate-800 text-base md:text-lg font-serif">
+                {parsedData.sentences.map((sentObj: any, idx: number) => (
+                   <span 
+                      key={idx}
+                      onClick={() => {
+                         setActiveSentence(sentObj);
+                         setIsSentenceModalOpen(true);
+                         setActiveSubTab("DEPTH");
+                      }}
+                      className="inline bg-yellow-100 hover:bg-yellow-200 border-b-2 border-yellow-400 cursor-pointer transition-all px-0.5 py-0.5 rounded text-slate-800 hover:text-slate-900"
+                      style={{ textDecorationColor: '#ca8a04' }}
+                      title="Click for UPSC Analysis"
+                   >
+                      {renderSentenceWithWords(sentObj)}
+                   </span>
+                ))}
              </div>
           </div>
         )}
