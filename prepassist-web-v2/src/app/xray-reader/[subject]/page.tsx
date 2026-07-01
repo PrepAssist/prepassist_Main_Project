@@ -309,7 +309,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
           }
 
           // Now parse beforeAns into question and options
-          const optionSplitter = /(?=\(?[a-dA-D][\.\)]\s+)/g;
+          const optionSplitter = /(?=\([a-dA-D]\)\s)|(?=(?:^|\n)\s*[a-dA-D][\).]\s)/gm;
           const optionParts = beforeAns.split(optionSplitter).map(s => s.trim()).filter(Boolean);
 
           let questionText = block; // Fallback
