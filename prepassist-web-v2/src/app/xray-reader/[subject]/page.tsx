@@ -769,7 +769,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                       <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
                         <Target className="w-3.5 h-3.5" /> Expected Prelims MCQs (5+ Questions)
                       </h4>
-                      {renderPrelims(activeSentence.prelims_practice)}
+                      {renderReadableText(activeSentence.prelims_practice)}
                    </div>
                 )}
                 {activeSubTab === "CURRENT" && (
