@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, use, useEffect } from "react";
+import { useState, use, useEffect, useRef } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
-import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target } from "lucide-react";
+import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen } from "lucide-react";
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
 import { db } from "@/lib/firebase";
@@ -25,6 +25,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   const [parsedData, setParsedData] = useState<any | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
+  const [showSuccess, setShowSuccess] = useState(false);
 
   // Interactive Sentence-Level States
   const [isPageModalOpen, setIsPageModalOpen] = useState(false);
@@ -36,6 +37,9 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   // Dictionary States
   const [activeWord, setActiveWord] = useState<any | null>(null);
   const [isWordModalOpen, setIsWordModalOpen] = useState(false);
+
+  // Ref to scroll to extracted text sheet
+  const sheetRef = useRef<HTMLDivElement>(null);
 
   // Capitalize subject dynamically
   const displaySubject = subject.charAt(0).toUpperCase() + subject.slice(1);
@@ -49,7 +53,6 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
            const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
            unsub = onSnapshot(q, (snap) => {
               const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-              // Client-side filtering deliberately avoids Firebase Composite Index requirements
               setHistory(docs.filter((d: any) => d.subject === displaySubject));
            });
         }
@@ -74,7 +77,6 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                maxWidthOrHeight: 1920,
                useWebWorker: true
             };
-            // Note: This returns a File/Blob that acts identically to the original File
             file = await imageCompression(file, options) as File;
          } catch (error) {
             console.warn("Client-side Image compression failed, proceeding with original:", error);
@@ -82,6 +84,8 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       }
 
       setSelectedFile(file);
+      setParsedData(null);
+      setShowSuccess(false);
       
       if (file.type.startsWith("image/")) {
         const reader = new FileReader();
@@ -99,6 +103,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     if (!selectedFile) return;
     setIsUploading(true);
     setParsedData(null);
+    setShowSuccess(false);
     
     try {
       const user = await getCurrentUser();
@@ -111,7 +116,6 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-      // Stage the page filter if it exists
       if (selectedFile.type === "application/pdf" && pageRangeInput.trim()) {
          await setDoc(doc(db, 'xray_jobs', jobId), {
             pageFilter: pageRangeInput.trim(),
@@ -148,6 +152,13 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         setParsedData(data);
         if (!data.sentences) {
            setIsDrawerOpen(true);
+        } else {
+           // Show success banner and scroll to sheet
+           setShowSuccess(true);
+           setTimeout(() => {
+             sheetRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+           }, 300);
+           setTimeout(() => setShowSuccess(false), 5000);
         }
       }
     } catch (e: any) {
@@ -173,6 +184,20 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
      }
   };
 
+  // Build a Set of unique words to highlight — each word only once per page
+  const getUniqueWordSet = (): Set<string> => {
+    if (!parsedData?.dictionary) return new Set();
+    return new Set(parsedData.dictionary.map((d: any) => d.word.toLowerCase()));
+  };
+
+  // Track which words have already been rendered blue (avoid duplicates)
+  const renderedWords = useRef<Set<string>>(new Set());
+
+  // Reset on new data
+  useEffect(() => {
+    renderedWords.current = new Set();
+  }, [parsedData]);
+
   const renderSentenceWithWords = (sentObj: any) => {
      const text = sentObj.text;
      if (!parsedData || !parsedData.dictionary || parsedData.dictionary.length === 0) {
@@ -191,6 +216,12 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
      return parts.map((part: string, i: number) => {
         const matchedWord = dictWords.find(d => d.word.toLowerCase() === part.toLowerCase());
         if (matchedWord) {
+           const wordKey = matchedWord.word.toLowerCase();
+           // Only highlight each unique word ONCE across the entire page
+           if (renderedWords.current.has(wordKey)) {
+              return part;
+           }
+           renderedWords.current.add(wordKey);
            return (
               <span 
                  key={i}
@@ -200,7 +231,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                     setIsWordModalOpen(true);
                  }}
                  className="text-sky-600 font-bold bg-sky-50 px-1 rounded hover:bg-sky-100 cursor-pointer underline transition-all duration-150 relative inline-block mx-0.5"
-                 title={`Dictionary definition for ${matchedWord.word}`}
+                 title={`Dictionary: ${matchedWord.word}`}
               >
                  {part}
               </span>
@@ -208,6 +239,101 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         }
         return part;
      });
+  };
+
+  // Render Prelims MCQs in a nicely formatted way
+  const renderPrelims = (text: string) => {
+    if (!text) return <p className="text-slate-400 italic">No questions generated.</p>;
+    
+    // Split on Q. or 1. or Question patterns
+    const questions = text.split(/(?=(?:Q\.?\s*\d+|Question\s+\d+|\d+\.\s))/i).filter(q => q.trim().length > 20);
+    
+    if (questions.length <= 1) {
+      // Fallback: render as whitespace-preserving text
+      return <p className="text-slate-700 leading-relaxed text-sm whitespace-pre-line">{text}</p>;
+    }
+
+    return (
+      <div className="space-y-6">
+        {questions.map((q, idx) => {
+          const lines = q.trim().split('\n').filter(l => l.trim());
+          const questionLine = lines[0] || '';
+          const optionLines = lines.filter(l => /^[A-Da-d][\.\)]\s/.test(l.trim()));
+          const answerLine = lines.find(l => /(?:answer|key|correct)/i.test(l));
+          const explanationLines = lines.filter(l => 
+            l.trim() && 
+            l !== questionLine && 
+            !optionLines.includes(l) && 
+            l !== answerLine
+          );
+
+          return (
+            <div key={idx} className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+              <p className="font-bold text-slate-800 text-sm mb-3 leading-relaxed">
+                <span className="text-amber-700 font-black mr-1">Q{idx + 1}.</span>
+                {questionLine.replace(/^(?:Q\.?\s*\d+\.?|Question\s+\d+\.?|\d+\.)\s*/i, '')}
+              </p>
+              {optionLines.length > 0 && (
+                <div className="grid grid-cols-1 gap-1.5 mb-3 pl-2">
+                  {optionLines.map((opt, oi) => (
+                    <div key={oi} className="flex gap-2 items-start">
+                      <span className="text-xs font-black text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded flex-shrink-0 mt-0.5">
+                        {opt.trim().charAt(0).toUpperCase()}
+                      </span>
+                      <span className="text-slate-700 text-sm">{opt.trim().replace(/^[A-Da-d][\.\)]\s*/, '')}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {answerLine && (
+                <div className="bg-green-50 border border-green-200 rounded-lg px-3 py-1.5 mb-2 text-xs font-bold text-green-700">
+                  ✓ {answerLine.trim()}
+                </div>
+              )}
+              {explanationLines.length > 0 && (
+                <p className="text-xs text-slate-600 leading-relaxed bg-white rounded-lg p-2 border border-amber-100 italic">
+                  {explanationLines.join(' ')}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  // Render any text content cleanly — convert markdown-ish bullets/headers
+  const renderReadableText = (text: string) => {
+    if (!text) return <p className="text-slate-400 italic">No information available.</p>;
+    const lines = text.split('\n').filter(l => l !== undefined);
+    return (
+      <div className="space-y-2">
+        {lines.map((line, i) => {
+          const trimmed = line.trim();
+          if (!trimmed) return <div key={i} className="h-2" />;
+          if (/^#{1,3}\s/.test(trimmed)) {
+            return <p key={i} className="font-black text-slate-800 text-sm uppercase tracking-wide mt-3">{trimmed.replace(/^#+\s/, '')}</p>;
+          }
+          if (/^[-•*]\s/.test(trimmed)) {
+            return (
+              <div key={i} className="flex gap-2 items-start">
+                <span className="text-indigo-400 mt-1 text-xs flex-shrink-0">●</span>
+                <p className="text-slate-700 leading-relaxed text-sm">{trimmed.replace(/^[-•*]\s/, '')}</p>
+              </div>
+            );
+          }
+          if (/^\d+\.\s/.test(trimmed)) {
+            return (
+              <div key={i} className="flex gap-2 items-start">
+                <span className="text-indigo-500 font-black text-xs flex-shrink-0 mt-0.5">{trimmed.match(/^\d+/)?.[0]}.</span>
+                <p className="text-slate-700 leading-relaxed text-sm">{trimmed.replace(/^\d+\.\s/, '')}</p>
+              </div>
+            );
+          }
+          return <p key={i} className="text-slate-700 leading-relaxed text-sm">{trimmed}</p>;
+        })}
+      </div>
+    );
   };
 
   return (
@@ -268,7 +394,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         </section>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-8">
-           {/* Upload Array */}
+           {/* Upload Area */}
            <div className="bg-white border border-slate-200 shadow-sm rounded-3xl p-12 flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50 hover:border-indigo-300 group">
              <div className="bg-slate-50 p-6 rounded-full mb-6 relative border border-slate-100 group-hover:bg-indigo-50 transition-colors">
                  <div className="absolute -top-1 -right-1 bg-white p-1 rounded-full shadow-sm">
@@ -298,7 +424,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
              )}
            </div>
 
-           {/* Preview Array */}
+           {/* Preview Area */}
            <div className="bg-slate-100 border border-slate-200 rounded-3xl p-8 flex flex-col items-center justify-center shadow-inner relative overflow-hidden h-[500px]">
               {filePreview ? (
                  <div className="w-full h-full relative rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
@@ -322,14 +448,25 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
            </div>
         </div>
 
+        {/* SUCCESS BANNER */}
+        {showSuccess && (
+          <div className="flex items-center gap-3 bg-emerald-50 border border-emerald-200 rounded-2xl px-6 py-4 shadow-sm animate-in fade-in duration-300">
+            <CheckCircle2 className="w-6 h-6 text-emerald-500 flex-shrink-0" />
+            <div>
+              <p className="font-black text-emerald-800 text-sm">✅ Extraction Complete — Your X-Ray Analysis is Ready!</p>
+              <p className="text-emerald-600 text-xs mt-0.5 font-medium">Scroll down to see the highlighted text sheet. Click any <span className="bg-yellow-100 border-b border-yellow-400 px-0.5">yellow sentence</span> for UPSC analysis or any <span className="text-sky-600 underline">blue word</span> for its meaning.</p>
+            </div>
+          </div>
+        )}
+
         {/* STEP 3: Full-Width Extracted Text Sheet */}
         {parsedData && parsedData.sentences && (
-          <div className="mt-10">
+          <div className="mt-6 scroll-mt-8" ref={sheetRef}>
              {/* Sheet Header */}
              <div className="flex items-center justify-between mb-4">
                 <div>
                    <h3 className="text-2xl font-black text-slate-800 flex items-center gap-3">
-                      <Bot className="w-6 h-6 text-indigo-500" />
+                      <BookOpen className="w-6 h-6 text-indigo-500" />
                       Extracted Text — Interactive Sheet
                    </h3>
                    <p className="text-slate-500 text-sm mt-1 font-medium">
@@ -343,6 +480,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                       setSelectedFile(null);
                       setFilePreview(null);
                       setPageRangeInput("");
+                      setShowSuccess(false);
                    }}
                    className="text-xs font-bold text-rose-500 hover:text-rose-600 bg-rose-50 px-4 py-2 rounded-xl border border-rose-100 transition-colors flex-shrink-0"
                 >
@@ -350,23 +488,32 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 </button>
              </div>
 
-             {/* The Document Sheet — full width, single column, like reading a page */}
-             <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-8 md:p-12 max-w-4xl mx-auto min-h-[300px] leading-[2.2] text-slate-800 text-base md:text-lg font-serif">
-                {parsedData.sentences.map((sentObj: any, idx: number) => (
-                   <span 
-                      key={idx}
-                      onClick={() => {
-                         setActiveSentence(sentObj);
-                         setIsSentenceModalOpen(true);
-                         setActiveSubTab("DEPTH");
-                      }}
-                      className="inline bg-yellow-100 hover:bg-yellow-200 border-b-2 border-yellow-400 cursor-pointer transition-all px-0.5 py-0.5 rounded text-slate-800 hover:text-slate-900"
-                      style={{ textDecorationColor: '#ca8a04' }}
-                      title="Click for UPSC Analysis"
-                   >
-                      {renderSentenceWithWords(sentObj)}
-                   </span>
-                ))}
+             {/* 
+               The Document Sheet — preserves original formatting.
+               Uses whitespace-pre-wrap so newlines/paragraphs from source are kept.
+               Each sentence is a yellow clickable span inline.
+             */}
+             <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-8 md:p-12 max-w-4xl mx-auto min-h-[300px] text-slate-800 text-base md:text-[17px] font-serif" style={{ lineHeight: '2.4', wordSpacing: '0.05em' }}>
+                {parsedData.sentences.map((sentObj: any, idx: number) => {
+                  // Preserve original line-break structure: if the sentence ends with \n, add a <br>
+                  const hasNewline = sentObj.text?.includes('\n');
+                  return (
+                    <span key={idx}>
+                      <span
+                         onClick={() => {
+                            setActiveSentence(sentObj);
+                            setIsSentenceModalOpen(true);
+                            setActiveSubTab("DEPTH");
+                         }}
+                         className="inline bg-yellow-100 hover:bg-yellow-200 border-b-2 border-yellow-400 cursor-pointer transition-colors px-0.5 rounded text-slate-800 hover:text-slate-900"
+                         title="Click for UPSC Analysis"
+                      >
+                         {renderSentenceWithWords(sentObj)}
+                      </span>
+                      {hasNewline ? <br /> : ' '}
+                    </span>
+                  );
+                })}
              </div>
           </div>
         )}
@@ -392,9 +539,9 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                              {item.createdAt ? new Date(item.createdAt.toDate()).toLocaleDateString() : 'Just Now'}
                           </span>
                           {item.matchFound ? (
-                             <span className="text-emerald-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Database className="w-3 h-3"/> Library Match</span>
+                             <span className="text-emerald-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Database className="w-3 h-3"/>Library Match</span>
                           ) : (
-                             <span className="text-fuchsia-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Wand2 className="w-3 h-3"/> Deep AI Synthesis</span>
+                             <span className="text-fuchsia-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Wand2 className="w-3 h-3"/>Deep AI Synthesis</span>
                           )}
                        </div>
                        
@@ -421,8 +568,8 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       {/* PDF Page Selection Modal */}
       {isPageModalOpen && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200">
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4" onClick={() => setIsPageModalOpen(false)}>
+          <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
              <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl"></div>
              <h3 className="text-2xl font-black text-slate-800 mb-2 flex items-center gap-2">
                 <FileText className="w-6 h-6 text-indigo-600" />
@@ -464,10 +611,16 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       {/* Sentence Analysis Pop-up Modal */}
       {isSentenceModalOpen && activeSentence && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200">
+        <div
+          className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-[200] flex items-center justify-center p-4"
+          onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); }}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 relative animate-in fade-in zoom-in duration-200"
+            onClick={e => e.stopPropagation()}
+          >
              {/* Modal Header */}
-             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 relative overflow-hidden flex-shrink-0">
+             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 rounded-t-3xl relative overflow-hidden flex-shrink-0">
                 <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl"></div>
                 <div>
                    <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
@@ -477,11 +630,8 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                    <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">Master Mentor Synthesis</p>
                 </div>
                 <button 
-                   onClick={() => {
-                      setIsSentenceModalOpen(false);
-                      setActiveSentence(null);
-                   }}
-                   className="p-2 bg-white rounded-full hover:bg-slate-200 transition-colors shadow-sm"
+                   onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); }}
+                   className="p-2 bg-white rounded-full hover:bg-rose-50 hover:text-rose-500 transition-colors shadow-sm border border-slate-100 z-10"
                 >
                    <X className="w-5 h-5 text-slate-600" />
                 </button>
@@ -489,83 +639,76 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
              {/* Sentence Quote Block */}
              <div className="px-6 py-4 bg-indigo-900 text-white flex-shrink-0">
-                <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-1 block">Selected Sentence Context</span>
+                <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-1 block">Selected Sentence</span>
                 <p className="text-indigo-50 font-serif leading-relaxed italic text-sm md:text-base">
                    &quot;{activeSentence.text}&quot;
                 </p>
              </div>
 
              {/* Tab Navigation */}
-             <div className="flex px-6 pt-4 gap-4 border-b border-slate-100 overflow-x-auto whitespace-nowrap scrollbar-hide flex-shrink-0">
-                <button 
-                   onClick={() => setActiveSubTab("DEPTH")}
-                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "DEPTH" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
-                >
-                   <div className="flex items-center gap-1.5"><Network className="w-4 h-4"/> Context Depth</div>
-                   {activeSubTab === "DEPTH" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
-                </button>
-                <button 
-                   onClick={() => setActiveSubTab("HISTORY")}
-                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "HISTORY" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
-                >
-                   <div className="flex items-center gap-1.5"><History className="w-4 h-4"/> History</div>
-                   {activeSubTab === "HISTORY" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
-                </button>
-                <button 
-                   onClick={() => setActiveSubTab("PRELIMS")}
-                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "PRELIMS" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
-                >
-                   <div className="flex items-center gap-1.5"><Target className="w-4 h-4"/> Expected Prelims</div>
-                   {activeSubTab === "PRELIMS" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
-                </button>
-                <button 
-                   onClick={() => setActiveSubTab("CURRENT")}
-                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "CURRENT" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
-                >
-                   <div className="flex items-center gap-1.5"><Bot className="w-4 h-4"/> Current Affairs</div>
-                   {activeSubTab === "CURRENT" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
-                </button>
-                <button 
-                   onClick={() => setActiveSubTab("REFERENCES")}
-                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeSubTab === "REFERENCES" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
-                >
-                   <div className="flex items-center gap-1.5"><FileText className="w-4 h-4"/> Sources & References</div>
-                   {activeSubTab === "REFERENCES" && <div className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
-                </button>
+             <div className="flex px-4 pt-3 gap-1 border-b border-slate-100 overflow-x-auto flex-shrink-0 bg-white">
+                {([
+                  { key: "DEPTH", icon: <Network className="w-3.5 h-3.5"/>, label: "Context Depth" },
+                  { key: "HISTORY", icon: <History className="w-3.5 h-3.5"/>, label: "History" },
+                  { key: "PRELIMS", icon: <Target className="w-3.5 h-3.5"/>, label: "Prelims MCQs" },
+                  { key: "CURRENT", icon: <Bot className="w-3.5 h-3.5"/>, label: "Current Affairs" },
+                  { key: "REFERENCES", icon: <FileText className="w-3.5 h-3.5"/>, label: "References" },
+                ] as const).map(tab => (
+                  <button
+                    key={tab.key}
+                    onClick={() => setActiveSubTab(tab.key)}
+                    className={`pb-2.5 px-3 font-bold text-xs tracking-wide transition-colors relative whitespace-nowrap flex items-center gap-1.5 rounded-t-lg ${
+                      activeSubTab === tab.key
+                        ? "text-indigo-600 bg-indigo-50"
+                        : "text-slate-400 hover:text-slate-600"
+                    }`}
+                  >
+                    {tab.icon}{tab.label}
+                    {activeSubTab === tab.key && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-indigo-600 rounded-t-full" />}
+                  </button>
+                ))}
              </div>
 
-             {/* Tab Content Panel */}
-             <div className="flex-1 overflow-y-auto p-6 min-h-[250px]">
+             {/* Tab Content Panel — scrollable */}
+             <div className="flex-1 overflow-y-auto p-6 min-h-[200px] bg-white rounded-b-3xl">
                 {activeSubTab === "DEPTH" && (
-                   <div className="space-y-2 animate-in fade-in duration-200">
-                      <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest text-indigo-700 mb-2">Contextual Depth & Analytical Breakdown</h4>
-                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{activeSentence.context_depth}</p>
+                   <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
+                      </h4>
+                      {renderReadableText(activeSentence.context_depth)}
                    </div>
                 )}
                 {activeSubTab === "HISTORY" && (
-                   <div className="space-y-2 animate-in fade-in duration-200">
-                      <h4 className="text-sm font-black text-slate-800 uppercase tracking-widest text-amber-700 mb-2">Historical Background & Static Linkages</h4>
-                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{activeSentence.history}</p>
+                   <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <History className="w-3.5 h-3.5" /> Historical Background &amp; Static Linkages
+                      </h4>
+                      {renderReadableText(activeSentence.history)}
                    </div>
                 )}
                 {activeSubTab === "PRELIMS" && (
-                   <div className="bg-amber-50/50 border border-amber-200 rounded-2xl p-6 space-y-2 animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-3 flex items-center gap-2">
-                         <Target className="w-4 h-4" /> Practice Prelims MCQ (At least 5 Questions)
+                   <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
+                        <Target className="w-3.5 h-3.5" /> Expected Prelims MCQs (5+ Questions)
                       </h4>
-                      <p className="text-slate-800 leading-relaxed font-bold whitespace-pre-line text-sm md:text-base">{activeSentence.prelims_practice}</p>
+                      {renderPrelims(activeSentence.prelims_practice)}
                    </div>
                 )}
                 {activeSubTab === "CURRENT" && (
-                   <div className="space-y-2 animate-in fade-in duration-200">
-                      <h4 className="text-sm font-black text-slate-850 uppercase tracking-widest text-sky-700 mb-2">Recent Current Affairs On Context</h4>
-                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{activeSentence.current_affairs}</p>
+                   <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-sky-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <Bot className="w-3.5 h-3.5" /> Recent Current Affairs &amp; Daily CA Matches
+                      </h4>
+                      {renderReadableText(activeSentence.current_affairs)}
                    </div>
                 )}
                 {activeSubTab === "REFERENCES" && (
-                   <div className="space-y-2 animate-in fade-in duration-200">
-                      <h4 className="text-sm font-black text-slate-850 uppercase tracking-widest text-emerald-700 mb-2">References and External Materials</h4>
-                      <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line text-sm">{activeSentence.references}</p>
+                   <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <FileText className="w-3.5 h-3.5" /> References &amp; External Materials
+                      </h4>
+                      {renderReadableText(activeSentence.references)}
                    </div>
                 )}
              </div>
@@ -575,8 +718,11 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       {/* Dictionary Definition Pop-up Modal */}
       {isWordModalOpen && activeWord && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[250] flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200">
+        <div
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[250] flex items-center justify-center p-4"
+          onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
+        >
+          <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
              <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl"></div>
              
              <div className="flex items-center justify-between border-b pb-3 mb-4">
@@ -585,10 +731,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                    UPSC Dictionary
                 </h4>
                 <button 
-                   onClick={() => {
-                      setIsWordModalOpen(false);
-                      setActiveWord(null);
-                   }}
+                   onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
                    className="p-1.5 hover:bg-slate-100 rounded-full transition-colors"
                 >
                    <X className="w-4 h-4 text-slate-500" />
@@ -599,17 +742,14 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 <span className="text-xs font-black tracking-widest text-sky-600 uppercase">Term</span>
                 <h5 className="text-2xl font-bold text-slate-900 leading-tight">{activeWord.word}</h5>
                 
-                <span className="text-xs font-black tracking-widest text-slate-400 uppercase pt-2 block">Definition & Meaning</span>
+                <span className="text-xs font-black tracking-widest text-slate-400 uppercase pt-2 block">Definition &amp; Meaning</span>
                 <p className="text-slate-700 leading-relaxed font-medium text-sm bg-slate-50 p-4 rounded-xl border border-slate-100">
                    {activeWord.meaning}
                 </p>
              </div>
 
              <button 
-                onClick={() => {
-                   setIsWordModalOpen(false);
-                   setActiveWord(null);
-                }}
+                onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
                 className="mt-6 w-full py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-sky-200"
              >
                 Close Definition
