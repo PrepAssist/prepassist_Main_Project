@@ -589,12 +589,6 @@ Persona Rules:
 
         await db.collection('quiz_jobs').doc(jobId).update({ status: 'COMPLETE', results: finalResults });
 
-        } finally {
-            if (uploadResponse) {
-                try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
-            }
-            try { fs.unlinkSync(tempFilePath); } catch(e) {}
-        }
 
 
     } catch (err) {
