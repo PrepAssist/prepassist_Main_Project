@@ -267,96 +267,120 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     return parts;
   };
 
-  // Render Prelims MCQs — handles any AI output format robustly
+  // Render Prelims MCQs — handles any AI output format robustly and builds premium card-based MCQ layout
   const renderPrelims = (text: string) => {
     if (!text) return <p className="text-slate-400 italic">No questions generated.</p>;
 
-    // Normalise: split on common question starters regardless of newlines
-    // Handles: "1.", "Q1.", "Q.1", "Q 1.", "Question 1:", and runs within paragraphs
+    // Split text into individual question blocks.
+    // Each question starts with a number like "1.", "Q1.", "Question 1:", etc.
     const raw = text.replace(/\r\n/g, '\n');
     const splitter = /(?=(?:^|\n|\s{2,})(?:Q(?:uestion)?[\s.]?\d+[.:)]|\d{1,2}[.):]\s))/gi;
-    let chunks = raw.split(splitter).map(s => s.trim()).filter(s => s.length > 15);
+    let blocks = raw.split(splitter).map(s => s.trim()).filter(s => s.length > 15);
 
-    // Fallback: if AI wrote everything in one paragraph, try splitting on sentence + option pattern
-    if (chunks.length <= 1) {
-      // Try splitting on sentence boundaries before (a) option starters
-      chunks = raw.split(/(?=[A-Z][^.!?]+\?\s*(?:\n|\(a\)|a\)|A\)| a\.))/g)
+    // Fallback if no question prefixes match
+    if (blocks.length <= 1) {
+      blocks = raw.split(/(?=[A-Z][^.!?]+\?\s*(?:\n|\(a\)|a\)|A\)| a\.))/g)
         .map(s => s.trim()).filter(s => s.length > 15);
     }
 
-    // If still only one chunk, show formatted text preserving newlines
-    if (chunks.length <= 1) {
+    if (blocks.length === 0) {
       return (
-        <div className="space-y-4">
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-5">
-            <p className="text-slate-700 text-sm leading-loose whitespace-pre-line">{raw}</p>
-          </div>
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5 text-slate-700 text-sm whitespace-pre-line">
+          {raw}
         </div>
       );
     }
 
     return (
-      <div className="space-y-5">
-        {chunks.map((chunk, idx) => {
-          const lines = chunk.split('\n').map(l => l.trim()).filter(Boolean);
+      <div className="space-y-6">
+        {blocks.map((block, idx) => {
+          // Split block into question/options part and answer/explanation part
+          const answerSplitter = /(?=\b(?:Answer|Correct(?:\s+(?:Answer|Option))?|Key)\s*[:\-]\s*)/i;
+          const [beforeAns, afterAns] = block.split(answerSplitter);
 
-          // Question text: strip leading number/Q prefix from first line
-          const rawQ = (lines[0] || '').replace(/^(?:Q(?:uestion)?[\s.]?\d+[.:)]|\d{1,2}[.):]\s*)/i, '').trim();
+          let answerText = "";
+          let explanationText = "";
 
-          // Options: lines starting with (a)/(b)/a)/b)/A) etc or a./b./A.
-          const optionLines = lines.filter(l =>
-            /^[\(\[]?[a-dA-D][\)\].):]/.test(l)
-          );
+          if (afterAns) {
+            const explanationSplitter = /(?=\b(?:Explanation)\s*[:\-]\s*)/i;
+            const [ansPart, expPart] = afterAns.split(explanationSplitter);
+            answerText = ansPart ? ansPart.replace(/^(?:Answer|Correct(?:\s+(?:Answer|Option))?|Key)\s*[:\-]\s*/i, '').trim() : "";
+            explanationText = expPart ? expPart.replace(/^(?:Explanation)\s*[:\-]\s*/i, '').trim() : "";
+          }
 
-          // Answer line
-          const answerLine = lines.find(l =>
-            /^(?:ans(?:wer)?|correct(?:\s+option)?|key)\s*[:\-]/i.test(l)
-          );
+          // Now parse beforeAns into question and options
+          const optionSplitter = /(?=\(?[a-dA-D][\.\)]\s+)/g;
+          const optionParts = beforeAns.split(optionSplitter).map(s => s.trim()).filter(Boolean);
 
-          // Explanation: what's left after question, options, answer
-          const usedLines = new Set([lines[0], ...optionLines, answerLine].filter(Boolean));
-          const explanationLines = lines.filter(l => l && !usedLines.has(l) &&
-            !/^(?:Q(?:uestion)?[\s.]?\d|\d{1,2}[.):])/i.test(l)
-          );
+          let questionText = block; // Fallback
+          const options: { letter: string; text: string }[] = [];
+
+          if (optionParts.length > 0) {
+            questionText = optionParts[0].replace(/^(?:Q(?:uestion)?[\s.]?\d+[.:)]|\d{1,2}[.):]\s*)/i, '').trim();
+            optionParts.slice(1).forEach((optStr) => {
+              const match = optStr.match(/^[\(\[]?([a-dA-D])[\)\]\.\s:]+(.*)$/i);
+              if (match) {
+                options.push({
+                  letter: match[1].toUpperCase(),
+                  text: match[2].trim()
+                });
+              } else {
+                // If it doesn't match standard option letter format, add as-is
+                options.push({
+                  letter: "•",
+                  text: optStr
+                });
+              }
+            });
+          }
 
           return (
-            <div key={idx} className="bg-white border border-amber-200 rounded-2xl overflow-hidden shadow-sm">
-              {/* Question header */}
-              <div className="bg-amber-50 px-5 py-3 border-b border-amber-100">
-                <div className="flex gap-2 items-start">
-                  <span className="bg-amber-500 text-white text-xs font-black px-2 py-0.5 rounded-full flex-shrink-0 mt-0.5">Q{idx + 1}</span>
-                  <p className="font-bold text-slate-800 text-sm leading-relaxed">{parseInline(rawQ)}</p>
+            <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-205">
+              {/* Question Header */}
+              <div className="bg-slate-50 px-5 py-4 border-b border-slate-100">
+                <div className="flex gap-3 items-start">
+                  <span className="bg-indigo-600 text-white text-xs font-black px-2.5 py-1 rounded-lg flex-shrink-0">
+                    Q{idx + 1}
+                  </span>
+                  <p className="font-bold text-slate-800 text-sm md:text-[15px] leading-relaxed">
+                    {parseInline(questionText)}
+                  </p>
                 </div>
               </div>
 
-              {/* Options */}
-              {optionLines.length > 0 && (
-                <div className="px-5 py-3 grid grid-cols-1 gap-2">
-                  {optionLines.map((opt, oi) => {
-                    const letter = opt.match(/^[\(\[]?([a-dA-D])/)?.[1]?.toUpperCase() ?? String.fromCharCode(65 + oi);
-                    const optText = opt.replace(/^[\(\[]?[a-dA-D][\)\].):\s]+/, '').trim();
-                    return (
-                      <div key={oi} className="flex gap-2 items-start bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
-                        <span className="text-xs font-black text-amber-600 bg-amber-100 w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">{letter}</span>
-                        <span className="text-slate-700 text-sm">{parseInline(optText)}</span>
-                      </div>
-                    );
-                  })}
+              {/* Options List */}
+              {options.length > 0 && (
+                <div className="px-6 py-4 bg-white grid grid-cols-1 gap-2.5">
+                  {options.map((opt, oi) => (
+                    <div key={oi} className="flex gap-3 items-start bg-slate-50 hover:bg-indigo-50/30 border border-slate-100 hover:border-indigo-100 rounded-xl px-4 py-3 transition-colors duration-150">
+                      <span className="text-xs font-black text-indigo-600 bg-indigo-50 border border-indigo-100 w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0">
+                        {opt.letter}
+                      </span>
+                      <span className="text-slate-700 text-sm md:text-[14.5px] leading-relaxed font-medium">
+                        {parseInline(opt.text)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               )}
 
-              {/* Answer */}
-              {answerLine && (
-                <div className="mx-5 mb-2 bg-green-50 border border-green-200 rounded-xl px-4 py-2 text-xs font-bold text-green-800">
-                  ✓ {answerLine.replace(/^(?:ans(?:wer)?|correct(?:\s+option)?|key)\s*[:\-]\s*/i, '').trim()}
-                </div>
-              )}
-
-              {/* Explanation */}
-              {explanationLines.length > 0 && (
-                <div className="mx-5 mb-4 bg-indigo-50 border border-indigo-100 rounded-xl px-4 py-2">
-                  <p className="text-[11px] font-black text-indigo-500 uppercase tracking-widest mb-1">Explanation</p>
-                  <p className="text-slate-600 text-sm leading-relaxed italic">{parseInline(explanationLines.join(' '))}</p>
+              {/* Answer and Explanation */}
+              {(answerText || explanationText) && (
+                <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 space-y-3">
+                  {answerText && (
+                    <div className="flex items-center gap-2 text-green-705 font-bold text-sm bg-green-50/80 border border-green-150 px-4 py-2.5 rounded-xl">
+                      <span className="bg-green-600 text-white text-[10px] uppercase font-black px-1.5 py-0.5 rounded">Key</span>
+                      <span className="text-green-800">{parseInline(answerText)}</span>
+                    </div>
+                  )}
+                  {explanationText && (
+                    <div className="bg-white border border-slate-150 rounded-xl p-4 shadow-sm">
+                      <p className="text-xs font-black text-slate-400 uppercase tracking-wider mb-1">Explanation</p>
+                      <p className="text-slate-600 text-sm leading-relaxed italic">
+                        {parseInline(explanationText)}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -785,7 +809,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                       <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
                         <Target className="w-3.5 h-3.5" /> Expected Prelims MCQs (5+ Questions)
                       </h4>
-                      {renderReadableText(formatMCQText(activeSentence.prelims_practice))}
+                      {renderPrelims(activeSentence.prelims_practice)}
                    </div>
                 )}
                 {activeSubTab === "CURRENT" && (
