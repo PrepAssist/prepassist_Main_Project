@@ -2,13 +2,13 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2, AlertCircle } from "lucide-react";
+import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2, AlertCircle, Globe, Calendar, Terminal } from "lucide-react";
 import { addCurrentAffair, bulkAddCurrentAffairs, fetchAffairsByDate, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
 
 export default function CurrentAffairsAdmin() {
-   const [tab, setTab] = useState<"manual" | "bulk">("bulk");
+   const [tab, setTab] = useState<"manual" | "bulk" | "pib">("pib");
    const [showLogsModal, setShowLogsModal] = useState(false);
    const [ragLogs, setRagLogs] = useState<any[]>([]);
    const [isLoadingLogs, setIsLoadingLogs] = useState(false);
@@ -41,9 +41,20 @@ export default function CurrentAffairsAdmin() {
    const [success, setSuccess] = useState(false);
    const [affairsList, setAffairsList] = useState<CurrentAffair[]>([]);
 
+   // PIB Scraper States
+   const [pibDate, setPibDate] = useState(() => {
+      const today = new Date();
+      return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+   });
+   const [isFetchingPib, setIsFetchingPib] = useState(false);
+   const [pibReleases, setPibReleases] = useState<any[]>([]);
+   const [isProcessingPib, setIsProcessingPib] = useState(false);
+   const [pibLogs, setPibLogs] = useState<string[]>([]);
+
    const loadAffairs = async () => {
       setIsLoading(true);
-      const data = await fetchAffairsByDate(bulkPublishDate);
+      const targetDate = tab === "pib" ? pibDate : bulkPublishDate;
+      const data = await fetchAffairsByDate(targetDate);
       setAffairsList(data);
       setIsLoading(false);
    };
@@ -61,7 +72,7 @@ export default function CurrentAffairsAdmin() {
 
    useEffect(() => {
       loadAffairs();
-   }, [bulkPublishDate]);
+   }, [bulkPublishDate, pibDate, tab]);
 
    useEffect(() => {
       let interval: any;
@@ -79,6 +90,94 @@ export default function CurrentAffairsAdmin() {
          if (interval) clearInterval(interval);
       };
    }, [showLogsModal]);
+
+   const handleFetchPibReleases = async () => {
+      if (!pibDate) return;
+      setIsFetchingPib(true);
+      setPibReleases([]);
+      setPibLogs([`[PIB Scraper] Fetching release list for date: ${pibDate}...`]);
+
+      try {
+         const res = await fetch("/api/admin/pib/fetch-list", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ date: pibDate })
+         });
+
+         const data = await res.json();
+         if (!res.ok) throw new Error(data.error || "Unknown server error");
+
+         const list = (data.releases || []).map((r: any) => ({
+            ...r,
+            selected: !!r.selected // Auto-check if backend marked it as high-yield
+         }));
+
+         setPibReleases(list);
+         const selectedCount = list.filter((r: any) => r.selected).length;
+         setPibLogs(prev => [
+            ...prev,
+            `[PIB Scraper] Retrieved ${list.length} press releases grouped by ministry.`,
+            `[AI Auto-Suggest] Auto-selected ${selectedCount} UPSC High-Yield articles.`
+         ]);
+      } catch (e: any) {
+         setPibLogs(prev => [...prev, `[PIB Scraper] ❌ FETCH ERROR: ${e.message}`]);
+         alert("PIB Fetch Failed: " + e.message);
+      } finally {
+         setIsFetchingPib(false);
+      }
+   };
+
+   const handleProcessPib = async () => {
+      const selected = pibReleases.filter(r => r.selected);
+      if (selected.length === 0) {
+         alert("Please select at least one release to process.");
+         return;
+      }
+
+      setIsProcessingPib(true);
+      setPibLogs(prev => [...prev, `[Auto-Publisher] Starting background synthesis for ${selected.length} articles...`]);
+
+      let successCount = 0;
+      let errorCount = 0;
+
+      // Process in batches of 2 to avoid timeout and rate-limit issues
+      const batchSize = 2;
+      for (let i = 0; i < selected.length; i += batchSize) {
+         const batch = selected.slice(i, i + batchSize);
+         setPibLogs(prev => [...prev, `[Auto-Publisher] Publishing batch ${Math.floor(i / batchSize) + 1} of ${Math.ceil(selected.length / batchSize)}...`]);
+
+         try {
+            const res = await fetch("/api/admin/pib/process", {
+               method: "POST",
+               headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({ date: pibDate, releases: batch })
+            });
+
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || "Batch processing crash");
+
+            (data.processed || []).forEach((p: any) => {
+               setPibLogs(prev => [...prev, `  ✅ SUCCESS: [${p.title}] published & vectorized.`]);
+               successCount++;
+            });
+
+            (data.errors || []).forEach((e: any) => {
+               setPibLogs(prev => [...prev, `  ❌ ERROR [PRID ${e.prid}]: ${e.error}`]);
+               errorCount++;
+            });
+         } catch (err: any) {
+            setPibLogs(prev => [...prev, `  💥 BATCH CRASH: ${err.message}`]);
+            errorCount += batch.length;
+         }
+      }
+
+      setPibLogs(prev => [
+         ...prev,
+         `[Auto-Publisher] Finished! Successfully Published: ${successCount} | Failed: ${errorCount}`
+      ]);
+      loadAffairs();
+      setIsProcessingPib(false);
+   };
 
    const handleManualPublish = async (e: React.FormEvent) => {
       e.preventDefault();
@@ -298,10 +397,11 @@ export default function CurrentAffairsAdmin() {
                      View Logs
                   </button>
                </div>
-               <div className="flex bg-white/5 border border-white/10 rounded-2xl p-1 shrink-0">
-                  <button onClick={() => setTab("bulk")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'bulk' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>AI Bulk PDF Engine</button>
-                  <button onClick={() => setTab("manual")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'manual' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>Manual Entry</button>
-               </div>
+                <div className="flex bg-white/5 border border-white/10 rounded-2xl p-1 shrink-0">
+                   <button onClick={() => setTab("pib")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'pib' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>PIB Scraper</button>
+                   <button onClick={() => setTab("bulk")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'bulk' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>AI Bulk PDF Engine</button>
+                   <button onClick={() => setTab("manual")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'manual' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>Manual Entry</button>
+                </div>
             </div>
          </header>
 
@@ -374,7 +474,7 @@ export default function CurrentAffairsAdmin() {
                            {isSaving ? <Loader2 className="w-6 h-6 animate-spin" /> : <Save className="w-6 h-6" />} Publish Direct
                         </button>
                      </form>
-                  ) : (
+                  ) : tab === "bulk" ? (
                      <div className="space-y-6">
                         <h2 className="text-2xl font-bold flex items-center gap-3 border-b border-white/5 pb-4 mb-8"><BrainCircuit className="w-6 h-6 text-sky-400" /> Deep Extraction Engine</h2>
                         <p className="text-white/50 text-sm font-medium leading-relaxed mb-6">Upload an entire daily newspaper natively. The AI processor will scan all 20+ pages and cleanly extract only UPSC-relevant summaries formatted strictly for RAG queries.</p>
@@ -406,6 +506,137 @@ export default function CurrentAffairsAdmin() {
                         <button onClick={handleAIExtraction} disabled={!bulkFile || isExtracting} className="w-full mt-4 py-5 bg-sky-500 hover:bg-sky-600 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 disabled:opacity-50">
                            {isExtracting ? <><Loader2 className="w-6 h-6 animate-spin" /> Deep Processing Document...</> : <><BrainCircuit className="w-6 h-6" /> Synthesize Entire Newspaper</>}
                         </button>
+                     </div>
+                  ) : (
+                     <div className="space-y-6">
+                        <h2 className="text-2xl font-bold flex items-center gap-3 border-b border-white/5 pb-4 mb-8">
+                           <Globe className="w-6 h-6 text-sky-400" /> PIB Release Auto-Scraper
+                        </h2>
+                        <p className="text-white/50 text-sm font-medium leading-relaxed mb-6">
+                           Scrape the official Press Information Bureau website by date. Auto-select or manually select high-yield releases to synthesize and publish directly.
+                        </p>
+                        
+                        <div className="space-y-6">
+                           <div>
+                              <label className="text-xs uppercase tracking-widest text-sky-400/80 font-bold mb-3 block">1. Select Publication Target Date</label>
+                              <input 
+                                 type="date" 
+                                 required 
+                                 value={pibDate} 
+                                 onChange={e => setPibDate(e.target.value)} 
+                                 className="w-full bg-[#0a0f1c] rounded-xl p-4 border border-white/10 focus:border-sky-500 outline-none transition-colors text-white/90 [&::-webkit-calendar-picker-indicator]:filter [&::-webkit-calendar-picker-indicator]:invert shadow-inner" 
+                              />
+                           </div>
+                           
+                           <button 
+                              onClick={handleFetchPibReleases} 
+                              disabled={isFetchingPib || isProcessingPib} 
+                              className="w-full py-4 bg-indigo-500 hover:bg-indigo-600 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 disabled:opacity-50"
+                           >
+                              {isFetchingPib ? (
+                                 <><Loader2 className="w-6 h-6 animate-spin" /> Fetching Releases...</>
+                              ) : (
+                                 <><Calendar className="w-6 h-6 text-indigo-200" /> Fetch PIB Releases</>
+                              )}
+                           </button>
+                        </div>
+
+                        {pibReleases.length > 0 && (
+                           <div className="mt-8 pt-6 border-t border-white/5 space-y-6">
+                              <div className="flex items-center justify-between">
+                                 <span className="text-xs uppercase tracking-widest text-sky-400/80 font-bold">
+                                    2. Select Articles ({pibReleases.filter(r => r.selected).length} / {pibReleases.length})
+                                 </span>
+                                 <div className="flex gap-2">
+                                    <button 
+                                       onClick={() => setPibReleases(prev => prev.map(r => ({ ...r, selected: true })))} 
+                                       className="text-[10px] uppercase font-bold tracking-wider text-sky-400 hover:text-indigo-300"
+                                    >
+                                       Select All
+                                    </button>
+                                    <span className="text-white/20">|</span>
+                                    <button 
+                                       onClick={() => setPibReleases(prev => prev.map(r => ({ ...r, selected: false })))} 
+                                       className="text-[10px] uppercase font-bold tracking-wider text-sky-400 hover:text-indigo-300"
+                                    >
+                                       Clear All
+                                    </button>
+                                 </div>
+                              </div>
+
+                              <div className="max-h-[350px] overflow-y-auto pr-2 space-y-4 custom-scrollbar">
+                                 {/* Group by Ministry */}
+                                 {Object.entries(
+                                    pibReleases.reduce((acc: Record<string, any[]>, curr) => {
+                                       if (!acc[curr.ministry]) acc[curr.ministry] = [];
+                                       acc[curr.ministry].push(curr);
+                                       return acc;
+                                    }, {})
+                                 ).map(([ministry, items]: [string, any[]]) => (
+                                    <div key={ministry} className="space-y-2">
+                                       <h4 className="text-[11px] font-bold text-sky-400/70 tracking-wide uppercase mt-2">
+                                          {ministry}
+                                       </h4>
+                                       <div className="space-y-1.5 pl-2 border-l border-white/5">
+                                          {items.map(release => (
+                                             <div 
+                                                key={release.prid} 
+                                                onClick={() => {
+                                                   setPibReleases(prev => prev.map(r => r.prid === release.prid ? { ...r, selected: !r.selected } : r));
+                                                }}
+                                                className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
+                                                   release.selected 
+                                                      ? 'bg-indigo-500/10 border-indigo-500/40 text-white' 
+                                                      : 'bg-black/20 border-white/5 text-white/60 hover:border-white/10'
+                                                }`}
+                                             >
+                                                <div className="mt-0.5 shrink-0">
+                                                   {release.selected ? (
+                                                      <div className="w-4 h-4 bg-indigo-500 rounded flex items-center justify-center text-[#0a0f1c]">
+                                                         <CheckCircle2 className="w-3.5 h-3.5 text-white" />
+                                                      </div>
+                                                   ) : (
+                                                      <div className="w-4 h-4 rounded border border-white/20" />
+                                                   )}
+                                                </div>
+                                                <div className="text-xs font-semibold leading-relaxed">
+                                                   {release.title}
+                                                   <span className="text-[10px] text-white/30 ml-2">({release.prid})</span>
+                                                </div>
+                                             </div>
+                                          ))}
+                                       </div>
+                                    </div>
+                                 ))}
+                              </div>
+
+                              <button 
+                                 onClick={handleProcessPib} 
+                                 disabled={isProcessingPib || pibReleases.filter(r => r.selected).length === 0} 
+                                 className="w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-[#020617] rounded-2xl font-black text-lg transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:opacity-50"
+                              >
+                                 {isProcessingPib ? (
+                                    <><Loader2 className="w-5 h-5 animate-spin" /> Auto-Publishing...</>
+                                 ) : (
+                                    <><Save className="w-5 h-5" /> Process & Publish Selected</>
+                                 )}
+                              </button>
+                           </div>
+                        )}
+
+                        {/* Real-time status logs */}
+                        {pibLogs.length > 0 && (
+                           <div className="mt-6 pt-6 border-t border-white/5 space-y-3">
+                              <label className="text-xs uppercase tracking-widest text-sky-400/80 font-bold flex items-center gap-2">
+                                 <Terminal className="w-4 h-4" /> Scraper Execution Logs
+                              </label>
+                              <div className="w-full h-32 bg-[#020617] rounded-xl p-4 font-mono text-[10px] leading-relaxed text-sky-400 overflow-y-auto custom-scrollbar border border-white/5 shadow-inner">
+                                 {pibLogs.map((log, index) => (
+                                    <div key={index} className="whitespace-pre-wrap">{log}</div>
+                                 ))}
+                              </div>
+                           </div>
+                        )}
                      </div>
                   )}
                </motion.div>
