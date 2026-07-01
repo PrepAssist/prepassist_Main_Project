@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, use, useEffect, useRef } from "react";
+import { useState, use, useEffect, useRef, useMemo } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
 import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen } from "lucide-react";
 import Image from "next/image";
@@ -184,53 +184,60 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
      }
   };
 
-  // Build a Set of unique words to highlight — each word only once per page
-  const getUniqueWordSet = (): Set<string> => {
-    if (!parsedData?.dictionary) return new Set();
-    return new Set(parsedData.dictionary.map((d: any) => d.word.toLowerCase()));
-  };
-
-  // Track which words have already been rendered blue (avoid duplicates)
-  const renderedWords = useRef<Set<string>>(new Set());
-
-  // Reset on new data
-  useEffect(() => {
-    renderedWords.current = new Set();
+  // Pre-compute ONCE which sentence index each dictionary word should be highlighted in.
+  // This is stable across re-renders so blue words never vanish when modals open.
+  const wordHighlightMap = useMemo(() => {
+    // Map: sentenceIndex -> array of word keys to highlight in that sentence
+    const map = new Map<number, string[]>();
+    if (!parsedData?.sentences || !parsedData?.dictionary) return map;
+    const seenWords = new Set<string>();
+    parsedData.sentences.forEach((sentObj: any, idx: number) => {
+      const wordsHere: string[] = [];
+      parsedData.dictionary.forEach((d: any) => {
+        const key = d.word.toLowerCase();
+        if (!seenWords.has(key)) {
+          const escaped = d.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+          const rx = new RegExp(`\\b${escaped}\\b`, 'i');
+          if (rx.test(sentObj.text || '')) {
+            seenWords.add(key);
+            wordsHere.push(key);
+          }
+        }
+      });
+      if (wordsHere.length > 0) map.set(idx, wordsHere);
+    });
+    return map;
   }, [parsedData]);
 
-  const renderSentenceWithWords = (sentObj: any) => {
-     const text = sentObj.text;
-     if (!parsedData || !parsedData.dictionary || parsedData.dictionary.length === 0) {
-        return text;
-     }
+  const renderSentenceWithWords = (sentObj: any, sentIdx: number) => {
+     const text = sentObj.text || '';
+     if (!parsedData?.dictionary?.length) return text;
 
-     const dictWords = [...parsedData.dictionary].sort((a, b) => b.word.length - a.word.length);
-     const escapedWords = dictWords.map(d => d.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
+     // Only highlight words that belong to THIS sentence index
+     const wordsForThisSentence = wordHighlightMap.get(sentIdx);
+     if (!wordsForThisSentence || wordsForThisSentence.length === 0) return text;
+
+     const dictWords = parsedData.dictionary.filter((d: any) =>
+       wordsForThisSentence.includes(d.word.toLowerCase())
+     ).sort((a: any, b: any) => b.word.length - a.word.length);
+
+     const escapedWords = dictWords.map((d: any) => d.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
      const regex = new RegExp(`\\b(${escapedWords.join('|')})\\b`, 'gi');
-
      const parts = text.split(regex);
-     if (parts.length === 1) {
-        return text;
-     }
+     if (parts.length === 1) return text;
 
      return parts.map((part: string, i: number) => {
-        const matchedWord = dictWords.find(d => d.word.toLowerCase() === part.toLowerCase());
+        const matchedWord = dictWords.find((d: any) => d.word.toLowerCase() === part.toLowerCase());
         if (matchedWord) {
-           const wordKey = matchedWord.word.toLowerCase();
-           // Only highlight each unique word ONCE across the entire page
-           if (renderedWords.current.has(wordKey)) {
-              return part;
-           }
-           renderedWords.current.add(wordKey);
            return (
-              <span 
+              <span
                  key={i}
                  onClick={(e) => {
                     e.stopPropagation();
                     setActiveWord(matchedWord);
                     setIsWordModalOpen(true);
                  }}
-                 className="text-sky-600 font-bold bg-sky-50 px-1 rounded hover:bg-sky-100 cursor-pointer underline transition-all duration-150 relative inline-block mx-0.5"
+                 className="text-sky-600 font-bold bg-sky-50 px-1 rounded hover:bg-sky-100 cursor-pointer underline transition-all duration-150 inline-block mx-0.5"
                  title={`Dictionary: ${matchedWord.word}`}
               >
                  {part}
@@ -241,59 +248,116 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
      });
   };
 
-  // Render Prelims MCQs in a nicely formatted way
+  // Parse inline markdown: **bold**, *italic*, `code`
+  const parseInline = (text: string): React.ReactNode[] => {
+    const parts: React.ReactNode[] = [];
+    // Regex to match **bold**, *italic*, `code`
+    const rx = /\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`/g;
+    let last = 0;
+    let m: RegExpExecArray | null;
+    let ki = 0;
+    while ((m = rx.exec(text)) !== null) {
+      if (m.index > last) parts.push(text.slice(last, m.index));
+      if (m[1] !== undefined) parts.push(<strong key={ki++} className="font-black text-slate-900">{m[1]}</strong>);
+      else if (m[2] !== undefined) parts.push(<em key={ki++} className="italic text-slate-600">{m[2]}</em>);
+      else if (m[3] !== undefined) parts.push(<code key={ki++} className="bg-slate-100 text-indigo-700 px-1 rounded text-xs font-mono">{m[3]}</code>);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) parts.push(text.slice(last));
+    return parts;
+  };
+
+  // Render Prelims MCQs — handles any AI output format robustly
   const renderPrelims = (text: string) => {
     if (!text) return <p className="text-slate-400 italic">No questions generated.</p>;
-    
-    // Split on Q. or 1. or Question patterns
-    const questions = text.split(/(?=(?:Q\.?\s*\d+|Question\s+\d+|\d+\.\s))/i).filter(q => q.trim().length > 20);
-    
-    if (questions.length <= 1) {
-      // Fallback: render as whitespace-preserving text
-      return <p className="text-slate-700 leading-relaxed text-sm whitespace-pre-line">{text}</p>;
+
+    // Normalise: split on common question starters regardless of newlines
+    // Handles: "1.", "Q1.", "Q.1", "Q 1.", "Question 1:", and runs within paragraphs
+    const raw = text.replace(/\r\n/g, '\n');
+    const splitter = /(?=(?:^|\n|\s{2,})(?:Q(?:uestion)?[\s.]?\d+[.:)]|\d{1,2}[.):]\s))/gi;
+    let chunks = raw.split(splitter).map(s => s.trim()).filter(s => s.length > 15);
+
+    // Fallback: if AI wrote everything in one paragraph, try splitting on sentence + option pattern
+    if (chunks.length <= 1) {
+      // Try splitting on sentence boundaries before (a) option starters
+      chunks = raw.split(/(?=[A-Z][^.!?]+\?\s*(?:\n|\(a\)|a\)|A\)| a\.))/g)
+        .map(s => s.trim()).filter(s => s.length > 15);
+    }
+
+    // If still only one chunk, show formatted text preserving newlines
+    if (chunks.length <= 1) {
+      return (
+        <div className="space-y-4">
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-5">
+            <p className="text-slate-700 text-sm leading-loose whitespace-pre-line">{raw}</p>
+          </div>
+        </div>
+      );
     }
 
     return (
-      <div className="space-y-6">
-        {questions.map((q, idx) => {
-          const lines = q.trim().split('\n').filter(l => l.trim());
-          const questionLine = lines[0] || '';
-          const optionLines = lines.filter(l => /^[A-Da-d][\.\)]\s/.test(l.trim()));
-          const answerLine = lines.find(l => /(?:answer|key|correct)/i.test(l));
-          const explanationLines = lines.filter(l => 
-            l.trim() && 
-            l !== questionLine && 
-            !optionLines.includes(l) && 
-            l !== answerLine
+      <div className="space-y-5">
+        {chunks.map((chunk, idx) => {
+          const lines = chunk.split('\n').map(l => l.trim()).filter(Boolean);
+
+          // Question text: strip leading number/Q prefix from first line
+          const rawQ = (lines[0] || '').replace(/^(?:Q(?:uestion)?[\s.]?\d+[.:)]|\d{1,2}[.):]\s*)/i, '').trim();
+
+          // Options: lines starting with (a)/(b)/a)/b)/A) etc or a./b./A.
+          const optionLines = lines.filter(l =>
+            /^[\(\[]?[a-dA-D][\)\].):]/.test(l)
+          );
+
+          // Answer line
+          const answerLine = lines.find(l =>
+            /^(?:ans(?:wer)?|correct(?:\s+option)?|key)\s*[:\-]/i.test(l)
+          );
+
+          // Explanation: what's left after question, options, answer
+          const usedLines = new Set([lines[0], ...optionLines, answerLine].filter(Boolean));
+          const explanationLines = lines.filter(l => l && !usedLines.has(l) &&
+            !/^(?:Q(?:uestion)?[\s.]?\d|\d{1,2}[.):])/i.test(l)
           );
 
           return (
-            <div key={idx} className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-              <p className="font-bold text-slate-800 text-sm mb-3 leading-relaxed">
-                <span className="text-amber-700 font-black mr-1">Q{idx + 1}.</span>
-                {questionLine.replace(/^(?:Q\.?\s*\d+\.?|Question\s+\d+\.?|\d+\.)\s*/i, '')}
-              </p>
+            <div key={idx} className="bg-white border border-amber-200 rounded-2xl overflow-hidden shadow-sm">
+              {/* Question header */}
+              <div className="bg-amber-50 px-5 py-3 border-b border-amber-100">
+                <div className="flex gap-2 items-start">
+                  <span className="bg-amber-500 text-white text-xs font-black px-2 py-0.5 rounded-full flex-shrink-0 mt-0.5">Q{idx + 1}</span>
+                  <p className="font-bold text-slate-800 text-sm leading-relaxed">{parseInline(rawQ)}</p>
+                </div>
+              </div>
+
+              {/* Options */}
               {optionLines.length > 0 && (
-                <div className="grid grid-cols-1 gap-1.5 mb-3 pl-2">
-                  {optionLines.map((opt, oi) => (
-                    <div key={oi} className="flex gap-2 items-start">
-                      <span className="text-xs font-black text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded flex-shrink-0 mt-0.5">
-                        {opt.trim().charAt(0).toUpperCase()}
-                      </span>
-                      <span className="text-slate-700 text-sm">{opt.trim().replace(/^[A-Da-d][\.\)]\s*/, '')}</span>
-                    </div>
-                  ))}
+                <div className="px-5 py-3 grid grid-cols-1 gap-2">
+                  {optionLines.map((opt, oi) => {
+                    const letter = opt.match(/^[\(\[]?([a-dA-D])/)?.[1]?.toUpperCase() ?? String.fromCharCode(65 + oi);
+                    const optText = opt.replace(/^[\(\[]?[a-dA-D][\)\].):\s]+/, '').trim();
+                    return (
+                      <div key={oi} className="flex gap-2 items-start bg-slate-50 rounded-lg px-3 py-2 border border-slate-100">
+                        <span className="text-xs font-black text-amber-600 bg-amber-100 w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">{letter}</span>
+                        <span className="text-slate-700 text-sm">{parseInline(optText)}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
+
+              {/* Answer */}
               {answerLine && (
-                <div className="bg-green-50 border border-green-200 rounded-lg px-3 py-1.5 mb-2 text-xs font-bold text-green-700">
-                  ✓ {answerLine.trim()}
+                <div className="mx-5 mb-2 bg-green-50 border border-green-200 rounded-xl px-4 py-2 text-xs font-bold text-green-800">
+                  ✓ {answerLine.replace(/^(?:ans(?:wer)?|correct(?:\s+option)?|key)\s*[:\-]\s*/i, '').trim()}
                 </div>
               )}
+
+              {/* Explanation */}
               {explanationLines.length > 0 && (
-                <p className="text-xs text-slate-600 leading-relaxed bg-white rounded-lg p-2 border border-amber-100 italic">
-                  {explanationLines.join(' ')}
-                </p>
+                <div className="mx-5 mb-4 bg-indigo-50 border border-indigo-100 rounded-xl px-4 py-2">
+                  <p className="text-[11px] font-black text-indigo-500 uppercase tracking-widest mb-1">Explanation</p>
+                  <p className="text-slate-600 text-sm leading-relaxed italic">{parseInline(explanationLines.join(' '))}</p>
+                </div>
               )}
             </div>
           );
@@ -302,35 +366,48 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     );
   };
 
-  // Render any text content cleanly — convert markdown-ish bullets/headers
+  // Render any text content — supports **bold**, *italic*, bullet/numbered lists, headers
   const renderReadableText = (text: string) => {
     if (!text) return <p className="text-slate-400 italic">No information available.</p>;
-    const lines = text.split('\n').filter(l => l !== undefined);
+    const lines = text.split('\n');
     return (
       <div className="space-y-2">
         {lines.map((line, i) => {
           const trimmed = line.trim();
-          if (!trimmed) return <div key={i} className="h-2" />;
+          if (!trimmed) return <div key={i} className="h-1" />;
+
+          // Heading: ### or ## or #
           if (/^#{1,3}\s/.test(trimmed)) {
-            return <p key={i} className="font-black text-slate-800 text-sm uppercase tracking-wide mt-3">{trimmed.replace(/^#+\s/, '')}</p>;
+            return (
+              <p key={i} className="font-black text-slate-800 text-sm uppercase tracking-widest mt-4 mb-1 border-b border-slate-100 pb-1">
+                {trimmed.replace(/^#+\s/, '')}
+              </p>
+            );
           }
+
+          // Bullet point
           if (/^[-•*]\s/.test(trimmed)) {
             return (
-              <div key={i} className="flex gap-2 items-start">
-                <span className="text-indigo-400 mt-1 text-xs flex-shrink-0">●</span>
-                <p className="text-slate-700 leading-relaxed text-sm">{trimmed.replace(/^[-•*]\s/, '')}</p>
+              <div key={i} className="flex gap-2.5 items-start">
+                <span className="text-indigo-400 mt-1.5 text-[8px] flex-shrink-0">◆</span>
+                <p className="text-slate-700 leading-relaxed text-sm">{parseInline(trimmed.replace(/^[-•*]\s/, ''))}</p>
               </div>
             );
           }
-          if (/^\d+\.\s/.test(trimmed)) {
+
+          // Numbered list
+          if (/^\d+[.):]\s/.test(trimmed)) {
+            const num = trimmed.match(/^(\d+)/)?.[1];
             return (
-              <div key={i} className="flex gap-2 items-start">
-                <span className="text-indigo-500 font-black text-xs flex-shrink-0 mt-0.5">{trimmed.match(/^\d+/)?.[0]}.</span>
-                <p className="text-slate-700 leading-relaxed text-sm">{trimmed.replace(/^\d+\.\s/, '')}</p>
+              <div key={i} className="flex gap-2.5 items-start">
+                <span className="text-white bg-indigo-500 font-black text-[10px] w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">{num}</span>
+                <p className="text-slate-700 leading-relaxed text-sm">{parseInline(trimmed.replace(/^\d+[.):] ?/, ''))}</p>
               </div>
             );
           }
-          return <p key={i} className="text-slate-700 leading-relaxed text-sm">{trimmed}</p>;
+
+          // Plain paragraph with inline markdown
+          return <p key={i} className="text-slate-700 leading-relaxed text-sm">{parseInline(trimmed)}</p>;
         })}
       </div>
     );
@@ -508,7 +585,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                          className="inline bg-yellow-100 hover:bg-yellow-200 border-b-2 border-yellow-400 cursor-pointer transition-colors px-0.5 rounded text-slate-800 hover:text-slate-900"
                          title="Click for UPSC Analysis"
                       >
-                         {renderSentenceWithWords(sentObj)}
+                         {renderSentenceWithWords(sentObj, idx)}
                       </span>
                       {hasNewline ? <br /> : ' '}
                     </span>
