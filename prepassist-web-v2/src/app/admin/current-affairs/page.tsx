@@ -135,39 +135,45 @@ export default function CurrentAffairsAdmin() {
       }
 
       setIsProcessingPib(true);
-      setPibLogs(prev => [...prev, `[Auto-Publisher] Starting background synthesis for ${selected.length} articles...`]);
+      setPibLogs(prev => [
+         ...prev, 
+         `[Auto-Publisher] Starting background synthesis for ${selected.length} articles (one-by-one execution to avoid Vercel Hobby server timeout limits)...`
+      ]);
 
       let successCount = 0;
       let errorCount = 0;
 
-      // Process in batches of 2 to avoid timeout and rate-limit issues
-      const batchSize = 2;
-      for (let i = 0; i < selected.length; i += batchSize) {
-         const batch = selected.slice(i, i + batchSize);
-         setPibLogs(prev => [...prev, `[Auto-Publisher] Publishing batch ${Math.floor(i / batchSize) + 1} of ${Math.ceil(selected.length / batchSize)}...`]);
+      for (let i = 0; i < selected.length; i++) {
+         const release = selected[i];
+         setPibLogs(prev => [
+            ...prev,
+            `[${i + 1}/${selected.length}] Processing: "${release.title.substring(0, 60)}..."`
+         ]);
 
          try {
             const res = await fetch("/api/admin/pib/process", {
                method: "POST",
                headers: { "Content-Type": "application/json" },
-               body: JSON.stringify({ date: pibDate, releases: batch })
+               body: JSON.stringify({ date: pibDate, releases: [release] })
             });
 
             const data = await res.json();
-            if (!res.ok) throw new Error(data.error || "Batch processing crash");
+            if (!res.ok) throw new Error(data.error || "Server processing crashed");
 
-            (data.processed || []).forEach((p: any) => {
-               setPibLogs(prev => [...prev, `  ✅ SUCCESS: [${p.title}] published & vectorized.`]);
+            if (data.processed && data.processed.length > 0) {
+               const p = data.processed[0];
+               setPibLogs(prev => [...prev, `  ✅ SUCCESS: "${p.title}" published & vectorized.`]);
                successCount++;
-            });
-
-            (data.errors || []).forEach((e: any) => {
-               setPibLogs(prev => [...prev, `  ❌ ERROR [PRID ${e.prid}]: ${e.error}`]);
+            } else if (data.errors && data.errors.length > 0) {
+               const e = data.errors[0];
+               setPibLogs(prev => [...prev, `  ❌ ERROR: ${e.error}`]);
                errorCount++;
-            });
+            } else {
+               throw new Error("Empty response received from server");
+            }
          } catch (err: any) {
-            setPibLogs(prev => [...prev, `  💥 BATCH CRASH: ${err.message}`]);
-            errorCount += batch.length;
+            setPibLogs(prev => [...prev, `  ❌ EXCEPTION: ${err.message}`]);
+            errorCount++;
          }
       }
 
