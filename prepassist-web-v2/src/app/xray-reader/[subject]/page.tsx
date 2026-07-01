@@ -5,6 +5,7 @@ import XrayDrawer from "@/components/XrayDrawer";
 import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen } from "lucide-react";
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
+import { deductCredit } from "@/lib/credits";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, onSnapshot, doc, setDoc } from "firebase/firestore";
 import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
@@ -113,6 +114,18 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
          return;
       }
       const userId = user.uid;
+
+      try {
+         await deductCredit(userId, 5, `X-Ray Reading Analysis (${displaySubject})`);
+      } catch (err: any) {
+         setIsUploading(false);
+         if (err.message === "INSUFFICIENT_CREDITS") {
+            alert("Insufficient AI Credits. Please purchase more credits in the Billing Panel.");
+         } else {
+            alert("Credit ledger transaction failure.");
+         }
+         return;
+      }
 
       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
