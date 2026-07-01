@@ -223,7 +223,7 @@ exports.xrayAgentWorker = onObjectFinalized({
           - "text" (String): The exact original sentence from the document text.
           - "context_depth" (String): Explain this sentence's UPSC relevance, standard context, and deep implications.
           - "history" (String): Analyze any historical background, historical comparisons, constitutional history, or core static history relevant to this statement.
-          - "prelims_practice" (String): Generate AT LEAST 5 challenging, distinct UPSC Prelims-style multiple choice questions (MCQs) complete with options A, B, C, D, key answer, and explanation. Format them clearly.
+          - "prelims_practice" (String): Generate AT LEAST 5 challenging, distinct UPSC Prelims-style MCQs. CRITICAL FORMATTING RULE: Inside this JSON string, you MUST use \\n (newline characters) to separate each element. Format EXACTLY like this example: "1. What is X?\\n(a) Option A\\n(b) Option B\\n(c) Option C\\n(d) Option D\\nAnswer: (b) Option B\\nExplanation: Because...\\n\\n2. Which of the following...\\n(a)..." — Each question starts with a number, each option on its own line prefixed with (a)/(b)/(c)/(d), then Answer: line, then Explanation: line. Use \\n between every line. Never write them as a single paragraph.
           - "current_affairs" (String): Recent current affairs updates, news, or contemporary developments related to this statement.
           - "references" (String): References from other standard sources like newspapers, government reports, committees, or specific UPSC textbooks.
         `;
