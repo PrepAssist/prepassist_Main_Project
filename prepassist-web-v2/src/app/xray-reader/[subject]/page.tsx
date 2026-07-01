@@ -366,6 +366,22 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     );
   };
 
+  // Pre-process MCQ text: inject newlines before question/option/answer patterns
+  // so renderReadableText can format them as lists instead of a paragraph blob
+  const formatMCQText = (text: string): string => {
+    if (!text) return '';
+    let t = text;
+    // Newline before question numbers: Q1., Q 1., Question 1:, 1., 1), **1.** etc
+    t = t.replace(/(?<!^)(?:\s)(?=(?:Q(?:uestion)?\s*\.?\s*)?\d{1,2}[.):\s])/gi, '\n');
+    // Newline before lettered options: (a), (b), a), b), A., B., (A), a. etc
+    t = t.replace(/(?<!^)\s(?=\(?[a-dA-D][).:]\s)/g, '\n');
+    // Newline before Answer/Correct/Key/Explanation labels
+    t = t.replace(/(?<!^)\s(?=(?:Answer|Correct(?:\s+(?:Answer|Option))?|Key|Explanation)\s*[:\-])/gi, '\n');
+    // Collapse multiple newlines
+    t = t.replace(/\n{3,}/g, '\n\n');
+    return t;
+  };
+
   // Render any text content — supports **bold**, *italic*, bullet/numbered lists, headers
   const renderReadableText = (text: string) => {
     if (!text) return <p className="text-slate-400 italic">No information available.</p>;
@@ -769,7 +785,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                       <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
                         <Target className="w-3.5 h-3.5" /> Expected Prelims MCQs (5+ Questions)
                       </h4>
-                      {renderReadableText(activeSentence.prelims_practice)}
+                      {renderReadableText(formatMCQText(activeSentence.prelims_practice))}
                    </div>
                 )}
                 {activeSubTab === "CURRENT" && (
