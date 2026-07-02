@@ -7,6 +7,7 @@ const crypto = require("crypto");
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const { GoogleAIFileManager } = require("@google/generative-ai/server");
 const { Pinecone } = require('@pinecone-database/pinecone');
+const { PDFDocument } = require('pdf-lib');
 
 async function generateUPSCIdentity(text) {
   const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
@@ -87,6 +88,38 @@ const getPagesFromText = (text) => {
     return [text];
 };
 
+// Slices a PDF file to include only the specified 1-indexed target pages.
+// Returns a Buffer of the new sliced PDF.
+async function slicePdf(pdfBuffer, targetPages) {
+    if (!targetPages || targetPages.size === 0) return pdfBuffer;
+    
+    try {
+        const srcDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
+        const pageCount = srcDoc.getPageCount();
+        
+        // Convert Set to sorted array of 0-indexed page numbers
+        const pagesToKeep = Array.from(targetPages)
+            .map(p => p - 1)
+            .filter(idx => idx >= 0 && idx < pageCount);
+            
+        if (pagesToKeep.length === 0) {
+            console.log("No valid target pages found within PDF range. Using original PDF.");
+            return pdfBuffer;
+        }
+        
+        const dstDoc = await PDFDocument.create();
+        const copiedPages = await dstDoc.copyPages(srcDoc, pagesToKeep);
+        copiedPages.forEach(page => dstDoc.addPage(page));
+        
+        const savedBytes = await dstDoc.save();
+        console.log(`Successfully sliced PDF from ${pageCount} pages to ${copiedPages.length} pages.`);
+        return Buffer.from(savedBytes);
+    } catch (e) {
+        console.error("Failed to slice PDF digitally using pdf-lib:", e);
+        return pdfBuffer;
+    }
+}
+
 exports.xrayAgentWorker = onObjectFinalized({
     memory: "2GiB",
     timeoutSeconds: 540,
@@ -107,6 +140,7 @@ exports.xrayAgentWorker = onObjectFinalized({
     const bucket = admin.storage().bucket(fileBucket);
     const fileRef = bucket.file(filePath);
     let tempFilePath = null;
+    let hasSlicedPdf = false;
 
     try {
         // Retrieve optional page range selection staged by the client
@@ -122,10 +156,25 @@ exports.xrayAgentWorker = onObjectFinalized({
 
         tempFilePath = path.join(os.tmpdir(), `temp_xray_${jobId}_${fileName}`);
         const [fileBuffer] = await fileRef.download();
-        fs.writeFileSync(tempFilePath, fileBuffer);
+
+        const mimeType = fileName.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
+        let finalBuffer = fileBuffer;
+
+        if (mimeType === "application/pdf" && pageFilter) {
+            const targetPages = parsePagesFilter(pageFilter);
+            if (targetPages.size > 0) {
+                finalBuffer = await slicePdf(fileBuffer, targetPages);
+                if (finalBuffer !== fileBuffer) {
+                    hasSlicedPdf = true;
+                }
+            }
+        }
+
+        fs.writeFileSync(tempFilePath, finalBuffer);
 
         const hash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
-        const docId = `${hash}_ai_xray_${subject.replace(/[^a-zA-Z0-9]/g, '_')}`;
+        const cacheSuffix = pageFilter ? `_${pageFilter.replace(/[^a-zA-Z0-9-]/g, '_')}` : '';
+        const docId = `${hash}_ai_xray_${subject.replace(/[^a-zA-Z0-9]/g, '_')}${cacheSuffix}`;
 
         // CACHE ENABLED
         const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
@@ -255,7 +304,7 @@ exports.xrayAgentWorker = onObjectFinalized({
         const ragInjection = ragContext ? `\n\n[SYSTEM VECTOR DB MATCHES FOR '${subject}']:\n${ragContext}\nYou MUST heavily prioritize these exact Deep Dives and Current Affairs arrays above your own synthesis!` : '';
 
         let textToAnalyze = extractedText;
-        if (pageFilter) {
+        if (pageFilter && !hasSlicedPdf) {
             const targetPages = parsePagesFilter(pageFilter);
             const allPages = getPagesFromText(extractedText);
             if (targetPages.size > 0 && allPages.length > 0) {
