@@ -49,7 +49,7 @@ const saveReadingSession = async (userId: string, dateStr: string, minutes: numb
    }
 };
 
-// Lightweight structural parser for AI Output formatting perfectly mirroring the PrepAssist Markdown engine
+// Lightweight structural parser for AI Response formatting perfectly mirroring the PrepAssist Markdown engine
 const formatAIResponse = (text: string) => {
    const segments = text.split(/(\*\*.*?\*\*|###\s.*?$)/gm);
    return segments.map((seg, idx) => {
@@ -82,6 +82,7 @@ export default function AIMentorPage() {
    const [activeTile, setActiveTile] = useState<'mcq' | 'notes' | 'ai' | null>(null);
    const [readingTimeRange, setReadingTimeRange] = useState<'week' | 'month'>('week');
    const [sessionSeconds, setSessionSeconds] = useState(0);
+   const [chatbotOpen, setChatbotOpen] = useState(true);
 
    const scrollRef = useRef<HTMLDivElement>(null);
    const initialReadingSessionsRef = useRef<{ dateStr: string; durationMinutes: number }[]>([]);
@@ -120,10 +121,10 @@ export default function AIMentorPage() {
    useEffect(() => {
       if (!isLoadingData && userId) {
          const { weakestSubject, strongestSubject } = calculateMCQStats();
-         let greeting = "### Greetings, Aspirant.\nI am the PrepAssist Core Mentor. I am ready to guide you on your UPSC study path. How can I help you today?";
+         let greeting = "### Greetings, Aspirant.\nI am your AI Strategy Mentor. I have synchronized your Prelims MCQs and PDF Extraction analytics to understand your conceptual strengths and target weaknesses.\n\nHow can I help you today?";
          
          if (weakestSubject && weakestSubject !== "Calibration pending" && strongestSubject) {
-            greeting = `### Greetings, Aspirant.\nI am the PrepAssist Core Mentor. I have evaluated your dashboard metrics:\n- **Strength Subject**: ${strongestSubject} is looking very strong!\n- **Target Subject**: We need to improve your performance in **${weakestSubject}**.\n\nWould you like me to draft a custom study schedule for ${weakestSubject}, or assist you in analyzing concepts?`;
+            greeting = `### Greetings, Aspirant.\nI am your AI Strategy Mentor. I've analyzed your progress across our core subject metrics:\n- **Syllabus Strength**: You are performing very well in **${strongestSubject}**!\n- **Target Focus**: Your performance in **${weakestSubject}** requires revision to bridge conceptual gaps.\n\nWould you like me to draft a custom Polity/Agriculture review schedule, or clarify an index doubt?`;
          }
          
          setMessages([{
@@ -165,9 +166,9 @@ export default function AIMentorPage() {
       }
    }, [messages, isGenerating]);
 
-   // Dynamic aggregations and seeding fallback logic
+   // Dynamic aggregations and seeding fallback logic for 7 Core Subjects
    const calculateMCQStats = () => {
-      const ALL_SUBJECTS = ["Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology"];
+      const ALL_SUBJECTS = ["Geography", "History", "Economy", "Environment", "International Relations", "Polity", "Agriculture"];
       
       const realTotal = userProgress.reduce((sum, r) => sum + r.totalQuestions, 0);
       const realCorrect = userProgress.reduce((sum, r) => sum + r.correctAnswers, 0);
@@ -188,8 +189,9 @@ export default function AIMentorPage() {
                else if (sub.toLowerCase().includes("history")) standardSub = "History";
                else if (sub.toLowerCase().includes("economy")) standardSub = "Economy";
                else if (sub.toLowerCase().includes("environment")) standardSub = "Environment";
-               else if (sub.toLowerCase().includes("science")) standardSub = "Science and Technology";
-               else if (sub.toLowerCase().includes("art")) standardSub = "Art & Culture";
+               else if (sub.toLowerCase().includes("relations") || sub.toLowerCase() === "ir") standardSub = "International Relations";
+               else if (sub.toLowerCase().includes("agri")) standardSub = "Agriculture";
+               else return;
                
                if (mcqSubjectMap[standardSub]) {
                   mcqSubjectMap[standardSub].attempted += stats.attempted || 0;
@@ -211,7 +213,9 @@ export default function AIMentorPage() {
          mcqSubjectMap["Polity"] = { attempted: 15, correct: 7 };
          mcqSubjectMap["History"] = { attempted: 10, correct: 6 };
          mcqSubjectMap["Economy"] = { attempted: 18, correct: 11 };
-         mcqSubjectMap["Science and Technology"] = { attempted: 10, correct: 8 };
+         mcqSubjectMap["Environment"] = { attempted: 8, correct: 5 };
+         mcqSubjectMap["International Relations"] = { attempted: 6, correct: 4 };
+         mcqSubjectMap["Agriculture"] = { attempted: 5, correct: 3 };
       }
 
       // Rank subjects for strengths & weaknesses
@@ -248,7 +252,7 @@ export default function AIMentorPage() {
    };
 
    const calculateNotesStats = () => {
-      const ALL_SUBJECTS = ["Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology"];
+      const ALL_SUBJECTS = ["Geography", "History", "Economy", "Environment", "International Relations", "Polity", "Agriculture"];
       const realTotal = notes.length;
       
       const notesSubjectMap: Record<string, number> = {};
@@ -258,7 +262,14 @@ export default function AIMentorPage() {
 
       notes.forEach(n => {
          let standardSub = n.subject || "Geography";
-         if (standardSub === "Science & Tech") standardSub = "Science and Technology";
+         if (standardSub.toLowerCase().includes("polity")) standardSub = "Polity";
+         else if (standardSub.toLowerCase().includes("geography")) standardSub = "Geography";
+         else if (standardSub.toLowerCase().includes("history")) standardSub = "History";
+         else if (standardSub.toLowerCase().includes("economy")) standardSub = "Economy";
+         else if (standardSub.toLowerCase().includes("environment")) standardSub = "Environment";
+         else if (standardSub.toLowerCase().includes("relations") || standardSub.toLowerCase() === "ir") standardSub = "International Relations";
+         else if (standardSub.toLowerCase().includes("agri")) standardSub = "Agriculture";
+
          if (notesSubjectMap[standardSub] !== undefined) {
             notesSubjectMap[standardSub]++;
          }
@@ -272,8 +283,9 @@ export default function AIMentorPage() {
          notesSubjectMap["Polity"] = 2;
          notesSubjectMap["Economy"] = 3;
          notesSubjectMap["History"] = 2;
-         notesSubjectMap["Art & Culture"] = 1;
-         notesSubjectMap["Science and Technology"] = 2;
+         notesSubjectMap["Environment"] = 2;
+         notesSubjectMap["International Relations"] = 1;
+         notesSubjectMap["Agriculture"] = 1;
       }
 
       return {
@@ -444,14 +456,132 @@ export default function AIMentorPage() {
    };
 
    const quickPrompts = [
-      `Analyze dynamic UPSC Polity syllabus`,
-      `How can I improve my MCQ practice?`,
-      `Draft a revision plan for GS Geography`,
-      `Identify high-yield current affairs topics`
+      `Analyze UPSC Polity focus areas`,
+      `How can I study UPSC Agriculture?`,
+      `Improve International Relations scoring`,
+      `Draft Environment revision checklist`
    ];
 
+   // Renders the standard chatbot contents inside the container frame
+   const renderChatbotContents = () => (
+      <div className="flex flex-col h-full overflow-hidden">
+         {/* Chat Header */}
+         <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
+            <div className="flex items-center gap-2.5">
+               <div className="bg-indigo-50 p-2 rounded-lg text-indigo-600">
+                  <Bot className="w-4 h-4" />
+               </div>
+               <div>
+                  <h2 className="text-sm font-black text-slate-800 leading-tight">AI Strategy Copilot</h2>
+                  <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-widest block">Active Mentor Pipeline</span>
+               </div>
+            </div>
+            
+            <button 
+               onClick={() => setChatbotOpen(false)}
+               className="p-2 hover:bg-slate-50 text-slate-400 hover:text-slate-600 rounded-xl transition-colors"
+               title="Collapse Chat"
+            >
+               <X className="w-4 h-4" />
+            </button>
+         </div>
+
+         {/* Chat messages */}
+         <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50/30 custom-scrollbar" ref={scrollRef}>
+            <AnimatePresence initial={false}>
+               {messages.map((msg, idx) => (
+                  <motion.div 
+                     key={idx}
+                     initial={{ opacity: 0, y: 10 }}
+                     animate={{ opacity: 1, y: 0 }}
+                     className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
+                  >
+                     <div className={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center border shadow-xs text-xs
+                        ${msg.role === 'user' ? 'bg-slate-955 border-slate-855 text-white' : 'bg-gradient-to-br from-indigo-550 to-indigo-755 border-indigo-400 text-white'}
+                     `}>
+                        {msg.role === 'user' ? <UserIcon className="w-4 h-4"/> : <Bot className="w-4 h-4"/>}
+                     </div>
+                     
+                     <div className={`p-4 rounded-2xl max-w-[85%] text-xs md:text-sm leading-relaxed shadow-xs
+                        ${msg.role === 'user' 
+                           ? 'bg-slate-900 text-white rounded-tr-xs' 
+                           : 'bg-white border border-slate-200 text-slate-700 rounded-tl-xs'
+                        }
+                     `}>
+                        {msg.role === 'user' ? msg.parts[0].text : formatAIResponse(msg.parts[0].text)}
+                     </div>
+                  </motion.div>
+               ))}
+            </AnimatePresence>
+
+            {/* Typing Loader */}
+            {isGenerating && (
+               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3">
+                  <div className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center border border-indigo-400 bg-indigo-50 text-indigo-600 shadow-xs">
+                     <Loader2 className="w-4 h-4 animate-spin" />
+                  </div>
+                  <div className="p-4 rounded-2xl bg-white border border-slate-200 text-indigo-600 text-[10px] font-bold tracking-widest uppercase rounded-tl-xs flex items-center gap-1 shadow-xs">
+                     Synthesizing AI Response...
+                  </div>
+               </motion.div>
+            )}
+         </div>
+
+         {/* Error display */}
+         {errorParam && (
+            <div className="bg-red-50 text-red-700 p-3 mx-4 mt-2 rounded-xl text-xs font-semibold flex items-center gap-2 border border-red-100">
+               <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
+               <span>{errorParam}</span>
+            </div>
+         )}
+
+         {/* Prompt input */}
+         <div className="p-4 border-t border-slate-100 bg-white shrink-0">
+            
+            {/* Quick strategy chips */}
+            {messages.length < 2 && (
+               <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-3 mb-1">
+                  {quickPrompts.map((p, i) => (
+                     <button 
+                        key={i} 
+                        onClick={() => submitPrompt(p)} 
+                        disabled={isGenerating} 
+                        className="shrink-0 px-3 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-full text-[10px] font-bold text-slate-600 transition-colors"
+                     >
+                        {p}
+                     </button>
+                  ))}
+               </div>
+            )}
+
+            <div className="relative flex items-center">
+               <input 
+                  type="text" 
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && submitPrompt()}
+                  disabled={isGenerating}
+                  className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-xl py-3 pl-4 pr-12 outline-none text-xs md:text-sm font-medium placeholder:text-slate-400 disabled:opacity-50 transition-all"
+                  placeholder="Ask about strategy, concepts, or schedules..."
+               />
+               <button 
+                  onClick={() => submitPrompt()}
+                  disabled={isGenerating || !input.trim()}
+                  className="absolute right-2 p-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-all shadow active:scale-95 disabled:opacity-50"
+               >
+                  <Send className="w-3.5 h-3.5" />
+               </button>
+            </div>
+            
+            <div className="flex items-center justify-center gap-1 text-[8px] font-black uppercase tracking-widest text-slate-400 mt-2">
+               <span>Deducts exactly <span className="text-orange-500">1 AI Credit</span> per query</span>
+            </div>
+         </div>
+      </div>
+   );
+
    return (
-      <div className="flex flex-col h-screen bg-[#FDFCFB] text-slate-800 font-sans selection:bg-indigo-500/20 overflow-hidden">
+      <div className="flex flex-col h-screen bg-[#FDFCFB] text-slate-800 font-sans selection:bg-indigo-500/20 overflow-hidden relative">
          
          {/* Top Header */}
          <header className="bg-white border-b border-slate-200 px-6 py-4 shrink-0 shadow-sm z-10 flex items-center justify-between">
@@ -483,10 +613,10 @@ export default function AIMentorPage() {
                
                {/* Seeding Notification Banner */}
                {(mcqStats.isDemo || notesStats.isDemo || aiStats.isDemo) && (
-                  <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 flex gap-3 items-start">
+                  <div className="bg-amber-50/60 border border-amber-200/80 rounded-2xl p-4 flex gap-3 items-start animate-fade-in">
                      <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                      <div className="text-xs text-amber-800 font-medium">
-                        <span className="font-bold">Initial Calibration Mode:</span> Displaying simulated benchmark parameters. Start practicing Prelims MCQs, saving Mains notes, and chatting with your AI Mentor to sync actual live performance telemetry!
+                        <span className="font-bold">Initial Calibration Mode:</span> Displaying simulated benchmark parameters. Start practicing Prelims MCQs, saving Mains notes, and scanning pages to sync actual live performance telemetry!
                      </div>
                   </div>
                )}
@@ -579,7 +709,7 @@ export default function AIMentorPage() {
                         className="overflow-hidden"
                      >
                         {activeTile === 'mcq' && (
-                           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+                           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-4 animate-fade-in">
                               <div className="flex items-center justify-between">
                                  <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
@@ -610,7 +740,7 @@ export default function AIMentorPage() {
                         )}
 
                         {activeTile === 'notes' && (
-                           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+                           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-4 animate-fade-in">
                               <div className="flex items-center justify-between">
                                  <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full bg-violet-500" />
@@ -642,7 +772,7 @@ export default function AIMentorPage() {
                         )}
 
                         {activeTile === 'ai' && (
-                           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-4">
+                           <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm flex flex-col gap-4 animate-fade-in">
                               <div className="flex items-center justify-between">
                                  <h3 className="font-bold text-slate-800 text-sm flex items-center gap-2">
                                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
@@ -678,7 +808,7 @@ export default function AIMentorPage() {
                         <h4 className="text-lg font-black text-slate-800">{mcqStats.strongestSubject}</h4>
                         <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
                            {mcqStats.strongestSubject !== "Calibration pending" 
-                              ? `Retention index is outstanding. Your concepts in ${mcqStats.strongestSubject} are solid. Maintain this coverage edge while shifting primary revisions.`
+                              ? `Conceptual accuracy is outstanding. Your concepts in ${mcqStats.strongestSubject} are solid. Maintain this coverage edge while shifting focus to weaker areas.`
                               : "Answer dynamic MCQ prelims practice to calibrate strongest syllabus areas."
                            }
                         </p>
@@ -700,7 +830,7 @@ export default function AIMentorPage() {
                            <h4 className="text-lg font-black text-slate-800">{mcqStats.weakestSubject}</h4>
                            <p className="text-xs text-slate-500 font-medium mt-1 leading-relaxed">
                               {mcqStats.weakestSubject !== "Calibration pending"
-                                 ? `Your accuracy in ${mcqStats.weakestSubject} requires review. Recommend revising GS notes and practicing diagnostic quizzes.`
+                                 ? `Your accuracy in ${mcqStats.weakestSubject} requires review. Recommend revising core textbook concepts and taking diagnostic quizzes.`
                                  : "Calibration parameters pending. Take a prelims test to pinpoint weakness areas."
                               }
                            </p>
@@ -710,7 +840,7 @@ export default function AIMentorPage() {
                      {mcqStats.weakestSubject !== "Calibration pending" && (
                         <div className="mt-2 p-3 bg-indigo-50/50 border border-indigo-100 rounded-xl">
                            <span className="text-[10px] font-bold text-indigo-700 leading-snug block">
-                              💡 <span className="font-extrabold text-indigo-800">Recommendation:</span> Go to Question Bank and attempt a 10-Question quiz on <span className="font-extrabold">{mcqStats.weakestSubject}</span> immediately.
+                              💡 <span className="font-extrabold text-indigo-800">Recommendation:</span> Re-read high-yield topics in <span className="font-extrabold">{mcqStats.weakestSubject}</span> or practice a 10-Question quiz in that subject.
                            </span>
                         </div>
                      )}
@@ -830,120 +960,65 @@ export default function AIMentorPage() {
 
             </div>
 
-            {/* Right Panel: Interactive AI Mentor Chatbot */}
-            <div className="w-full lg:w-[420px] shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 bg-white flex flex-col overflow-hidden h-[600px] lg:h-auto shadow-sm">
-               
-               {/* Chat Header */}
-               <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0 bg-white">
-                  <div className="flex items-center gap-2.5">
-                     <div className="bg-indigo-50 p-2 rounded-lg text-indigo-600">
-                        <Bot className="w-4 h-4" />
-                     </div>
-                     <div>
-                        <h2 className="text-sm font-black text-slate-800 leading-tight">AI Strategy Copilot</h2>
-                        <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-widest block">Active Mentor Pipeline</span>
-                     </div>
-                  </div>
-                  
-                  <span className="text-[10px] font-black text-slate-400 tracking-wider uppercase">
-                     Gemini 2.5 Flash
-                  </span>
-               </div>
-
-               {/* Chat messages */}
-               <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50/30 custom-scrollbar" ref={scrollRef}>
-                  <AnimatePresence initial={false}>
-                     {messages.map((msg, idx) => (
-                        <motion.div 
-                           key={idx}
-                           initial={{ opacity: 0, y: 10 }}
-                           animate={{ opacity: 1, y: 0 }}
-                           className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
-                        >
-                           <div className={`shrink-0 w-8 h-8 rounded-full flex items-center justify-center border shadow-xs text-xs
-                              ${msg.role === 'user' ? 'bg-slate-900 border-slate-700 text-white' : 'bg-gradient-to-br from-indigo-500 to-indigo-700 border-indigo-400 text-white'}
-                           `}>
-                              {msg.role === 'user' ? <UserIcon className="w-4 h-4"/> : <Bot className="w-4 h-4"/>}
-                           </div>
-                           
-                           <div className={`p-4 rounded-2xl max-w-[85%] text-xs md:text-sm leading-relaxed shadow-xs
-                              ${msg.role === 'user' 
-                                 ? 'bg-slate-900 text-white rounded-tr-xs' 
-                                 : 'bg-white border border-slate-200 text-slate-700 rounded-tl-xs'
-                              }
-                           `}>
-                              {msg.role === 'user' ? msg.parts[0].text : formatAIResponse(msg.parts[0].text)}
-                           </div>
-                        </motion.div>
-                     ))}
-                  </AnimatePresence>
-
-                  {/* Typing Loader */}
-                  {isGenerating && (
-                     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex gap-3">
-                        <div className="shrink-0 w-8 h-8 rounded-full flex items-center justify-center border border-indigo-400 bg-indigo-50 text-indigo-600 shadow-xs">
-                           <Loader2 className="w-4 h-4 animate-spin" />
-                        </div>
-                        <div className="p-4 rounded-2xl bg-white border border-slate-200 text-indigo-600 text-[10px] font-bold tracking-widest uppercase rounded-tl-xs flex items-center gap-1 shadow-xs">
-                           Synthesizing AI Response...
-                        </div>
-                     </motion.div>
-                  )}
-               </div>
-
-               {/* Error display */}
-               {errorParam && (
-                  <div className="bg-red-50 text-red-700 p-3 mx-4 mt-2 rounded-xl text-xs font-semibold flex items-center gap-2 border border-red-100">
-                     <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-                     <span>{errorParam}</span>
-                  </div>
+            {/* Desktop Side Panel: Collapsible Strategy Chatbot */}
+            <AnimatePresence>
+               {chatbotOpen && (
+                  <motion.div 
+                     initial={{ width: 0, opacity: 0 }}
+                     animate={{ width: 420, opacity: 1 }}
+                     exit={{ width: 0, opacity: 0 }}
+                     transition={{ duration: 0.3, ease: "easeInOut" }}
+                     className="hidden lg:flex w-[420px] shrink-0 border-l border-slate-200 bg-white flex-col overflow-hidden h-auto shadow-sm"
+                  >
+                     {renderChatbotContents()}
+                  </motion.div>
                )}
+            </AnimatePresence>
 
-               {/* Prompt input */}
-               <div className="p-4 border-t border-slate-100 bg-white shrink-0">
-                  
-                  {/* Quick strategy chips */}
-                  {messages.length < 2 && (
-                     <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pb-3 mb-1">
-                        {quickPrompts.map((p, i) => (
-                           <button 
-                              key={i} 
-                              onClick={() => submitPrompt(p)} 
-                              disabled={isGenerating} 
-                              className="shrink-0 px-3 py-1 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-full text-[10px] font-bold text-slate-600 transition-colors"
-                           >
-                              {p}
-                           </button>
-                        ))}
-                     </div>
-                  )}
+            {/* Mobile Bottom Sheet: Collapsible Strategy Chatbot */}
+            <AnimatePresence>
+               {chatbotOpen && (
+                  <motion.div 
+                     initial={{ y: "100%" }}
+                     animate={{ y: 0 }}
+                     exit={{ y: "100%" }}
+                     transition={{ type: "spring", damping: 25, stiffness: 250 }}
+                     className="fixed inset-x-0 bottom-0 z-40 bg-white border-t border-slate-200 flex flex-col h-[85vh] lg:hidden rounded-t-[2.5rem] shadow-2xl overflow-hidden"
+                  >
+                     {/* Handle bar to drag or click close */}
+                     <div className="w-12 h-1.5 bg-slate-200 rounded-full mx-auto my-3 shrink-0 cursor-pointer" onClick={() => setChatbotOpen(false)} />
+                     {renderChatbotContents()}
+                  </motion.div>
+               )}
+            </AnimatePresence>
 
-                  <div className="relative flex items-center">
-                     <input 
-                        type="text" 
-                        value={input}
-                        onChange={(e) => setInput(e.target.value)}
-                        onKeyDown={(e) => e.key === 'Enter' && submitPrompt()}
-                        disabled={isGenerating}
-                        className="w-full bg-slate-50 border border-slate-200 focus:border-indigo-500 focus:bg-white rounded-xl py-3 pl-4 pr-12 outline-none text-xs md:text-sm font-medium placeholder:text-slate-400 disabled:opacity-50 transition-all"
-                        placeholder="Ask about strategy, concepts, or schedules..."
-                     />
-                     <button 
-                        onClick={() => submitPrompt()}
-                        disabled={isGenerating || !input.trim()}
-                        className="absolute right-2 p-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg transition-all shadow active:scale-95 disabled:opacity-50"
-                     >
-                        <Send className="w-3.5 h-3.5" />
-                     </button>
-                  </div>
-                  
-                  <div className="flex items-center justify-center gap-1 text-[8px] font-black uppercase tracking-widest text-slate-400 mt-2">
-                     <span>Deducts exactly <span className="text-orange-500">1 AI Credit</span> per query</span>
-                  </div>
-               </div>
+         </div>
 
+         {/* Floating AI Virtual Agent 2D Avatar */}
+         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3">
+            {/* Speech/Status Balloon */}
+            <div className="bg-slate-900 text-white text-[10px] font-black tracking-wide py-2.5 px-4 rounded-2xl shadow-xl border border-slate-700/50 hidden md:block select-none max-w-[200px] leading-tight animate-bounce shrink-0 shadow-indigo-500/10">
+               AI Mentor is Analyzing Your Focus Areas...
             </div>
-
+            
+            {/* Circular Image Button */}
+            <button 
+               onClick={() => setChatbotOpen(!chatbotOpen)}
+               className={`w-16 h-16 rounded-full border-4 shadow-2xl overflow-hidden hover:scale-110 active:scale-95 transition-all duration-300 relative group shrink-0
+                  ${chatbotOpen ? 'border-indigo-600 ring-4 ring-indigo-500/20' : 'border-white'}
+               `}
+               title={chatbotOpen ? "Close AI Mentor Chat" : "Open AI Mentor Chat"}
+            >
+               <img 
+                  src="/ai-mentor-avatar.png" 
+                  alt="AI Mentor Virtual Agent 2D Avatar" 
+                  className="w-full h-full object-cover"
+               />
+               <div className="absolute inset-0 bg-indigo-600/5 group-hover:bg-transparent transition-colors" />
+               
+               {/* Green Status pulse indicator */}
+               <div className="absolute bottom-1 right-1 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white animate-pulse" />
+            </button>
          </div>
 
       </div>
