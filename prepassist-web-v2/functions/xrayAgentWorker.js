@@ -35,6 +35,58 @@ async function generateUPSCIdentity(text) {
   return embeddingValues;
 }
 
+// Parse page filter string like "4-10", "5", "3,5,7" into a Set of 1-indexed page numbers
+const parsePagesFilter = (filterStr) => {
+    const pages = new Set();
+    if (!filterStr) return pages;
+    
+    const parts = filterStr.split(',');
+    for (let part of parts) {
+        part = part.trim();
+        if (part.includes('-')) {
+            const range = part.split('-');
+            const start = parseInt(range[0], 10);
+            const end = parseInt(range[1], 10);
+            if (!isNaN(start) && !isNaN(end)) {
+                for (let i = start; i <= end; i++) {
+                    pages.add(i);
+                }
+            }
+        } else {
+            const pageNum = parseInt(part, 10);
+            if (!isNaN(pageNum)) {
+                pages.add(pageNum);
+            }
+        }
+    }
+    return pages;
+};
+
+// Split raw document text into separate page contents
+const getPagesFromText = (text) => {
+    // 1. Try standard pdf2json page break pattern
+    const pdf2jsonRegex = /----------------Page \(\d+\) Break----------------/;
+    if (pdf2jsonRegex.test(text)) {
+        const parts = text.split(/----------------Page \(\d+\) Break----------------/);
+        if (parts.length > 0 && parts[0].trim() === "") {
+            parts.shift();
+        }
+        return parts;
+    }
+    
+    // 2. Try generic "Page N" page break patterns
+    const genericRegex = /\n+(?:Page\s+\d+|--- Page\s+\d+\s+---)\n+/i;
+    if (genericRegex.test(text)) {
+        const parts = text.split(/\n+(?:Page\s+\d+|--- Page\s+\d+\s+---)\n+/i);
+        if (parts.length > 0 && parts[0].trim() === "") {
+            parts.shift();
+        }
+        return parts;
+    }
+    
+    return [text];
+};
+
 exports.xrayAgentWorker = onObjectFinalized({
     memory: "2GiB",
     timeoutSeconds: 540,
@@ -202,12 +254,31 @@ exports.xrayAgentWorker = onObjectFinalized({
         // PHASE 3: Synthesis
         const ragInjection = ragContext ? `\n\n[SYSTEM VECTOR DB MATCHES FOR '${subject}']:\n${ragContext}\nYou MUST heavily prioritize these exact Deep Dives and Current Affairs arrays above your own synthesis!` : '';
 
+        let textToAnalyze = extractedText;
+        if (pageFilter) {
+            const targetPages = parsePagesFilter(pageFilter);
+            const allPages = getPagesFromText(extractedText);
+            if (targetPages.size > 0 && allPages.length > 0) {
+                const pagesToInclude = [];
+                targetPages.forEach(pageNum => {
+                    const pageIndex = pageNum - 1;
+                    if (pageIndex >= 0 && pageIndex < allPages.length) {
+                        pagesToInclude.push(`--- PAGE ${pageNum} ---\n${allPages[pageIndex]}`);
+                    }
+                });
+                if (pagesToInclude.length > 0) {
+                    textToAnalyze = pagesToInclude.join("\n\n");
+                    console.log(`Filtered text to pages: ${Array.from(targetPages).join(', ')}. Character count: ${textToAnalyze.length}`);
+                }
+            }
+        }
+
         const pageContext = pageFilter ? `\n\n[USER DIRECTIVE]: Focus strictly on analyzing only pages: "${pageFilter}" of the uploaded document.` : '';
 
         const agentPrompt = `
           I have just submitted a parsed document relating to ${subject}. ${pageContext}
           Extracted Document Text:
-          "${extractedText.substring(0, 10000)}" ${ragInjection}
+          "${textToAnalyze.substring(0, 15000)}" ${ragInjection}
           
           Using the "UPSC Master Mentor" methodology:
           1. Identify all key sentences (or combine consecutive short sentences into logical statements) in the extracted text.
