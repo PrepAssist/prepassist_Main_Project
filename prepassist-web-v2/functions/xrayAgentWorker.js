@@ -321,7 +321,7 @@ exports.xrayAgentWorker = onObjectFinalized({
             }
         }
 
-        const pageContext = pageFilter ? `\n\n[USER DIRECTIVE]: Focus strictly on analyzing only pages: "${pageFilter}" of the uploaded document.` : '';
+        const pageContext = pageFilter ? `\n\n[USER DIRECTIVE]: The provided text/document represents target pages: "${pageFilter}" from the original document. Please focus your analysis entirely on all the text provided here, as it contains the content of the requested pages.` : '';
 
         const agentPrompt = `
           I have just submitted a parsed document relating to ${subject}. ${pageContext}
