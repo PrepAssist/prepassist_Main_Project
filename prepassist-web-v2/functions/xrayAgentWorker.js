@@ -179,25 +179,29 @@ exports.xrayAgentWorker = onObjectFinalized({
         // CACHE ENABLED
         const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
         if (cacheSnap.exists) {
-            console.log(`[XRAY CACHE HIT] Successfully retrieved cached X-Ray data for ${hash.substring(0,8)}...`);
             const payload = cacheSnap.data().payload;
-            
-            try {
-                await db.collection("users").doc(userId).collection("xray_history").add({
-                   subject: subject,
-                   sentenceExtracted: payload.sentenceExtracted || "Cached X-Ray Matrix",
-                   matchFound: payload.match,
-                   payload: payload,
-                   createdAt: admin.firestore.FieldValue.serverTimestamp()
-                });
-            } catch(err) {}
+            const sentenceExt = payload?.sentenceExtracted || "";
+            if (sentenceExt.includes("Fallback:") || sentenceExt.includes("Failed")) {
+                console.log(`[XRAY CACHE HIT] Bypass: Cached data was a failed extraction for ${hash.substring(0,8)}...`);
+            } else {
+                console.log(`[XRAY CACHE HIT] Successfully retrieved cached X-Ray data for ${hash.substring(0,8)}...`);
+                try {
+                    await db.collection("users").doc(userId).collection("xray_history").add({
+                       subject: subject,
+                       sentenceExtracted: payload.sentenceExtracted || "Cached X-Ray Matrix",
+                       matchFound: payload.match,
+                       payload: payload,
+                       createdAt: admin.firestore.FieldValue.serverTimestamp()
+                    });
+                } catch(err) {}
 
-            await db.collection('xray_jobs').doc(jobId).update({
-                status: 'COMPLETE',
-                results: payload
-            });
-            await fileRef.delete().catch(() => {});
-            return;
+                await db.collection('xray_jobs').doc(jobId).update({
+                    status: 'COMPLETE',
+                    results: payload
+                });
+                await fileRef.delete().catch(() => {});
+                return;
+            }
         }
 
         const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
@@ -210,10 +214,13 @@ exports.xrayAgentWorker = onObjectFinalized({
             const PDFParser = require("pdf2json");
             try {
                 extractedText = await new Promise((resolve, reject) => {
-                    const pdfParser = new PDFParser(this, 1);
-                    pdfParser.on("pdfParser_dataError", errData => reject(errData.parserError));
+                    const pdfParser = new PDFParser(null, 1);
+                    pdfParser.on("pdfParser_dataError", errData => {
+                        console.error("pdf2json dataError:", errData.parserError);
+                        reject(errData.parserError);
+                    });
                     pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
-                    pdfParser.loadPDF(tempFilePath);
+                    pdfParser.parseBuffer(finalBuffer);
                 });
             } catch(e) {
                 console.log("pdf2json failed, falling back to Gemini", e);
@@ -480,22 +487,28 @@ exports.xrayAgentWorker = onObjectFinalized({
             dictionary: sanitizedDict
         };
 
+        const isFallback = extractedText.includes("Fallback:") || extractedText.includes("Failed");
+
         // Firebase Historical Insertion
         try {
-            await db.collection("users").doc(userId).collection("xray_history").add({
-               subject: subject,
-               sentenceExtracted: extractedText.substring(0, 150) + "...",
-               matchFound: ragContext !== "",
-               payload: results,
-               createdAt: admin.firestore.FieldValue.serverTimestamp()
-            });
+            if (!isFallback) {
+                await db.collection("users").doc(userId).collection("xray_history").add({
+                   subject: subject,
+                   sentenceExtracted: extractedText.substring(0, 150) + "...",
+                   matchFound: ragContext !== "",
+                   payload: results,
+                   createdAt: admin.firestore.FieldValue.serverTimestamp()
+                });
+            }
         } catch(err) {
             console.error("Firebase History Push Error:", err);
         }
 
-        await db.collection('global_pdf_cache').doc(docId).set({
-            hash, type: 'ai_xray', subject, payload: results, createdAt: admin.firestore.FieldValue.serverTimestamp()
-        });
+        if (!isFallback) {
+            await db.collection('global_pdf_cache').doc(docId).set({
+                hash, type: 'ai_xray', subject, payload: results, createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
+        }
 
         await db.collection('xray_jobs').doc(jobId).update({
             status: 'COMPLETE',
