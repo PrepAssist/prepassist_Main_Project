@@ -661,10 +661,21 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                  <p>No historical {displaySubject} models mapped in your Firebase ledger yet.</p>
               </div>
            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                 {history.map((item, idx) => (
-                    <div key={item.id} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:shadow-lg transition-all flex flex-col group cursor-pointer hover:border-indigo-300" onClick={() => openHistoryItem(item.payload)}>
-                       <div className="flex items-center justify-between mb-4">
+               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {history
+                     .filter(item => {
+                        const text = (item.sentenceExtracted || "").toLowerCase();
+                        const sentences = item.payload?.sentences || [];
+                        return !text.includes("does not contain") && 
+                               !text.includes("failed") && 
+                               !text.includes("fallback") &&
+                               !text.includes("error") &&
+                               sentences.length > 0;
+                     })
+                     .slice(0, 4)
+                     .map((item, idx) => (
+                     <div key={item.id} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:shadow-lg transition-all flex flex-col group cursor-pointer hover:border-indigo-300" onClick={() => openHistoryItem(item.payload)}>
+                        <div className="flex items-center justify-between mb-4">
                           <span className="text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 px-2 py-1 rounded">
                              {item.createdAt ? new Date(item.createdAt.toDate()).toLocaleDateString() : 'Just Now'}
                           </span>

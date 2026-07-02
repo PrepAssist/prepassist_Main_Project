@@ -204,7 +204,6 @@ exports.xrayAgentWorker = onObjectFinalized({
         const genAI = new GoogleGenerativeAI(apiKey);
         const fileManager = new GoogleAIFileManager(apiKey);
 
-        const mimeType = fileName.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
         let extractedText = "";
 
         if (mimeType === "application/pdf") {
