@@ -489,26 +489,29 @@ exports.xrayAgentWorker = onObjectFinalized({
 
         const isFallback = extractedText.includes("Fallback:") || extractedText.includes("Failed");
 
+        if (isFallback) {
+            throw new Error("Native PDF extraction and Gemini AI fallback both failed to extract text from this document.");
+        }
+
+        if (sanitizedSentences.length === 0) {
+            throw new Error("The AI failed to identify any relevant UPSC sentences in the extracted text. The extracted text might be unreadable or unrelated.");
+        }
         // Firebase Historical Insertion
         try {
-            if (!isFallback) {
-                await db.collection("users").doc(userId).collection("xray_history").add({
-                   subject: subject,
-                   sentenceExtracted: extractedText.substring(0, 150) + "...",
-                   matchFound: ragContext !== "",
-                   payload: results,
-                   createdAt: admin.firestore.FieldValue.serverTimestamp()
-                });
-            }
+            await db.collection("users").doc(userId).collection("xray_history").add({
+               subject: subject,
+               sentenceExtracted: extractedText.substring(0, 150) + "...",
+               matchFound: ragContext !== "",
+               payload: results,
+               createdAt: admin.firestore.FieldValue.serverTimestamp()
+            });
         } catch(err) {
             console.error("Firebase History Push Error:", err);
         }
 
-        if (!isFallback) {
-            await db.collection('global_pdf_cache').doc(docId).set({
-                hash, type: 'ai_xray', subject, payload: results, createdAt: admin.firestore.FieldValue.serverTimestamp()
-            });
-        }
+        await db.collection('global_pdf_cache').doc(docId).set({
+            hash, type: 'ai_xray', subject, payload: results, createdAt: admin.firestore.FieldValue.serverTimestamp()
+        });
 
         await db.collection('xray_jobs').doc(jobId).update({
             status: 'COMPLETE',
