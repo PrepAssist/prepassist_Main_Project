@@ -1,207 +1,437 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { useState, useEffect, Suspense, useRef } from "react";
 import { Check, Star, Zap, CreditCard, Loader2, ListTree, Target, PenTool, Database } from "lucide-react";
-import { useAuth } from "@/lib/useAuth";
-import { fetchUserProfile, addCredits } from "@/lib/credits";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { auth, db } from "@/lib/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { fetchUserProfile, addCredits, logTransaction, unlockCloudVault, upgradeTier } from "@/lib/credits";
 import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
-
-// LIVE Dodo Products Mapped from Legacy Data
-const DODO_PRODUCTS = {
-    sub_basic: 'pdt_0NWfLOSWmnFywSwZldAHa', // ₹399/mo
-    sub_pro: 'pdt_0NWfLU5OfjnVhmPz86wWZ',   // ₹699/mo
-    pack_50: 'pdt_0NWfLXQfz6P34vDNgGT6J',   // ₹99
-    pack_120: 'pdt_0NWfLZHVYcwnA37B60iio',  // ₹199
-    pack_300: 'pdt_0NWfLbT49dqQm9bNqVVjS',  // ₹399
-};
+import Script from "next/script";
 
 function PricingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, loading: authLoading } = useAuth();
   const [userId, setUserId] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
   const [currentCredits, setCurrentCredits] = useState<number | null>(null);
   const [currentTier, setCurrentTier] = useState<string>("free");
+  const currentTierRef = useRef<string>("free");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
+  const [unlockedTier, setUnlockedTier] = useState<'pro' | 'ultimate' | null>(null);
   
-  // Custom Top-Up pack mapping explicitly to Dodo INR constants
-  const [selectedPack, setSelectedPack] = useState(40);
+  const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
-     40: { price: 99, dodoId: DODO_PRODUCTS.pack_50, purchaseId: 'topup_40' },
-     100: { price: 199, dodoId: DODO_PRODUCTS.pack_120, purchaseId: 'topup_120' },
-     260: { price: 499, dodoId: DODO_PRODUCTS.pack_300, purchaseId: 'topup_260' }
+     1: { price: 1, name: 'Single Pack' },
+     40: { price: 99, name: 'Micro Pack' },
+     100: { price: 199, name: 'Standard Pack' },
+     260: { price: 499, name: 'Mega Pack' }
   };
 
   useEffect(() => {
-     if (authLoading) return;
-     if (user) {
-        setUserId(user.uid);
-        setUserEmail(user.email || "");
-        fetchUserProfile(user.uid).then(profile => {
-           setCurrentCredits(profile.credits);
-           setCurrentTier(profile.tier);
-        });
-     }
-  }, [user, authLoading]);
+     let unsubSnapshot: (() => void) | undefined;
+     
+     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+        if (user) {
+           setUserId(user.uid);
+           setUserEmail(user.email || "");
+           await fetchUserProfile(user.uid);
+           
+           let isFirstSnapshot = true;
+           unsubSnapshot = onSnapshot(doc(db, "users", user.uid), (docSnap) => {
+              if (docSnap.exists()) {
+                 const data = docSnap.data();
+                 setCurrentCredits(data.credits || 0);
+                 
+                 const newTier = data.tier || "free";
+                 const prevTier = currentTierRef.current;
+                 
+                 if (!isFirstSnapshot && prevTier !== newTier && (newTier === 'pro' || newTier === 'ultimate')) {
+                     setUnlockedTier(newTier as 'pro'|'ultimate');
+                     setPaymentStatus('idle');
+                 }
+                 
+                 currentTierRef.current = newTier;
+                 setCurrentTier(newTier);
+                 isFirstSnapshot = false;
+              }
+           });
+        } else {
+           setUserId("");
+           setUserEmail("");
+           setCurrentCredits(null);
+           setCurrentTier("free");
+        }
+        setAuthLoaded(true);
+     });
+     return () => {
+        unsubscribe();
+        if (unsubSnapshot) unsubSnapshot();
+     };
+  }, []);
 
+  const processRazorpayPayment = async (amountPaise: number, planName: string, onSuccess: () => void) => {
+     try {
+         const response = await fetch("/api/razorpay/order", {
+             method: "POST",
+             headers: {
+                 "Content-Type": "application/json"
+             },
+             body: JSON.stringify({
+                 amount: amountPaise,
+                 currency: "INR",
+                 receipt: "receipt_" + userId.slice(0, 10) + "_" + Date.now(),
+             })
+         });
+
+         const orderData = await response.json();
+         if (!orderData.id) throw new Error("Failed to generate Order ID");
+
+         const options = {
+             key: 'rzp_live_T50sCCcuIGMoAb',
+             amount: amountPaise,
+             currency: 'INR',
+             name: 'PrepAssist',
+             description: `${planName} Access`,
+             image: 'https://i.imgur.com/3g7nmJC.png',
+             order_id: orderData.id,
+             handler: async function (response: any) {
+                 await onSuccess();
+             },
+             prefill: { email: userEmail || '', contact: '' },
+             theme: { color: '#6366F1' },
+             modal: {
+                 ondismiss: () => {
+                     setIsProcessing(false);
+                 }
+             }
+         };
+
+         const rzp = new (window as any).Razorpay(options);
+         rzp.on('payment.failed', function (response: any) {
+             setIsProcessing(false);
+             router.push(`/payment-failed?reason=${encodeURIComponent(response?.error?.description || 'Payment was declined or cancelled.')}&plan=${encodeURIComponent(planName)}`);
+         });
+         rzp.open();
+     } catch (error) {
+         console.error(error);
+         setIsProcessing(false);
+         router.push('/payment-failed?reason=Could+not+initiate+payment.+Please+try+again.');
+     }
+  };
 
   const handleTopUp = async () => {
-     if (!userId) return alert("Please authenticate first.");
+     const currentUser = auth.currentUser;
+     if (!currentUser) {
+         router.push('/login');
+         return;
+     }
+     const uid = currentUser.uid;
      setIsProcessing(true);
      
      const pack = topUpPricing[selectedPack as keyof typeof topUpPricing];
-     const redirectUrl = encodeURIComponent(`${window.location.origin}/dashboard?dodo_purchase_id=${pack.purchaseId}`);
      
-     window.open(`https://checkout.dodopayments.com/buy/${pack.dodoId}?email=${encodeURIComponent(userEmail)}&quantity=1&redirect_url=${redirectUrl}`, '_blank');
-     setIsProcessing(false);
+     await processRazorpayPayment(pack.price * 100, pack.name, async () => {
+         await Promise.all([
+             addCredits(uid, selectedPack),
+             logTransaction(uid, selectedPack, pack.price, pack.name, 'Success')
+         ]);
+         router.push(`/payment-success?plan=${encodeURIComponent(pack.name)}&credits=${selectedPack}&amount=${pack.price}`);
+     });
   };
 
-  const handleSubscribe = async (tierName: string, purchaseId: string, dodoId: string) => {
-     if (!userId) return alert("Please authenticate first.");
-     const redirectUrl = encodeURIComponent(`${window.location.origin}/dashboard?dodo_purchase_id=${purchaseId}`);
-     
-     window.open(`https://checkout.dodopayments.com/buy/${dodoId}?email=${encodeURIComponent(userEmail)}&quantity=1&redirect_url=${redirectUrl}`, '_blank');
+  const PAYMENT_LINKS = {
+     starter: 'https://rzp.io/rzp/Robbfn2c',
+     pro:     'https://rzp.io/rzp/e2h4CpU',
+     ultimate: 'https://rzp.io/rzp/wdhlXpKA',
+  };
+
+  const handlePaymentLink = (tier: 'starter' | 'pro' | 'ultimate') => {
+     const currentUser = auth.currentUser;
+     if (!currentUser) {
+         router.push('/login');
+         return;
+     }
+     const email = currentUser.email || '';
+     const base = PAYMENT_LINKS[tier];
+     const url = email ? `${base}?prefill_email=${encodeURIComponent(email)}` : base;
+     setPaymentStatus('pending');
+     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handleBuyCloudNotes = async () => {
-     if (!userId) return alert("Please authenticate first.");
-     // We borrow the 199 INR Dodo ID as requested to fulfill the transaction securely
-     const redirectUrl = encodeURIComponent(`${window.location.origin}/dashboard?dodo_purchase_id=cloud_vault_expansion`);
-     window.open(`https://checkout.dodopayments.com/buy/${DODO_PRODUCTS.pack_120}?email=${encodeURIComponent(userEmail)}&quantity=1&redirect_url=${redirectUrl}`, '_blank');
+     const currentUser = auth.currentUser;
+     if (!currentUser) {
+         router.push('/login');
+         return;
+     }
+     const uid = currentUser.uid;
+     setIsProcessing(true);
+
+     await processRazorpayPayment(19900, "Cloud Vault Storage", async () => {
+         await Promise.all([
+             unlockCloudVault(uid),
+             logTransaction(uid, 0, 199, "Cloud Vault Storage", 'Success')
+         ]);
+         router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=199`);
+     });
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans w-full py-12 md:py-24 px-6 md:px-8 overflow-x-hidden">
-      <div className="max-w-7xl mx-auto space-y-16 mt-4 md:mt-8">
+    <div className="min-h-screen bg-[#020617] text-white selection:bg-indigo-500/30 selection:text-indigo-200">
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" />
+      
+      {/* Tier Unlocked Modal */}
+      {unlockedTier && (
+         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+            <div className="bg-[#020617] border border-emerald-500/30 w-full max-w-lg rounded-[2rem] p-8 shadow-2xl shadow-emerald-500/20 relative overflow-hidden">
+               <div className="absolute top-0 right-0 w-64 h-64 bg-emerald-500/20 rounded-full blur-[80px] -z-10 pointer-events-none translate-x-1/2 -translate-y-1/2"></div>
+               
+               <div className="flex justify-center mb-6">
+                  <div className="w-20 h-20 bg-emerald-500/10 rounded-full flex items-center justify-center border-2 border-emerald-500/30">
+                     <span className="text-4xl">🎉</span>
+                  </div>
+               </div>
+               
+               <div className="text-center mb-8">
+                  <h2 className="text-3xl font-black text-white mb-2">
+                     {unlockedTier === 'pro' ? 'UPSC Pro' : 'UPSC Ultimate'} Unlocked
+                  </h2>
+                  <p className="text-emerald-400 text-sm font-bold tracking-widest uppercase">System Core Upgraded Successfully</p>
+               </div>
+               
+               <div className="bg-white/5 border border-white/10 rounded-2xl p-5 mb-8 space-y-3">
+                  <p className="text-xs font-black uppercase tracking-widest text-white/50 mb-4">New Capabilities Natively Active:</p>
+                  
+                  {unlockedTier === 'pro' && (
+                     <>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">200 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Premium RAG DB Interface unlocked</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Vision AI Mains Evaluator online</span></div>
+                     </>
+                  )}
+                  {unlockedTier === 'ultimate' && (
+                     <>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">400 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">2 GB Cloud Vault natively assigned</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Private AI Network Tools online</span></div>
+                     </>
+                  )}
+               </div>
+               
+               <button 
+                  onClick={() => setUnlockedTier(null)}
+                  className="w-full py-4 rounded-xl font-black uppercase tracking-widest text-sm bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg transition-all"
+               >
+                  Initialize Subsystems
+               </button>
+            </div>
+         </div>
+      )}
+
+      <div className="max-w-7xl mx-auto space-y-16 mt-4 md:mt-8 px-6 md:px-8">
       <div className="flex justify-between items-center w-full">
-         <Link href="/" className="flex items-center gap-3 hover:opacity-90 transition-opacity">
-            <div className="bg-white border border-slate-200 p-1.5 rounded-xl shadow-sm hidden sm:block">
-               <Image 
-                 src="/logo.jpeg" 
-                 alt="PrepAssist Logo" 
-                 width={130} 
-                 height={40} 
-                 className="object-contain" 
-                 priority
-               />
-            </div>
-            <div className="bg-white border border-slate-200 p-1.5 rounded-xl shadow-sm sm:hidden">
-               <Image 
-                 src="/logo.jpeg" 
-                 alt="PrepAssist Logo" 
-                 width={100} 
-                 height={30} 
-                 className="object-contain" 
-                 priority
-               />
-            </div>
+         <Link href="/" className="flex items-center hover:opacity-90 transition-opacity">
+            <Image 
+               src="/brand-logo.jpeg" 
+               unoptimized
+               alt="PrepAssist Logo" 
+               width={90} 
+               height={26} 
+               className="object-contain hidden sm:block" 
+               priority
+            />
+            <Image 
+               src="/brand-logo.jpeg" 
+               unoptimized
+               alt="PrepAssist Logo" 
+               width={75} 
+               height={22} 
+               className="object-contain sm:hidden" 
+               priority
+            />
          </Link>
          <button onClick={() => router.back()} className="text-slate-500 hover:text-slate-900 font-bold text-sm bg-white px-5 py-2.5 rounded-xl border border-slate-200 transition-all shadow-sm flex items-center gap-2">
             ← Return
          </button>
       </div>
+
+      {/* Payment Status Banner */}
+      {paymentStatus === 'pending' && (
+        <div className="max-w-7xl mx-auto px-6 mt-8">
+          <div className="flex items-center justify-between bg-indigo-500/10 border border-indigo-500/30 rounded-2xl px-5 py-4">
+            <div className="flex items-center gap-3">
+              <div className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse" />
+              <span className="text-indigo-300 text-sm font-bold">Payment page opened in new tab — complete your payment there.</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setPaymentStatus('cancelled')}
+                className="text-rose-400 text-xs font-black uppercase tracking-widest hover:text-rose-300 transition-colors"
+              >Payment cancelled?</button>
+              <button onClick={() => setPaymentStatus('idle')} className="text-white/30 hover:text-white/60 text-xs font-bold transition-colors">✕</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {paymentStatus === 'cancelled' && (
+        <div className="max-w-7xl mx-auto px-6 mt-8">
+          <div className="flex items-center justify-between bg-rose-500/10 border border-rose-500/30 rounded-2xl px-5 py-4">
+            <div className="flex items-center gap-3">
+              <span className="text-2xl">❌</span>
+              <div>
+                <p className="text-rose-300 text-sm font-black">Payment was cancelled.</p>
+                <p className="text-white/40 text-xs font-medium">No amount was deducted. You can try again anytime.</p>
+              </div>
+            </div>
+            <button onClick={() => setPaymentStatus('idle')} className="text-white/30 hover:text-white/60 text-xs font-bold transition-colors">✕ Dismiss</button>
+          </div>
+        </div>
+      )}
+
       {/* Universal Pricing Header */}
       <div className="text-center space-y-4 max-w-3xl mx-auto">
-        <h1 className="text-4xl md:text-5xl font-black text-slate-900 drop-shadow-sm tracking-tight">Supercharge your <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-500 to-sky-500">UPSC Output.</span></h1>
-        <p className="text-lg text-slate-600 font-medium">Access hyper-optimized analysis, unlimited semantic querying, and granular Mains evaluation arrays directly.</p>
+        <h1 className="text-4xl md:text-5xl font-black text-white drop-shadow-sm tracking-tight">Supercharge your <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-500 to-sky-500">UPSC Output.</span></h1>
+        <p className="text-lg text-slate-400 font-medium">Access hyper-optimized analysis, unlimited semantic querying, and granular Mains evaluation arrays directly.</p>
       </div>
 
       {/* Subscription Tier Matrix */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-8">
          {/* Free Tier */}
-         <div className="bg-white border border-slate-200 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
-            <h3 className="text-2xl font-black text-slate-900 mb-2">UPSC Free</h3>
+         <div className="bg-[#0a0f1e] border border-slate-800 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
+            <h3 className="text-2xl font-black text-white mb-2">UPSC Free</h3>
             <p className="text-slate-500 text-sm font-medium h-10">Essential tools to experience the foundational AI architecture.</p>
             <div className="my-8 flex items-baseline gap-1">
-               <span className="text-5xl font-black text-slate-900">₹0</span>
+               <span className="text-5xl font-black text-white">₹0</span>
                <span className="text-slate-500 font-bold">/mo</span>
             </div>
             <ul className="space-y-4 mb-8 flex-1">
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-emerald-500 shrink-0"/> 10 Free AI Credits globally</li>
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-emerald-500 shrink-0"/> Standard News Analytics</li>
-               <li className="flex items-center gap-3 text-slate-400 font-medium text-sm"><Check className="w-5 h-5 text-slate-300 shrink-0"/> Local Notes Tracker (No RAG)</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-emerald-500 shrink-0"/> 10 Free AI Credits globally</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-emerald-500 shrink-0"/> Standard News Analytics</li>
+               <li className="flex items-center gap-3 text-slate-600 font-medium text-sm"><Check className="w-5 h-5 text-slate-800 shrink-0"/> Local Notes Tracker (No RAG)</li>
             </ul>
-            <button disabled className="w-full py-4 rounded-xl font-bold bg-slate-100 text-slate-400 border border-slate-200">Active Default</button>
+            <button 
+               onClick={() => { const u = auth.currentUser; if (!u) router.push('/login'); }}
+               disabled={!!userId}
+               className={`w-full py-4 rounded-xl font-bold border transition-all ${userId ? 'bg-slate-900 text-slate-600 border-slate-800 cursor-not-allowed' : 'bg-white hover:bg-slate-50 text-indigo-600 border-indigo-200 shadow-sm'}`}
+            >
+               {userId ? 'Active Default' : 'Get Started Free'}
+            </button>
+         </div>
+
+         {/* Starter Tier */}
+         <div className="bg-[#0a0f1e] border border-sky-500/30 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
+            <h3 className="text-2xl font-black text-white mb-2">Starter</h3>
+            <p className="text-slate-500 text-sm font-medium h-10">A trial expansion array to test the primary capabilities live.</p>
+            <div className="my-8 flex items-baseline gap-1">
+               <span className="text-5xl font-black text-white">₹1</span>
+               <span className="text-slate-500 font-bold">/mo</span>
+            </div>
+            <ul className="space-y-4 mb-8 flex-1">
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> 20 AI Credits natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Trial Pipeline Execution</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Entry-level Analytics</li>
+            </ul>
+            <button 
+               onClick={() => handlePaymentLink('starter')} 
+               disabled={isProcessing} 
+               className="w-full py-4 rounded-xl font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-lg transition-all disabled:opacity-50"
+            >
+               Unlock Starter
+            </button>
          </div>
 
          {/* Pro Tier */}
-         <div className="bg-white border border-indigo-200 rounded-3xl p-8 flex flex-col relative shadow-xl transform md:-translate-y-4">
+         <div className="bg-[#0a0f1e] border border-indigo-500/30 rounded-3xl p-8 flex flex-col relative shadow-xl transform md:-translate-y-4">
             <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-gradient-to-r from-indigo-500 to-sky-500 text-white text-xs font-black uppercase tracking-widest px-4 py-1.5 rounded-full shadow-md">Most Popular</div>
-            <h3 className="text-2xl font-black text-slate-900 mb-2 flex items-center gap-2"><Star className="w-6 h-6 text-indigo-500 fill-indigo-500"/> UPSC Pro</h3>
-            <p className="text-indigo-600/80 text-sm font-medium h-10">Aggressive extraction logic unlocking the full potential of Semantic AI.</p>
+            <h3 className="text-2xl font-black text-white mb-2 flex items-center gap-2"><Star className="w-6 h-6 text-indigo-500 fill-indigo-500"/> UPSC Pro</h3>
+            <p className="text-indigo-400/80 text-sm font-medium h-10">Aggressive extraction logic unlocking the full potential of Semantic AI.</p>
             <div className="my-8 flex items-baseline gap-1">
-               <span className="text-5xl font-black text-slate-900">₹399</span>
+               <span className="text-5xl font-black text-white">₹399</span>
                <span className="text-slate-500 font-bold">/mo</span>
             </div>
             <ul className="space-y-4 mb-8 flex-1">
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 200 AI Credits natively</li>
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Premium RAG DB Interface</li>
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Vision AI Mains Evaluator Access</li>
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Priority Pipeline Extraction</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 200 AI Credits natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Premium RAG DB Interface</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Vision AI Mains Evaluator Access</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Priority Pipeline Extraction</li>
             </ul>
-            <button onClick={() => handleSubscribe("UPSC Pro", "sub_pro", DODO_PRODUCTS.sub_basic)} className="w-full py-4 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg transition-all">Upgrade to Pro</button>
+            <button 
+               onClick={() => handlePaymentLink('pro')} 
+               disabled={isProcessing} 
+               className="w-full py-4 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg transition-all disabled:opacity-50"
+            >
+               Upgrade to Pro
+            </button>
          </div>
 
          {/* Ultimate Tier */}
-         <div className="bg-white border border-slate-200 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
-            <h3 className="text-2xl font-black text-slate-900 mb-2">Ultimate</h3>
+         <div className="bg-[#0a0f1e] border border-slate-800 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
+            <h3 className="text-2xl font-black text-white mb-2">Ultimate</h3>
             <p className="text-slate-500 text-sm font-medium h-10">Explicit maximum compute limits strictly tailored for extreme intensive preparation.</p>
             <div className="my-8 flex items-baseline gap-1">
-               <span className="text-5xl font-black text-slate-900">₹699</span>
+               <span className="text-5xl font-black text-white">₹699</span>
                <span className="text-slate-500 font-bold">/mo</span>
             </div>
             <ul className="space-y-4 mb-8 flex-1">
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 400 AI Credits natively</li>
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 2 GB Cloud Storage Vault natively</li>
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Dedicated Mentorship Dashboard</li>
-               <li className="flex items-center gap-3 text-slate-700 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Early Access LLM Testing</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 400 AI Credits natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 2 GB Cloud Storage Vault natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Dedicated Mentorship Dashboard</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Early Access LLM Testing</li>
             </ul>
-            <button onClick={() => handleSubscribe("UPSC Ultimate", "sub_ultimate", DODO_PRODUCTS.sub_pro)} className="w-full py-4 rounded-xl font-bold bg-slate-900 hover:bg-slate-800 text-white transition-all">Select Ultimate</button>
+            <button 
+               onClick={() => handlePaymentLink('ultimate')} 
+               disabled={isProcessing} 
+               className="w-full py-4 rounded-xl font-bold bg-white hover:bg-slate-200 text-slate-900 transition-all disabled:opacity-50"
+            >
+               Select Ultimate
+            </button>
          </div>
       </div>
 
       {/* Cloud Storage Expansion */}
-      <div className="max-w-4xl mx-auto mt-16 bg-sky-50 border border-sky-200 rounded-3xl p-8 md:p-12 relative overflow-hidden">
-         <div className="absolute -right-20 -bottom-20 w-80 h-80 bg-sky-200/50 blur-[100px] pointer-events-none z-0"></div>
+      <div className="max-w-4xl mx-auto mt-16 bg-sky-950/20 border border-sky-900/50 rounded-3xl p-8 md:p-12 relative overflow-hidden">
+         <div className="absolute -right-20 -bottom-20 w-80 h-80 bg-sky-500/10 blur-[100px] pointer-events-none z-0"></div>
          <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-10">
             <div className="md:w-2/3 space-y-4">
-               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-100 text-sky-600 text-xs font-black uppercase tracking-widest border border-sky-300">Storage Expansion</div>
-               <h2 className="text-3xl md:text-4xl font-black text-slate-900">PrepAssist Cloud Vault</h2>
-               <p className="text-slate-600 text-sm md:text-base leading-relaxed max-w-xl">
+               <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-500/10 text-sky-400 text-xs font-black uppercase tracking-widest border border-sky-500/30">Storage Expansion</div>
+               <h2 className="text-3xl md:text-4xl font-black text-white">PrepAssist Cloud Vault</h2>
+               <p className="text-slate-400 text-sm md:text-base leading-relaxed max-w-xl">
                   Unlock the full power of native Document Tracking. Bypass the Free Tier restrictions and securely upload up to 1 GB Memory Size of encrypted PDFs directly into your Firebase Cloud Storage container to manage your Curriculum notes eternally.
                </p>
                <ul className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
-                  <li className="flex items-center gap-2 text-slate-700 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> 1 GB Maximum Configurable Size</li>
-                  <li className="flex items-center gap-2 text-slate-700 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Permanent File Lifetime</li>
-                  <li className="flex items-center gap-2 text-slate-700 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Zero Data Archiving</li>
-                  <li className="flex items-center gap-2 text-slate-700 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Memory-Weight Analytics</li>
+                  <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> 1 GB Maximum Configurable Size</li>
+                  <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Permanent File Lifetime</li>
+                  <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Zero Data Archiving</li>
+                  <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Memory-Weight Analytics</li>
                </ul>
             </div>
             
-            <div className="md:w-1/3 w-full bg-white p-8 rounded-3xl border border-slate-200 shadow-xl flex flex-col items-center">
-               <div className="text-slate-400 text-sm font-black uppercase tracking-widest mb-2">Monthly Fee</div>
+            <div className="md:w-1/3 w-full bg-[#020617] p-8 rounded-3xl border border-slate-800 shadow-xl flex flex-col items-center">
+               <div className="text-slate-500 text-sm font-black uppercase tracking-widest mb-2">Monthly Fee</div>
                <div className="flex items-baseline gap-1 mb-6">
-                  <span className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-br from-sky-500 to-indigo-500">₹199</span>
+                  <span className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-br from-sky-400 to-indigo-400">₹199</span>
                </div>
-               <button onClick={handleBuyCloudNotes} className="w-full py-4 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl shadow-lg transition-all">
-                  Unlock Cloud Vault
+               <button onClick={handleBuyCloudNotes} disabled={isProcessing} className="w-full py-4 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl shadow-lg transition-all disabled:opacity-50">
+                  {isProcessing ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : 'Unlock Cloud Vault'}
                </button>
             </div>
          </div>
       </div>
 
       {/* Credit Packs Top-up Matrix */}
-      <div className="mt-16 bg-white border border-slate-200 shadow-sm rounded-3xl p-10 flex flex-col md:flex-row items-center justify-between gap-10">
+      <div className="mt-16 bg-[#0a0f1e] border border-slate-800 shadow-sm rounded-3xl p-10 flex flex-col md:flex-row items-center justify-between gap-10">
          <div className="md:w-1/2 space-y-4">
-            <h2 className="text-3xl font-black text-slate-900 flex items-center gap-3"><CreditCard className="w-8 h-8 text-emerald-500"/> Instant Credit Top-ups</h2>
-            <p className="text-slate-500 text-sm max-w-md">Depleted your monthly credits but don't want to natively expand your tier limits? Buy instant non-expiring AI Credit bundles explicitly for one-off extraction workloads.</p>
+            <h2 className="text-3xl font-black text-white flex items-center gap-3"><CreditCard className="w-8 h-8 text-emerald-500"/> Instant Credit Top-ups</h2>
+            <p className="text-slate-400 text-sm max-w-md">Depleted your monthly credits but don't want to natively expand your tier limits? Buy instant non-expiring AI Credit bundles explicitly for one-off extraction workloads.</p>
          </div>
-         <div className="md:w-1/2 w-full bg-slate-50 rounded-2xl p-6 border border-slate-200">
+         <div className="md:w-1/2 w-full bg-[#020617] rounded-2xl p-6 border border-slate-800">
             <div className="flex gap-2 mb-6 overflow-x-auto pb-2 custom-scrollbar">
-               {[40, 100, 260].map(amt => (
+               {[1, 40, 100, 260].map(amt => (
                   <button 
                      key={amt} 
                      onClick={() => setSelectedPack(amt)}
@@ -221,7 +451,7 @@ function PricingContent() {
                   disabled={isProcessing}
                   className="px-8 py-4 bg-emerald-500 hover:bg-emerald-400 text-white rounded-xl font-bold font-sans shadow-lg transition-all flex items-center gap-2 disabled:opacity-50"
                >
-                  {isProcessing ? <Loader2 className="w-5 h-5 animate-spin"/> : "Purchase Pack"}
+                  {isProcessing ? <Loader2 className="w-5 h-5 animate-spin"/> : 'Purchase Pack'}
                </button>
             </div>
          </div>
@@ -311,7 +541,7 @@ function PricingContent() {
 
 export default function PricingPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen p-8 text-center text-white/50 pt-32 font-bold animate-pulse">Loading Dodo Payments Ledger...</div>}>
+    <Suspense fallback={<div className="min-h-screen p-8 text-center text-white/50 pt-32 font-bold animate-pulse">Loading Ledger...</div>}>
       <PricingContent />
     </Suspense>
   );

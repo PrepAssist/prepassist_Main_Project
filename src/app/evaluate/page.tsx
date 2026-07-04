@@ -4,15 +4,17 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, FileText, AlertCircle, Loader2, ArrowUpCircle, PenTool, Lightbulb, Flame, Award, BookOpen, Clock, RotateCcw, Image as ImageIcon, Check, XCircle } from "lucide-react";
-import { useAuth } from "@/lib/useAuth";
+import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { fetchMainsQuestionById } from "@/lib/mains-questions";
+import { evaluateMainsAPI } from "@/lib/api";
+import { db } from "@/lib/firebase";
+import { doc, onSnapshot } from "firebase/firestore";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 
 function MainsEvaluationContent() {
   const searchParams = useSearchParams();
-  const { user, loading: authLoading } = useAuth();
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [inputType, setInputType] = useState<"text" | "upload">("upload");
   const [wordLimit, setWordLimit] = useState<number>(250);
@@ -26,33 +28,62 @@ function MainsEvaluationContent() {
   
   const [question, setQuestion] = useState("");
   const [isEvaluating, setIsEvaluating] = useState(false);
+  const [simulatedProgress, setSimulatedProgress] = useState(0);
   const [result, setResult] = useState<any>(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
 
-  useEffect(() => {
-     if (user) setUserId(user.uid);
-  }, [user]);
+  const [history, setHistory] = useState<any[]>([]);
 
   useEffect(() => {
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+          setUserId(user.uid);
+          
+          const { db } = await import("@/lib/firebase");
+          const { collection, query, orderBy, onSnapshot, limit } = await import("firebase/firestore");
+          
+          const q = query(
+            collection(db, "users", user.uid, "evaluations"),
+            orderBy("createdAt", "desc"),
+            limit(10)
+          );
+          
+          const unsubscribe = onSnapshot(q, (snapshot) => {
+             const syncedHistory = snapshot.docs.map(doc => {
+               const data = doc.data();
+               const maxScore = data.maxScore || 100;
+               const totalScore = data.totalScore || 0;
+               const percent = Math.round((totalScore / maxScore) * 100);
+               return {
+                 id: doc.id,
+                 title: data.question || "General Essay Evaluation",
+                 score: percent,
+                 limit: data.wordCount || 250,
+                 date: new Date(data.createdAt).toISOString().split('T')[0],
+                 time: new Date(data.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
+                 type: data.imageUri ? "upload" : "text"
+               };
+             });
+             setHistory(syncedHistory);
+          });
+          
+          return () => unsubscribe();
+        }
+     };
+     initAuth();
+
+     // Natively extract routed Core Question via dynamic ID references securely to bypass Raw String URI crashes
      const mainsId = searchParams.get('mains_id');
      if (mainsId) {
         fetchMainsQuestionById(mainsId).then(data => {
            if (data) {
               setQuestion(data.questionText);
-              // Option: Disable word-count toggles slightly? We leave them active so students choose their limit independently. 
            }
         });
      }
   }, [searchParams]);
-
-  // Mock History
-  const [history, setHistory] = useState([
-    { id: 1, title: "Federalism and Governance", score: 68, limit: 250, date: "2026-03-27", time: "14:30 PM", type: "upload" },
-    { id: 2, title: "Impact of Climate Change on Agriculture", score: 75, limit: 300, date: "2026-03-25", time: "09:15 AM", type: "text" },
-    { id: 3, title: "Judicial Activism in India", score: 82, limit: 1000, date: "2026-03-21", time: "18:45 PM", type: "upload" },
-    { id: 4, title: "Economic Reforms of 1991", score: 55, limit: 200, date: "2026-03-18", time: "10:00 AM", type: "text" },
-  ]);
 
   const displayedHistory = showAllHistory ? history : history.slice(0, 2);
 
@@ -121,13 +152,24 @@ function MainsEvaluationContent() {
     }
 
     setIsEvaluating(true);
+    setSimulatedProgress(0);
     setResult(null);
+
+    const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+    const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        if (data.progress !== undefined) setSimulatedProgress(data.progress);
+      }
+    });
 
     try {
       await deductCredit(userId, 3, "UPSC Mains Answer Evaluation");
-    } catch (creditErr: any) {
-      setIsEvaluating(false);
-      if (creditErr.message === "INSUFFICIENT_CREDITS") {
+    } catch (err: any) {
+      unsubscribe();
+      setSimulatedProgress(100);
+      setTimeout(() => setIsEvaluating(false), 500);
+      if (err.message === "INSUFFICIENT_CREDITS") {
          setInsufficientCredits(true);
       } else {
          alert("Ledger validation failed natively.");
@@ -136,41 +178,65 @@ function MainsEvaluationContent() {
     }
 
     try {
-      const response = await fetch("/api/evaluate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ 
-          imageBase64: inputType === "upload" ? preview : undefined,
+      const data = await evaluateMainsAPI({ 
+          imageBase64: inputType === "upload" && preview ? preview : undefined,
           answerText: inputType === "text" ? answerText : undefined,
-          questionContext: question,
+          questionContext: question.trim() || "General Essay/Answer",
           wordLimit: wordLimit,
           includeNotes: includeNotes,
-          includeCurrentAffairs: includeCurrentAffairs
-        })
+          includeCurrentAffairs: includeCurrentAffairs,
+          jobId
       });
       
-      const data = await response.json();
+      unsubscribe();
+      setSimulatedProgress(100);
 
-      if (!response.ok || data.error) {
+      if (data.error) {
          throw new Error(data.error || "Failed to process evaluation. Please try again.");
       }
 
       setResult(data);
+      const { db } = await import("@/lib/firebase");
+      const { setDoc, doc } = await import("firebase/firestore");
       
-      setHistory(prev => [{
-        id: Date.now(),
-        title: question || "General Essay Evaluation",
-        score: data.score || 0,
-        limit: wordLimit,
-        date: new Date().toISOString().split('T')[0],
-        time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}),
-        type: inputType
-      }, ...prev]);
-
+      const evalId = Date.now().toString(36) + Math.random().toString(36).slice(2, 9);
+      const isEssay = wordLimit >= 1000;
+      const maxScore = isEssay ? 125 : 15;
+      const apiTotal = Number(data.score) || 65;
+      const totalScore = Math.round((apiTotal / 100) * maxScore * 10) / 10;
+      
+      const feedback: string[] = [];
+      if (data.examinerRemark) feedback.push(`Examiner remark: ${data.examinerRemark}`);
+      if (data.detailedFeedback) {
+          Object.entries(data.detailedFeedback).forEach(([k, v]) => feedback.push(`${k}: ${v}`));
+      }
+      
+      const modelAnswerHint = [data.rewrittenIntro, data.rewrittenConclusion].filter(Boolean).join("\n\n");
+      
+      await setDoc(doc(db, "users", userId, "evaluations", evalId), {
+         id: evalId,
+         createdAt: Date.now(),
+         question: question || "General Essay Evaluation",
+         imageUri: inputType === "upload" ? "uploaded" : null,
+         paper: isEssay ? "Essay" : "GS-2",
+         wordCount: wordLimit,
+         scores: {
+            structure: data.rubricScores?.structure || 0,
+            content: data.rubricScores?.content || 0,
+            relevance: data.rubricScores?.relevance || 0,
+            presentation: data.rubricScores?.presentation || 0,
+            valueAddition: data.rubricScores?.valueAddition || 0
+         },
+         totalScore,
+         maxScore,
+         feedback: feedback.length ? feedback : ["The model returned no detailed feedback."],
+         modelAnswerHint: modelAnswerHint || "Open with a vignette, weave 3 dimensions, close with a forward path."
+      });
     } catch (error) {
       console.error(error);
       alert("Failed to evaluate. Please try again.");
     } finally {
+      clearInterval(window.evalProgressInterval);
       setIsEvaluating(false);
     }
   };
@@ -386,7 +452,11 @@ function MainsEvaluationContent() {
                 exit={{ opacity: 0 }}
                 className="flex flex-col items-center justify-center py-24 rounded-3xl border border-[#F97316]/20 bg-[#FDF4ED] shadow-inner"
                 >
-                <div className="w-32 h-32 rounded-full border-[4px] border-[#F97316]/20 border-t-[#F97316] animate-spin mb-8 shadow-md" />
+                <div className="w-full max-w-md bg-[#F97316]/20 h-4 rounded-full overflow-hidden mb-8 border border-[#F97316]/30">
+                    <div className="bg-[#F97316] h-full transition-all duration-300 ease-out flex items-center justify-end px-2" style={{ width: `${Math.max(5, simulatedProgress)}%` }}>
+                       <span className="text-[10px] font-black text-white">{Math.round(simulatedProgress)}%</span>
+                    </div>
+                </div>
                 <p className="text-3xl font-serif font-black text-[#F97316] mb-4 animate-pulse">Running Multi-Modal Analysis...</p>
                 <p className="text-[#8B5A2B] text-center font-bold max-w-[500px] leading-relaxed">
                     Computing UPSC rubrics across Structure, Arguments, and Presentation. 

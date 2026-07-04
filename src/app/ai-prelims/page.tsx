@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle2, XCircle, ChevronRight, Loader2, Target, Activity, Zap, Sparkles } from "lucide-react";
 import { saveQuizResult } from "@/lib/quiz";
 import { useRouter } from "next/navigation";
+import { doc, onSnapshot } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 interface QuizOption {
   id: string;
@@ -40,6 +42,7 @@ export default function AIPrelimsEngine() {
   const [isCloseModalOpen, setIsCloseModalOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [abortController, setAbortController] = useState<AbortController | null>(null);
+  const [simulatedProgress, setSimulatedProgress] = useState(0);
   
   // Quiz Session State
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -147,12 +150,24 @@ export default function AIPrelimsEngine() {
      const t0 = performance.now();
      
      try {
+       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+       setSimulatedProgress(0);
+       
+       const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+          if (docSnap.exists()) {
+             const data = docSnap.data();
+             if (data.progress !== undefined) setSimulatedProgress(data.progress);
+          }
+       });
+
        const res = await fetch("/api/quiz/generate-ai", {
          method: "POST",
          headers: { "Content-Type": "application/json" },
-         body: JSON.stringify({ topic, difficulty, numQuestions, language: selectedLanguage }),
+         body: JSON.stringify({ topic, difficulty, numQuestions, language: selectedLanguage, job_id: jobId }),
          signal: controller.signal
        });
+       
+       unsubscribe();
        
        if (!res.ok) throw new Error(await res.text());
        
@@ -171,9 +186,11 @@ export default function AIPrelimsEngine() {
        const t1 = performance.now();
        const timeTaken = ((t1 - t0) / 1000).toFixed(1);
        setSuccessMessage(`AI Generation Complete: ${results.length} questions forged natively in ${timeTaken} seconds.`);
+       setSimulatedProgress(100);
        setTimeout(() => setSuccessMessage(null), 5000);
        
      } catch (err: any) {
+       setSimulatedProgress(100);
        if (err.name === 'AbortError') console.log("User violently terminated the Generation Loop.");
        else alert("CRASH LOG: " + err.message);
      } finally {

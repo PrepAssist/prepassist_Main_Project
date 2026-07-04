@@ -20,17 +20,16 @@ export default function Home() {
       {/* Ultra-Premium Navigation */}
       <nav className="fixed w-full z-50 top-0 border-b border-slate-200/60 bg-white/80 backdrop-blur-3xl transition-all duration-300">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 group">
-             <div className="bg-white border border-slate-200 p-1.5 rounded-xl group-hover:bg-slate-50 transition-colors shadow-sm">
-               <Image 
-                 src="/logo.jpeg" 
-                 alt="PrepAssist Logo" 
-                 width={130} 
-                 height={40} 
-                 className="object-contain" 
-                 priority
-               />
-             </div>
+          <Link href="/" className="flex items-center group">
+             <Image 
+               src="/brand-logo.jpeg" 
+               alt="PrepAssist Logo" 
+               width={90} 
+               height={26} 
+               className="object-contain group-hover:opacity-90 transition-opacity" 
+               unoptimized
+               priority
+             />
           </Link>
           <div className="hidden md:flex items-center gap-8 text-sm font-semibold tracking-wide">
             <a href="#platform" className="text-slate-600 hover:text-indigo-600 transition-colors">The Platform</a>
@@ -116,14 +115,14 @@ export default function Home() {
 
 
         {/* Brand Banner */}
-        <section className="w-full py-16 border-y border-slate-200 flex flex-col items-center justify-center text-center -mt-10 mb-32 bg-white">
+        <section className="w-full py-16 flex flex-col items-center justify-center text-center -mt-10 mb-32">
             <p className="text-sm font-black uppercase tracking-widest text-slate-400 mb-8">Trusted by serious UPSC Aspirants & Rankers</p>
             <div className="flex flex-wrap items-center justify-center gap-8 md:gap-16 opacity-60">
-               <ShieldCheck className="w-8 h-8 text-slate-400" />
-               <Network className="w-8 h-8 text-slate-400" />
-               <BrainCircuit className="w-8 h-8 text-slate-400" />
-               <Target className="w-8 h-8 text-slate-400" />
-               <Database className="w-8 h-8 text-slate-400" />
+               <ShieldCheck className="w-12 h-12 text-slate-400" />
+               <Network className="w-12 h-12 text-slate-400" />
+               <BrainCircuit className="w-12 h-12 text-slate-400" />
+               <Target className="w-12 h-12 text-slate-400" />
+               <Database className="w-12 h-12 text-slate-400" />
             </div>
         </section>
 
@@ -151,6 +150,7 @@ export default function Home() {
                         alt="PrepAssist RAG AI Pipeline Architecture diagram" 
                         fill 
                         className="object-contain p-2" 
+                        unoptimized
                     />
                  </div>
               </div>
@@ -228,6 +228,7 @@ export default function Home() {
          <div className="max-w-7xl mx-auto px-6 mt-32 flex flex-col md:flex-row items-center justify-between border-t border-slate-200 pt-8 text-sm font-semibold text-slate-500">
             <p>© {currentYear} PrepAssist Cloud. All architecture reserved.</p>
             <div className="flex items-center gap-6 mt-4 md:mt-0">
+                <a href="/support" target="_blank" rel="noopener noreferrer" className="hover:text-slate-800 cursor-pointer transition-colors">Support</a>
                 <Link href="/privacy" className="hover:text-slate-800 cursor-pointer transition-colors">Privacy Policy</Link>
                 <Link href="/terms" className="hover:text-slate-800 cursor-pointer transition-colors">Terms of Service</Link>
                 <Link href="/admin/login" className="hover:text-indigo-600 transition-colors">Admin Gateway</Link>

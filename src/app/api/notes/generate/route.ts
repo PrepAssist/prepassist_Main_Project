@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { generateUPSCIdentity } from "@/lib/ai/google-embeddings";
-
 
 
 export async function POST(req: Request) {
@@ -23,7 +21,8 @@ export async function POST(req: Request) {
     // --- PHASE 1 & 2: RAG EMBEDDING & RETRIEVAL ---
     let contextPassages = "";
     try {
-       // 1. Generate Semantic Embedding Vector of the User's Topic
+       // 1. Generate Semantic Embedding Vector of the User's Topic using Google Embeddings
+       const { generateUPSCIdentity } = await import('@/lib/ai/google-embeddings');
        const queryVector = await generateUPSCIdentity(topic);
        
        // 2. Perform Pinecone Similarity Search
@@ -35,15 +34,13 @@ export async function POST(req: Request) {
           includeMetadata: true
        });
        
-       const matches = (searchResults.matches || []).filter((m: any) => (m.score || 0) >= 0.60);
+       const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.60);
        if (matches && matches.length > 0) {
-           contextPassages = matches.map((d: any) => d.metadata?.content).join("\n\n---\n\n");
+          contextPassages = matches.map((d: any) => d.metadata?.content).join("\n\n---\n\n");
        }
     } catch (e) {
-       console.warn("Pinecone RAG Context Extraction Pipeline failed. Defaulting to Generative Fallback.");
+       console.warn("RAG Context Extraction Pipeline failed. Defaulting to Generative Fallback.");
     }
-
-
 
     // --- PHASE 3: AUGMENTED GENERATION ---
     const prompt = `You are an elite UPSC Civil Services Mentor natively aggregating multiple data vectors simultaneously.

@@ -1,84 +1,46 @@
 import { NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
-// Native Fallback Engine Initialization
-const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
-const genAI = new GoogleGenerativeAI(apiKey);
-
-async function executeWithResilience<T>(fn: () => Promise<T>, label: string, retries = 3): Promise<T> {
-   try {
-      return await fn();
-   } catch (error: any) {
-      if (error?.message?.includes("429") || error?.status === 429) {
-         console.warn(`[${label}] Rate Limited. Initializing 4s passive cool-down...`);
-         await new Promise(r => setTimeout(r, 4000));
-         return await fn();
-      }
-      throw error;
-   }
-}
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 export async function POST(req: Request) {
   try {
     const { sentence } = await req.json();
 
     if (!sentence) {
-      return NextResponse.json({ error: 'Sentence is vital for extraction.' }, { status: 400 });
+      return NextResponse.json({ error: 'Sentence not provided.' }, { status: 400 });
     }
 
-    if (!apiKey) {
-      return NextResponse.json({ error: 'Native Google API Credentials missing for fallback generator.' }, { status: 500 });
-    }
-
-    const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-    const extractionPrompt = `
-      You are a strict UPSC Professor. I have a sentence extracted from a document. 
-      Analyze this sentence strictly from the UPSC Civil Services perspective: "${sentence}"
-      
-      Extract and generate exactly the following JSON keys:
-      {
-        "subject": "GS Paper 1/2/3/4 + Specific Subject",
-        "deep_dive": "Historical context, core definitions, and conceptual deep dive (200 words)",
-        "current_affairs": "Recent relevant current affairs/news related to this topic (100 words)",
-        "prelims_practice": "1 MCQ strictly for UPSC Prelims style with 4 options and correct answer",
-        "history": "Historical importance or legacy of this topic",
-        "references": "Laxmikanth / Spectrum / NCERT Book references"
-      }
-      
-      Output ONLY raw parseable JSON without any markdown formatting or codeblocks.
-    `;
-
-    const result = await executeWithResilience(() => model.generateContent(extractionPrompt), "Query Synthesis");
-    const responseText = result.response.text().trim().replace(/^```json\s*/, '').replace(/```\s*$/, '');
+    // Forward the request to the new Python API Workflow Architecture
+    const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ;
     
-    let generatedPackage;
-    try {
-      generatedPackage = JSON.parse(responseText);
-    } catch (parseError) {
-      console.error('JSON Mapping Error in Fallback:', responseText);
-       // Simple regex extraction if JSON fails
-       const extractKey = (key: string) => {
-         const match = responseText.match(new RegExp(`"${key}"\\s*:\\s*"([^"]+)"`, 'i'));
-         return match ? match[1] : "Natively synthesized data unavailable.";
-       };
-       generatedPackage = {
-         subject: extractKey("subject"),
-         deep_dive: extractKey("deep_dive"),
-         current_affairs: extractKey("current_affairs"),
-         prelims_practice: extractKey("prelims_practice"),
-         history: extractKey("history"),
-         references: extractKey("references")
-       };
-    }
+    // Extract the authorization header to pass the Firebase token downstream
+    const authHeader = req.headers.get('authorization') || req.headers.get('Authorization');
 
-    return NextResponse.json({
-      match: false,
-      similarity: 0,
-      ...generatedPackage
+    const response = await fetch(`${API_BASE_URL}/xray/query`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": authHeader || ""
+        },
+        body: JSON.stringify({ sentence }),
+        cache: "no-store"
     });
 
+    if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        console.error("Python X-Ray API Failed:", errorData);
+        return NextResponse.json(
+            { error: errorData.detail || 'Python X-Ray Engine Failure' }, 
+            { status: response.status }
+        );
+    }
+
+    const data = await response.json();
+    return NextResponse.json(data);
+
   } catch (error: any) {
-    console.error('Final Generation Node Failure:', error);
-    return NextResponse.json({ error: 'Deep Synthesis Engine reached fatal execution state.' }, { status: 500 });
+    console.error('X-Ray API Error:', error);
+    return NextResponse.json({ error: 'Internal X-Ray Engine Proxy Failure' }, { status: 500 });
   }
 }

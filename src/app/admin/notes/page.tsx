@@ -26,10 +26,6 @@ export default function NotesStagingTriageCMS() {
    // Triage Modal
    const [reviewNote, setReviewNote] = useState<CloudNoteModel | null>(null);
 
-   useEffect(() => {
-      fetchStagedNotes();
-   }, []);
-
    const fetchStagedNotes = async () => {
       setIsLoading(true);
       try {
@@ -45,6 +41,10 @@ export default function NotesStagingTriageCMS() {
       }
       setIsLoading(false);
    };
+
+   useEffect(() => {
+      fetchStagedNotes();
+   }, []);
 
    const openTriageModal = (n: CloudNoteModel) => {
       setReviewNote(n);

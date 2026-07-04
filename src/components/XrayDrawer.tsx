@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { X, Network, Globe, Target, Loader2 } from "lucide-react";
 
 import { BookOpen, BookText } from "lucide-react";
+import { getAuth } from "firebase/auth";
+import { app } from "@/lib/firebase";
 
 interface XrayData {
   match: boolean;
@@ -46,9 +48,16 @@ export default function XrayDrawer({
     setIsSearching(true);
     setXrayData(null);
     try {
+      const auth = getAuth(app);
+      const token = await auth.currentUser?.getIdToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      
       const response = await fetch('/api/xray-query', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ sentence: targetSentence })
       });
       const data = await response.json();
@@ -98,7 +107,7 @@ export default function XrayDrawer({
              <div className="p-6 bg-indigo-900 text-white">
                 <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-2 block">Target Sequence</span>
                 <p className="text-indigo-50 font-serif leading-relaxed line-clamp-3">
-                  "{targetSentence}"
+                  &quot;{targetSentence}&quot;
                 </p>
              </div>
 
@@ -150,7 +159,11 @@ export default function XrayDrawer({
                   </div>
                 ) : xrayData ? (
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-                    {activeTab === "DEEP" && (
+                    {xrayData.error ? (
+                       <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-200">
+                          <p className="font-bold text-sm">Error: {xrayData.error}</p>
+                       </div>
+                    ) : activeTab === "DEEP" && (
                       <div>
                          <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest border-b pb-2 mb-4">Constitutional Implications</h3>
                          <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{xrayData.deep_dive}</p>
@@ -189,18 +202,20 @@ export default function XrayDrawer({
                       </div>
                     )}
                     
+                    {/* 
                     <div className="mt-8 flex items-center justify-between text-[10px] font-black tracking-widest uppercase text-slate-400 border-t pt-4">
                       <span>Source Identity Mechanism</span>
                       {xrayData.match ? (
                         <span className="text-emerald-500 bg-emerald-50 px-2 py-1 rounded-md border border-emerald-100 flex items-center gap-1">
-                          {((xrayData.similarity || 0) * 100).toFixed(1)}% PgVector Match
+                          {((xrayData.similarity || 0) * 100).toFixed(1)}% Match
                         </span>
                       ) : (
                         <span className="text-fuchsia-500 bg-fuchsia-50 px-2 py-1 rounded-md border border-fuchsia-100 flex items-center gap-1">
-                          Gemini 1.5 Synthesis Matrix
+                          Synthesis Matrix
                         </span>
                       )}
                     </div>
+                    */}
                   </motion.div>
                 ) : null}
              </div>

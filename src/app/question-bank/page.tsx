@@ -5,12 +5,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import { fetchQuestions, Question } from "@/lib/questions";
 import { formatUPSC } from "@/lib/formatUPSC";
 import { Loader2, ListChecks, ChevronRight, ChevronLeft, CheckCircle2, XCircle, FileText, BrainCircuit, Lock } from "lucide-react";
-import { useAuth } from "@/lib/useAuth";
+import { getCurrentUser } from "@/lib/auth";
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
 
 export default function UserQuestionBank() {
-  const { user, loading: authLoading } = useAuth();
   const [questions, setQuestions] = useState<Question[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -24,12 +23,8 @@ export default function UserQuestionBank() {
   const [isLockedOut, setIsLockedOut] = useState<boolean>(false);
   const [activeLanguage, setActiveLanguage] = useState<"English" | "Hindi">("English");
 
-  useEffect(() => {
-    loadLibrary(activeLanguage);
-    if (!authLoading && user) initializeUser();
-  }, [activeLanguage, user, authLoading]);
-
   const initializeUser = async () => {
+     const user = await getCurrentUser();
      if (user) {
         setUserId(user.uid);
         try {
@@ -58,6 +53,11 @@ export default function UserQuestionBank() {
     setSelectedOption(null);
     setIsRevealed(false);
   };
+
+  useEffect(() => {
+    loadLibrary(activeLanguage);
+    initializeUser();
+  }, [activeLanguage]);
 
   const handleSelect = (option: string) => {
      if (isRevealed) return;

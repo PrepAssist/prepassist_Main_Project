@@ -1,19 +1,19 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAuth } from "@/lib/useAuth";
+import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { User, Mail, Shield, Zap, Edit3, Loader2, Key } from "lucide-react";
 import { motion } from "framer-motion";
 
 export default function AccountSettingsPage() {
-   const { user, loading: authLoading } = useAuth();
    const [profile, setProfile] = useState<any>(null);
    const [loading, setLoading] = useState(true);
 
    useEffect(() => {
       const getProfile = async () => {
+         const user = await getCurrentUser();
          if (user) {
             const docSnap = await getDoc(doc(db, "users", user.uid));
             setProfile({
@@ -24,11 +24,10 @@ export default function AccountSettingsPage() {
                tier: docSnap.exists() ? docSnap.data().tier : 'free',
             });
          }
-         if (!authLoading) setLoading(false);
+         setLoading(false);
       };
       getProfile();
-   }, [user, authLoading]);
-
+   }, []);
 
    if (loading) return (
      <div className="min-h-[60vh] flex flex-col items-center justify-center text-white/50 space-y-4">
@@ -93,7 +92,7 @@ export default function AccountSettingsPage() {
                      <div className="flex items-center justify-between p-4 bg-[#020617]/50 border border-white/5 rounded-2xl">
                         <div>
                            <h4 className="font-bold text-white/90">Identity Protection</h4>
-                           <p className="text-xs text-white/40 mt-1">Your password is encrypted deeply matching Firebase Core security hashes.</p>
+                           <p className="text-xs text-white/40 mt-1">Your password is encrypted deeply matching Firebase Auth core security hashes.</p>
                         </div>
                         <button disabled className="px-6 py-2.5 bg-white/5 hover:bg-white/10 text-white rounded-xl text-sm font-bold transition-colors disabled:opacity-50">Locked</button>
                      </div>

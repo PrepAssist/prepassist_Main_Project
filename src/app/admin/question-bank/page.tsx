@@ -3,41 +3,52 @@
 import { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Database, Plus, Save, Loader2, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, XCircle, FileType, CheckCircle, Trash2 } from "lucide-react";
-import { addQuestion, bulkAddQuestions, fetchQuestions, deleteQuestion, Question } from "@/lib/questions";
+import { addQuestion, bulkAddQuestions, fetchQuestions, subscribeQuestions, deleteQuestion, Question } from "@/lib/questions";
 import { formatUPSC } from "@/lib/formatUPSC";
 
-// Simple Javascript CSV Parser to avoid external dependencies. Supports quotes containing commas.
+// Universal CSV Parser: Automatically detects commas, semicolons, or tabs
 function parseCSV(text: string): string[][] {
+  const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+  if (lines.length === 0) return [];
+
+  // Heuristic: Check first line for most common delimiter
+  const delimiters = [",", ";", "\t"];
+  let bestDelimiter = ",";
+  let maxCols = 0;
+
+  delimiters.forEach(d => {
+    const cols = lines[0].split(d).length;
+    if (cols > maxCols) {
+      maxCols = cols;
+      bestDelimiter = d;
+    }
+  });
+
   const result: string[][] = [];
-  let row: string[] = [];
-  let token = "";
-  let inQuotes = false;
-  
-  for (let i = 0; i < text.length; i++) {
-     const c = text[i];
-     if (c === '"') {
-        if (inQuotes && text[i+1] === '"') {
-           token += '"'; i++; // escaped quote
-        } else {
-           inQuotes = !inQuotes;
-        }
-     } else if (c === ',' && !inQuotes) {
-        row.push(token.trim());
-        token = "";
-     } else if ((c === '\n' || c === '\r') && !inQuotes) {
-        if (c === '\r' && text[i+1] === '\n') i++; // windows newline skip
-        row.push(token.trim());
-        if (row.some(t => t.length > 0)) result.push(row); // only push non-empty rows
-        row = [];
-        token = "";
-     } else {
-        token += c;
-     }
-  }
-  if (token || row.length > 0) {
-     row.push(token.trim());
-     if (row.some(t => t.length > 0)) result.push(row);
-  }
+  lines.forEach(line => {
+    const row: string[] = [];
+    let token = "";
+    let inQuotes = false;
+    
+    for (let i = 0; i < line.length; i++) {
+       const c = line[i];
+       if (c === '"') {
+          if (inQuotes && line[i+1] === '"') {
+             token += '"'; i++;
+          } else {
+             inQuotes = !inQuotes;
+          }
+       } else if (c === bestDelimiter && !inQuotes) {
+          row.push(token.trim());
+          token = "";
+       } else {
+          token += c;
+       }
+    }
+    row.push(token.trim());
+    if (row.some(t => t.length > 0)) result.push(row);
+  });
+
   return result;
 }
 
@@ -68,14 +79,14 @@ export default function QuestionBankAdmin() {
   const [recentQuestions, setRecentQuestions] = useState<Question[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  useEffect(() => { loadQuestions(adminLanguage); }, [adminLanguage]);
-
-  const loadQuestions = async (lang: string) => {
+  useEffect(() => {
     setIsLoading(true);
-    const data = await fetchQuestions(10, lang);
-    setRecentQuestions(data);
-    setIsLoading(false);
-  };
+    const unsubscribe = subscribeQuestions(10, adminLanguage, (data) => {
+       setRecentQuestions(data);
+       setIsLoading(false);
+    });
+    return () => unsubscribe();
+  }, [adminLanguage]);
 
   const handleManualPublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +97,6 @@ export default function QuestionBankAdmin() {
       await addQuestion({ language: adminLanguage, question, optionA, optionB, optionC, optionD, correctAnswer, explanation });
       setSuccess(true);
       setQuestion(""); setOptionA(""); setOptionB(""); setOptionC(""); setOptionD(""); setExplanation("");
-      loadQuestions(adminLanguage);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err) {
       alert("Failed to inject Question into Firebase.");
@@ -157,7 +167,6 @@ export default function QuestionBankAdmin() {
         setParsedInvalid([]);
         setBulkFile(null);
         if (fileInputRef.current) fileInputRef.current.value = "";
-        loadQuestions(adminLanguage);
         alert("SUCCESS: Injected exactly " + parsedValid.length + " secure Questions into the Database array!");
         setTimeout(() => setSuccess(false), 3000);
      } catch (error: any) {
@@ -172,7 +181,6 @@ export default function QuestionBankAdmin() {
      try {
         await deleteQuestion(id);
         alert(`Successfully deleted target payload natively.`);
-        loadQuestions(adminLanguage);
      } catch (err: any) {
         alert("CRASH LOG: " + err.message);
      }
