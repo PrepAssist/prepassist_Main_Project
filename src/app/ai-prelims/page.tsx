@@ -308,12 +308,12 @@ export default function AIPrelimsEngine() {
                 {/* Number of Extractions */}
                 <div className="mb-10 relative z-10 text-left">
                    <label className="block text-sm font-black uppercase tracking-widest text-white/50 mb-3">Generation Array Size</label>
-                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                      {[5, 10, 15, 20].map(num => (
+                   <div className="grid grid-cols-3 lg:grid-cols-6 gap-4">
+                      {[5, 10, 15, 20, 50, 100].map(num => (
                          <button
                             key={num}
                             onClick={() => setNumQuestions(num)}
-                            className={`py-4 px-6 rounded-2xl font-black text-lg border-2 transition-all ${numQuestions === num ? 'bg-indigo-500 text-white shadow-[0_0_20px_rgba(99,102,241,0.3)] border-indigo-400' : 'bg-white/5 border-white/10 text-white/50 hover:bg-indigo-500/10 hover:text-indigo-300'}`}
+                            className={`py-4 px-2 rounded-2xl font-black md:text-lg border-2 transition-all ${numQuestions === num ? 'bg-indigo-500 text-white shadow-[0_0_20px_rgba(99,102,241,0.3)] border-indigo-400' : 'bg-white/5 border-white/10 text-white/50 hover:bg-indigo-500/10 hover:text-indigo-300'}`}
                          >
                             {num} MCQs
                          </button>
