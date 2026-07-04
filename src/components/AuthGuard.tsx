@@ -2,85 +2,98 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { auth, db } from "@/lib/firebase";
-import { onAuthStateChanged } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
 import { Loader2 } from "lucide-react";
 import { isAdminEmail } from "@/lib/rbac";
+import { doc, getDoc } from "firebase/firestore";
+import { adminDb, auth } from "@/lib/firebase";
+import { onAuthStateChanged, User } from "firebase/auth";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() || "";
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [authResolved, setAuthResolved] = useState(false);
 
-  // Normalize pathname by removing trailing slash if it exists
   const normalizedPathname = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
+  const isAdminRoute = pathname.startsWith("/admin");
 
-  // The explicitly public pages that completely bypass Authentication locking rules natively.
-  const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy", "/terms"];
+  const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy", "/terms", "/support", "/payment-success", "/payment-failed"];
 
   useEffect(() => {
-    const isAdminPath = pathname.startsWith("/admin");
-    
-    // Completely delegate Administrative route protection to the dedicated AdminLayout 
-    // to prevent session collision between student (auth) and admin (adminAuth) instances.
-    if (isAdminPath) {
-        setIsAuthenticated(true); 
-        return;
-    }
-
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-       if (user) {
-          const email = user.email;
-          let userIsAdmin = isAdminEmail(email);
-
-          // Structural Segregation check for Admin paths
-          if (isAdminPath && !userIsAdmin && pathname !== "/admin/login") {
-             try {
-                const userDoc = await getDoc(doc(db, "users", user.uid));
-                if (userDoc.exists() && userDoc.data()?.role === "admin") {
-                   userIsAdmin = true;
-                }
-             } catch (e) {
-                console.error("Firebase Role Check failed on guard payload");
-             }
-
-             if (!userIsAdmin) {
-                router.push("/admin/login");
-                return;
-             }
-          }
-          
-          if (pathname === "/admin/login" && userIsAdmin) {
-             router.push("/admin");
-             return;
-          }
-          
-          setIsAuthenticated(true);
-       } else {
-          setIsAuthenticated(false);
-          if (!publicRoutes.includes(normalizedPathname)) {
-             if (isAdminPath) {
-                router.push("/admin/login");
-             } else {
-                router.push("/login");
-             }
-          }
-       }
+    const unsub = onAuthStateChanged(auth, (u) => {
+       setUser(u);
+       setAuthResolved(true);
     });
+    // Handle back-button from external sites (Razorpay payment links).
+    // bfcache freezes React state — pageshow fires on restore.
+    // auth.currentUser is always synchronously available so we resolve instantly.
+    const handlePageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) {
+        const currentUser = auth.currentUser;
+        setUser(currentUser);
+        setAuthResolved(true);
+        setIsAuthenticated(currentUser ? true : null);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => {
+      unsub();
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, []);
 
-    return () => unsubscribe();
-  }, [pathname, router]);
+  useEffect(() => {
+    if (!authResolved) return;
 
+    const checkAccess = async () => {
+      const isPublic = publicRoutes.includes(normalizedPathname);
 
-  // Pass-through explicitly if route is inherently public natively (Landing Page / Login Page)
+      if (isAdminRoute) {
+        if (pathname === "/admin/login") {
+           setIsAuthenticated(true);
+           return;
+        }
+        if (!user) {
+           router.push("/admin/login");
+           setIsAuthenticated(false);
+           return;
+        }
+        let userIsAdmin = isAdminEmail(user.email);
+        if (!userIsAdmin) {
+          try {
+             const userDoc = await getDoc(doc(adminDb, "users", user.uid));
+             if (userDoc.exists() && userDoc.data()?.role === "admin") {
+               userIsAdmin = true;
+             }
+          } catch (e) {}
+        }
+        if (!userIsAdmin) {
+          router.push("/admin/login");
+          setIsAuthenticated(false);
+        } else {
+          setIsAuthenticated(true);
+        }
+      } else {
+        if (user) {
+           setIsAuthenticated(true);
+        } else if (!isPublic) {
+           router.push("/login");
+           setIsAuthenticated(false);
+        } else {
+           setIsAuthenticated(true);
+        }
+      }
+    };
+
+    checkAccess();
+  }, [pathname, user, authResolved, router]);
+
   if (publicRoutes.includes(normalizedPathname)) {
       return <>{children}</>;
   }
 
-  // Awaiting validation sequence securely. Prevents DOM-flash exposing locked features.
-  // We explicitly show the Loader when auth is missing or redirecting, to prevent Next.js Router destruction by null returns.
-  if (isAuthenticated === null || (!isAuthenticated && !publicRoutes.includes(normalizedPathname))) {
+  if (isAuthenticated === null) {
       return (
          <div className="min-h-screen bg-[#020617] flex flex-col justify-center items-center">
             <Loader2 className="w-12 h-12 text-indigo-500 animate-spin mb-4" />
@@ -89,6 +102,5 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       );
   }
 
-  // Active Authenticated State Execution Map
   return <>{children}</>;
 }

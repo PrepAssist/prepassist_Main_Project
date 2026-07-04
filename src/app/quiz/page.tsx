@@ -3,11 +3,14 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, BrainCircuit, Activity, Globe } from "lucide-react";
+import { extractQuizAPI } from "@/lib/api";
 import { saveQuizResult } from "@/lib/quiz";
-import { useAuth } from "@/lib/useAuth";
+import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { doc, onSnapshot } from "firebase/firestore";
+import { db } from "@/lib/firebase";
 
 interface QuizOption {
   id: string;
@@ -32,9 +35,6 @@ const UPSC_TIPS = [
 
 export default function InteractiveQuizEngine() {
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
-  const userId = user?.uid;
-
   
   // Upload State
   const [file, setFile] = useState<File | null>(null);
@@ -57,15 +57,26 @@ export default function InteractiveQuizEngine() {
   const [tipIndex, setTipIndex] = useState(0);
   const [abortController, setAbortController] = useState<AbortController | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [insufficientCredits, setInsufficientCredits] = useState(false);
+  const [simulatedProgress, setSimulatedProgress] = useState(0);
 
   useEffect(() => {
      if (typeof window !== "undefined") {
         const saved = localStorage.getItem("prepAssistActiveQuiz");
         if (saved) setHasSavedSession(true);
      }
-  }, []);
+     const fetchUser = async () => {
+        try {
+           const user = await getCurrentUser();
+           if (user) setUserId(user.uid);
+        } catch (authError: any) {
+           console.log("Auth Fetch Error:", authError.message);
+        }
+     };
 
+     fetchUser();
+  }, []);
 
   useEffect(() => {
      if (isProcessing) {
@@ -169,19 +180,19 @@ export default function InteractiveQuizEngine() {
        if (!userId) throw new Error("Authentication required to utilize premium PDF Extraction.");
        await deductCredit(userId, 5, "PDF Data Extraction");
 
-       const formData = new FormData();
-       formData.append("pdf", file);
-       formData.append("language", selectedLanguage);
-       
-       const res = await fetch("/api/quiz/process-pdf", {
-         method: "POST",
-         body: formData,
-         signal: controller.signal
+       setSimulatedProgress(0);
+       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+       const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+          if (docSnap.exists()) {
+             const data = docSnap.data();
+             if (data.progress !== undefined) setSimulatedProgress(data.progress);
+          }
        });
-       
-       if (!res.ok) throw new Error(await res.text());
-       
-       const { results } = await res.json();
+
+       const response = await extractQuizAPI(file, selectedLanguage, jobId);
+       unsubscribe();
+       const results = response.results;
+
        if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
        
        setQuestions(results);
@@ -196,19 +207,23 @@ export default function InteractiveQuizEngine() {
        const t1 = performance.now();
        const timeTaken = ((t1 - t0) / 1000).toFixed(1);
        setSuccessMessage(`Extraction Complete: ${results.length} questions parsed natively in ${timeTaken} seconds.`);
-       setTimeout(() => setSuccessMessage(null), 5000);
+       setSimulatedProgress(100);
        
+       setTimeout(() => {
+         setIsProcessing(false);
+         setSuccessMessage("");
+       }, 2000);
      } catch (err: any) {
-       if (err.name === 'AbortError') {
-          console.log("User violently terminated the Extraction Loop.");
-       } else if (err.message === "INSUFFICIENT_CREDITS") {
-          setInsufficientCredits(true);
+       console.error("PDF Processing Error:", err);
+       setSimulatedProgress(100);
+       if (err.message === "INSUFFICIENT_CREDITS") {
+         setInsufficientCredits(true);
        } else {
-          alert("CRASH LOG: " + err.message);
+         alert(err.message || "Failed to process PDF.");
        }
-     } finally {
        setIsProcessing(false);
-       setAbortController(null);
+     } finally {
+       controller.abort();
      }
   };
 
@@ -239,9 +254,8 @@ export default function InteractiveQuizEngine() {
         try {
           const accuracy = Math.round((correctCount / questions.length) * 100);
           await saveQuizResult({
-            userId: userId || "guest_user",
+            userId: "guest_user",
             totalQuestions: questions.length,
-
             correctAnswers: correctCount,
             wrongAnswers: wrongCount,
             accuracy
@@ -362,7 +376,7 @@ export default function InteractiveQuizEngine() {
                     <>
                       <UploadCloud className="w-16 h-16 text-slate-300 mb-6 group-hover:text-indigo-400 transition-colors" />
                       <span className="font-black text-xl text-slate-700">Drag & Drop PDF Routine</span>
-                      <span className="text-sm font-medium text-slate-400 mt-2">Max 50 Questions per sync limits.</span>
+                      <span className="text-sm font-medium text-slate-400 mt-2">Supports any number of questions (up to 100+).</span>
                     </>
                   )}
                 </label>
@@ -408,8 +422,16 @@ export default function InteractiveQuizEngine() {
                 <Loader2 className="w-16 h-16 text-indigo-400 animate-spin relative z-10" />
               </div>
               <h3 className="text-2xl font-black text-slate-800">Deep Decoding Exam Buffer...</h3>
-              <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-4 mb-10">Simultaneously solving up to 100 UPSC logic pathways.</p>
+              <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-4 mb-8">Simultaneously solving up to 100 UPSC logic pathways.</p>
               
+              <div className="w-full max-w-md bg-slate-200 rounded-full h-2 mb-2 overflow-hidden shadow-inner">
+                <div 
+                   className="bg-indigo-500 h-2 rounded-full transition-all duration-500 ease-out" 
+                   style={{ width: `${simulatedProgress}%` }}
+                ></div>
+              </div>
+              <p className="text-indigo-500 font-black mb-10 text-lg">{Math.round(simulatedProgress)}%</p>
+
               <AnimatePresence mode="wait">
                  <motion.div 
                     key={tipIndex}
@@ -501,9 +523,9 @@ export default function InteractiveQuizEngine() {
                            disabled={isRevealed}
                            className={`w-full text-left p-4 md:p-5 rounded-xl border-2 transition-all flex items-center justify-between font-medium text-sm md:text-base ${boxStyle}`}
                          >
-                           <div className="flex gap-4 items-start">
-                             <span className="font-black opacity-50 uppercase">[{opt.id}]</span>
-                             {opt.text}
+                           <div className="flex gap-4 items-start flex-1">
+                             <span className="font-black opacity-50 uppercase shrink-0 min-w-[2rem] pt-0.5">[{opt.id}]</span>
+                             <span className="flex-1">{opt.text}</span>
                            </div>
                            {icon}
                          </button>

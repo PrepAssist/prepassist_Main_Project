@@ -1,27 +1,26 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAuth } from "@/lib/useAuth";
+import { getCurrentUser } from "@/lib/auth";
 import { fetchTransactionHistory, TransactionRecord } from "@/lib/credits";
 import { CreditCard, ArrowDownToLine, Clock, Loader2, CheckCircle2, History, XCircle } from "lucide-react";
 import { motion } from "framer-motion";
 
 export default function PaymentsHistoryPage() {
-   const { user, loading: authLoading } = useAuth();
    const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
    const [loading, setLoading] = useState(true);
 
    useEffect(() => {
       const loadTx = async () => {
+         const user = await getCurrentUser();
          if (user) {
             const txs = await fetchTransactionHistory(user.uid);
             setTransactions(txs);
          }
-         if (!authLoading) setLoading(false);
+         setLoading(false);
       };
       loadTx();
-   }, [user, authLoading]);
-
+   }, []);
 
    if (loading) return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center text-white/50 space-y-4">

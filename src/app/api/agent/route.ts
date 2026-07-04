@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { deductCredit } from "@/lib/credits";
-import { adminAuth } from "@/lib/firebase-admin";
+import { adminAuth, deductCreditAdmin } from "@/lib/firebase-admin";
 
 export async function POST(req: Request) {
    try {
@@ -14,15 +13,15 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: "System Auth Missing Secure Identity Token." }, { status: 401 });
       }
 
-      let decodedToken;
+      let user;
       try {
-          decodedToken = await adminAuth.verifyIdToken(token);
-      } catch (authError) {
+          const decodedToken = await adminAuth.verifyIdToken(token);
+          user = { id: decodedToken.uid };
+      } catch (e) {
           return NextResponse.json({ error: "Identity Verification Failure." }, { status: 401 });
       }
 
-      const userId = decodedToken.uid;
-
+      const userId = user.id;
 
       if (!messages || !Array.isArray(messages)) {
          return NextResponse.json({ error: "Invalid payload matrices." }, { status: 400 });
@@ -34,7 +33,7 @@ export async function POST(req: Request) {
 
       // Secure Credit Verification Pipeline
       try {
-         await deductCredit(userId, 1, "AI Mentor Execution");
+         await deductCreditAdmin(userId, 1, "AI Mentor Execution");
       } catch (err: any) {
          if (err.message === "INSUFFICIENT_CREDITS") {
             return NextResponse.json({ error: "Insufficient AI Credits. Please upgrade plan." }, { status: 402 });
@@ -43,11 +42,11 @@ export async function POST(req: Request) {
       }
 
       const systemPrompt = `You are the PrepAssist AI Core, an elite, highly qualified Mentor for students preparing for the grueling Indian UPSC Civil Services Examination. 
-Your goal is to guide students precisely. Use structured formatting.
-- STRICTLY format your major headings using Markdown ### (Example: ### Geography Strategy)
-- Make sure to use **bold** text to emphasize crucial terms.
-- Use numbered lists or bullet points to make logic digestible.
-- Never hallucinate data. Be encouraging, highly professional, and strictly accurate.`;
+      Your goal is to guide students precisely. Use structured formatting.
+      - STRICTLY format your major headings using Markdown ### (Example: ### Geography Strategy)
+      - Make sure to use **bold** text to emphasize crucial terms.
+      - Use numbered lists or bullet points to make logic digestible.
+      - Never hallucinate data. Be encouraging, highly professional, and strictly accurate.`;
 
       // Map the GenAI "parts: [{text}]" structure explicitly to OpenRouter / OpenAI "content" structure
       const mappedMessages = messages.map(msg => ({

@@ -1,14 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Bookmark, Globe, ArrowRight, Link as LinkIcon, Trash2, X, XCircle, FileText, Loader2, BookOpen, Plus, Search, CheckCircle2 } from "lucide-react";
-import { useAuth } from "@/lib/useAuth";
-import { fetchSavedWebsites, addSavedWebsite, deleteSavedWebsite, SavedWebsite } from "@/lib/saved_articles";
+import { getCurrentUser } from "@/lib/auth";
+import { fetchSavedWebsites, addSavedWebsite, deleteSavedWebsite, markSavedWebsiteExtracted, SavedWebsite } from "@/lib/saved_articles";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
 
 export default function SavedArticlesPage() {
-  const { user, loading: authLoading } = useAuth();
   const [userId, setUserId] = useState<string>("");
   const [websites, setWebsites] = useState<SavedWebsite[]>([]);
   const [newUrl, setNewUrl] = useState("");
@@ -21,22 +20,27 @@ export default function SavedArticlesPage() {
   const [extractedContent, setExtractedContent] = useState<string | null>(null);
   const [pageTitle, setPageTitle] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Saving to Notes State
-  const [selectedSubject, setSelectedSubject] = useState<string>(CORE_SUBJECTS[0]);
+  const [selectedSubject, setSelectedSubject] = useState<string>("None");
   const [isSavingToNotes, setIsSavingToNotes] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [optionalSubject, setOptionalSubject] = useState<string | null>(null);
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
 
   useEffect(() => {
-     if (user) {
-        setUserId(user.uid);
-     } else if (!authLoading) {
-        setUserId("local_guest_tracker");
-     }
-  }, [user, authLoading]);
-
+    const initAuth = async () => {
+       const user = await getCurrentUser();
+       if (user) {
+          setUserId(user.uid);
+       } else {
+          setUserId("local_guest_tracker");
+       }
+    };
+    initAuth();
+  }, []);
 
   useEffect(() => {
     if (userId && userId !== "local_guest_tracker") {
@@ -88,14 +92,30 @@ export default function SavedArticlesPage() {
      setActiveSite(site);
      setExtractedContent(null);
      setErrorMsg("");
+     setShowPreview(false);
      setSavedSuccess(false);
+
+     if (site.isExtracted) {
+        setExtractedContent(site.content || "Notice: This article was extracted previously, but the raw text was not cached locally. If you need the text again, please re-add the URL and extract it.");
+        setPageTitle(site.title || site.domain);
+        setIsExtracting(false);
+        return;
+     }
+
      setIsExtracting(true);
+     
+     // Abort previous extraction if running
+     if (abortControllerRef.current) {
+         abortControllerRef.current.abort();
+     }
+     abortControllerRef.current = new AbortController();
 
      try {
        const res = await fetch("/api/notes/extract-url", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: site.url })
+          body: JSON.stringify({ url: site.url }),
+          signal: abortControllerRef.current.signal
        });
        
        const data = await res.json();
@@ -106,7 +126,15 @@ export default function SavedArticlesPage() {
 
        setExtractedContent(data.text);
        setPageTitle(data.pageTitle || site.domain);
+       
+       // Immediately cache the extracted content so we don't extract again if closed
+       await markSavedWebsiteExtracted(site.id, data.text);
+       await loadSavedSites();
      } catch(err: any) {
+       if (err.name === 'AbortError') {
+           console.log("Extraction aborted by user");
+           return;
+       }
        setErrorMsg(err.message || "Failed to ping website extraction LLM.");
      } finally {
        setIsExtracting(false);
@@ -128,6 +156,8 @@ export default function SavedArticlesPage() {
            sourceUrl: activeSite.url,
            tags: [activeSite.domain.split('.')[0]]
         });
+        await markSavedWebsiteExtracted(activeSite.id, extractedContent);
+        await loadSavedSites();
         setSavedSuccess(true);
         setTimeout(() => {
            setActiveSite(null);
@@ -230,7 +260,8 @@ export default function SavedArticlesPage() {
                                animate={{ opacity: 1, scale: 1 }} 
                                exit={{ opacity: 0, scale: 0.95 }} 
                                key={site.id} 
-                               className="group p-6 rounded-2xl bg-white border border-[#E5E0D8] hover:border-[#F97316]/30 transition-colors shadow-sm relative overflow-hidden flex flex-col justify-between"
+                               onClick={() => openExtractionModal(site)}
+                               className="group p-6 rounded-2xl bg-white border border-[#E5E0D8] hover:border-[#F97316]/30 transition-colors shadow-sm relative overflow-hidden flex flex-col justify-between cursor-pointer"
                             >
                                <div className="relative z-10">
                                   <div className="flex items-center justify-between mb-4">
@@ -249,12 +280,21 @@ export default function SavedArticlesPage() {
                                </div>
 
                                <div className="mt-6 relative z-10 border-t border-[#E5E0D8] pt-4">
-                                  <button 
-                                     onClick={() => openExtractionModal(site)}
-                                     className="w-full flex items-center justify-center gap-2 py-3 bg-[#FDF4ED] hover:bg-[#F97316] hover:text-white text-[#F97316] text-sm font-bold rounded-xl transition-colors border border-[#F97316]/20"
-                                  >
-                                     <FileText className="w-4 h-4"/> Extract Content
-                                  </button>
+                                  {site.isExtracted ? (
+                                     <button 
+                                        onClick={(e) => { e.stopPropagation(); openExtractionModal(site); }}
+                                        className="w-full flex items-center justify-center gap-2 py-3 bg-[#10B981]/10 text-[#10B981] text-sm font-bold rounded-xl border border-[#10B981]/20 hover:bg-[#10B981]/20 transition-colors"
+                                     >
+                                        <CheckCircle2 className="w-4 h-4"/> Extracted
+                                     </button>
+                                  ) : (
+                                     <button 
+                                        onClick={(e) => { e.stopPropagation(); openExtractionModal(site); }}
+                                        className="w-full flex items-center justify-center gap-2 py-3 bg-[#FDF4ED] hover:bg-[#F97316] hover:text-white text-[#F97316] text-sm font-bold rounded-xl transition-colors border border-[#F97316]/20"
+                                     >
+                                        <FileText className="w-4 h-4"/> Extract Content
+                                     </button>
+                                  )}
                                </div>
                             </motion.div>
                          ))}
@@ -273,25 +313,44 @@ export default function SavedArticlesPage() {
                initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
                className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6 md:p-12 bg-black/40 backdrop-blur-sm"
              >
-                <div className="absolute inset-0" onClick={() => !isExtracting && !isSavingToNotes && setActiveSite(null)} />
+                <div className="absolute inset-0" onClick={() => {
+                     if (!isSavingToNotes) {
+                         abortControllerRef.current?.abort();
+                         setActiveSite(null);
+                     }
+                }} />
                 <motion.div 
                   initial={{ scale: 0.95, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.95, y: 20 }}
                   className="relative w-full max-w-4xl h-[85vh] bg-[#FDFCFB] border border-[#E5E0D8] shadow-2xl rounded-3xl overflow-hidden flex flex-col z-10"
                 >
                    {/* Modal Header */}
                    <div className="px-6 py-5 border-b border-[#E5E0D8] bg-white flex items-center justify-between shrink-0">
-                      <div className="flex items-center gap-3">
-                         <div className="w-10 h-10 bg-[#FDF4ED] rounded-full flex items-center justify-center border border-[#F97316]/20">
-                            <BookOpen className="w-5 h-5 text-[#F97316]"/>
-                         </div>
-                         <div>
-                            <h3 className="font-bold text-[#2A2A2A] font-serif text-lg leading-tight truncate max-w-[200px] md:max-w-md">{pageTitle || activeSite.domain}</h3>
-                            <p className="text-[#8B5A2B]/60 text-xs font-bold uppercase tracking-widest">{activeSite.domain}</p>
-                         </div>
-                      </div>
-                      <button 
-                         onClick={() => setActiveSite(null)}
-                         disabled={isExtracting || isSavingToNotes}
+                       <div className="flex items-center gap-3 w-full md:w-3/4">
+                          <div className="w-10 h-10 bg-[#FDF4ED] rounded-full flex items-center justify-center border border-[#F97316]/20 shrink-0">
+                             <BookOpen className="w-5 h-5 text-[#F97316]"/>
+                          </div>
+                          <div className="flex-1 w-full">
+                             {extractedContent ? (
+                                <input 
+                                   type="text"
+                                   value={pageTitle}
+                                   onChange={(e) => setPageTitle(e.target.value)}
+                                   className="w-full font-bold text-[#2A2A2A] font-serif text-lg leading-tight bg-transparent border-b border-[#E5E0D8] focus:border-[#F97316] outline-none"
+                                   placeholder="Note title..."
+                                />
+                             ) : (
+                                <h3 className="font-bold text-[#2A2A2A] font-serif text-lg leading-tight truncate max-w-[200px] md:max-w-md">{pageTitle || activeSite.domain}</h3>
+                             )}
+                             <p className="text-[#8B5A2B]/60 text-xs font-bold uppercase tracking-widest mt-1">{activeSite.domain}</p>
+                          </div>
+                       </div>
+                       <button 
+                          type="button"
+                          onClick={() => {
+                              abortControllerRef.current?.abort();
+                              setActiveSite(null);
+                          }}
+                         disabled={isSavingToNotes}
                          className="p-2 bg-[#F3EFE9] hover:bg-gray-200 hover:text-gray-900 text-[#8B5A2B] rounded-full transition-colors disabled:opacity-50"
                       >
                          <X className="w-5 h-5" />
@@ -299,26 +358,56 @@ export default function SavedArticlesPage() {
                    </div>
 
                    {/* Content Area */}
-                   <div className="flex-1 overflow-y-auto custom-scrollbar p-6 md:p-10 relative bg-[#FDFCFB] text-[#333333]">
-                      {isExtracting ? (
-                         <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center bg-[#FDFCFB]/80 backdrop-blur-sm z-10">
-                            <div className="relative">
-                               <div className="w-16 h-16 border-4 border-[#F97316]/20 border-t-[#F97316] rounded-full animate-spin"></div>
+                   <div className="flex-1 flex flex-col overflow-hidden relative bg-[#FDFCFB] text-[#333333]">
+                      {extractedContent && !isExtracting && (
+                         <div className="px-6 md:px-10 py-3 bg-[#F3EFE9]/50 border-b border-[#E5E0D8] flex items-center justify-between shrink-0">
+                            <span className="text-xs font-black uppercase tracking-widest text-[#8B5A2B]/80">Extracted Content</span>
+                            <div className="flex bg-[#E5E0D8] p-1 rounded-lg">
+                               <button 
+                                  onClick={() => setShowPreview(false)}
+                                  className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${!showPreview ? 'bg-white shadow-sm text-[#F97316]' : 'text-[#8B5A2B]/60 hover:text-[#2A2A2A]'}`}
+                               >
+                                  Edit
+                               </button>
+                               <button 
+                                  onClick={() => setShowPreview(true)}
+                                  className={`px-3 py-1 text-xs font-bold rounded-md transition-colors ${showPreview ? 'bg-white shadow-sm text-[#F97316]' : 'text-[#8B5A2B]/60 hover:text-[#2A2A2A]'}`}
+                               >
+                                  Preview
+                               </button>
                             </div>
-                            <h4 className="mt-6 text-xl font-black text-[#2A2A2A] font-serif">Scraping Resource</h4>
-                            <p className="text-[#8B5A2B]/80 text-sm mt-2 max-w-sm font-medium">Neural language models are parsing the HTML DOM and transforming unstructured data strictly into Markdown...</p>
                          </div>
-                      ) : errorMsg ? (
-                         <div className="flex flex-col items-center justify-center h-full text-center">
-                            <XCircle className="w-16 h-16 text-red-500/40 mb-4" />
-                            <h4 className="text-xl font-bold text-red-500 font-serif">{errorMsg}</h4>
-                         </div>
-                      ) : extractedContent ? (
-                         <div className="prose prose-orange max-w-none prose-p:leading-relaxed prose-headings:text-[#2A2A2A] prose-headings:font-serif">
-                             {/* Very minimal render array as pure text mapping */}
-                             <pre className="font-sans whitespace-pre-wrap text-[15px] text-[#333333] leading-7 font-medium">{extractedContent}</pre>
-                         </div>
-                      ) : null}
+                      )}
+                      
+                      <div className="flex-1 overflow-y-auto custom-scrollbar p-6 md:p-10 relative">
+                         {isExtracting ? (
+                            <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center bg-[#FDFCFB]/80 backdrop-blur-sm z-10">
+                               <div className="relative">
+                                  <div className="w-16 h-16 border-4 border-[#F97316]/20 border-t-[#F97316] rounded-full animate-spin"></div>
+                               </div>
+                               <h4 className="mt-6 text-xl font-black text-[#2A2A2A] font-serif">Scraping Resource</h4>
+                               <p className="text-[#8B5A2B]/80 text-sm mt-2 max-w-sm font-medium">Neural language models are parsing the HTML DOM and transforming unstructured data strictly into Markdown...</p>
+                            </div>
+                         ) : errorMsg ? (
+                            <div className="flex flex-col items-center justify-center h-full text-center">
+                               <XCircle className="w-16 h-16 text-red-500/40 mb-4" />
+                               <h4 className="text-xl font-bold text-red-500 font-serif">{errorMsg}</h4>
+                            </div>
+                         ) : extractedContent ? (
+                            showPreview ? (
+                               <div className="prose prose-orange max-w-none prose-p:leading-relaxed prose-headings:text-[#2A2A2A] prose-headings:font-serif">
+                                  <pre className="font-sans whitespace-pre-wrap text-[15px] text-[#333333] leading-7 font-medium">{extractedContent}</pre>
+                               </div>
+                            ) : (
+                               <textarea 
+                                  value={extractedContent}
+                                  onChange={(e) => setExtractedContent(e.target.value)}
+                                  className="w-full h-full min-h-[300px] bg-transparent border-none outline-none resize-none font-sans text-[15px] text-[#333333] leading-7 font-medium"
+                                  placeholder="Extracted content will appear here..."
+                               />
+                            )
+                         ) : null}
+                      </div>
                    </div>
 
                    {/* Footer Tools: Save to Notes */}
@@ -338,6 +427,7 @@ export default function SavedArticlesPage() {
                                      className="w-full md:w-64 bg-[#F3EFE9] border border-[#E5E0D8] rounded-xl px-4 py-3 text-sm font-bold text-[#2A2A2A] outline-none focus:bg-white focus:border-[#F97316]/50"
                                   >
                                   <optgroup label="Core Headquarters">
+                                    <option value="None">None</option>
                                     {CORE_SUBJECTS.map(s => <option key={s} value={s}>{s}</option>)}
                                     {customCoreSubjects.map(s => <option key={s} value={s}>{s}</option>)}
                                   </optgroup>

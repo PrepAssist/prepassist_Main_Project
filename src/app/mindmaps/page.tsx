@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, useEffect } from "react";
 import { Network, Sparkles, Loader2, Save, Download, Clock, ArrowRight, BookOpen, XCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { useAuth } from "@/lib/useAuth";
+import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { MindmapNode, saveMindmap, fetchUserMindmaps, UserMindmap } from "@/lib/mindmap";
 
@@ -62,29 +62,35 @@ const MapNodeVisualizer = ({ node, level = 0 }: { node: MindmapNode, level?: num
 };
 
 export default function MindmapsPage() {
-  const { user, loading: authLoading } = useAuth();
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [topic, setTopic] = useState("");
+  const [userId, setUserId] = useState<string>("");
   const [isGenerating, setIsGenerating] = useState(false);
   const [activeMap, setActiveMap] = useState<MindmapNode | null>(null);
   const [activeTopic, setActiveTopic] = useState<string>("");
   const [history, setHistory] = useState<UserMindmap[]>([]);
 
   useEffect(() => {
-     if (user) {
-        fetchUserMindmaps(user.uid).then(setHistory);
-     }
-  }, [user]);
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+           setUserId(user.uid);
+           const cachedMaps = await fetchUserMindmaps(user.uid);
+           setHistory(cachedMaps);
+        }
+     };
+     initAuth();
+  }, []);
 
   const handleGenerate = async () => {
      if (!topic.trim()) return alert("Provide a Topic first.");
-     if (!user) return alert("Please authenticate to run the AI Mindmap Generator.");
+     if (!userId) return alert("Please authenticate to run the AI Mindmap Generator.");
 
      setIsGenerating(true);
      setActiveMap(null);
      
      try {
-        await deductCredit(user.uid, 4, "Recursive AI Mindmap Rendering"); 
+        await deductCredit(userId, 4, "Recursive AI Mindmap Rendering"); // User requested explicitly 4 Credits
      } catch (err: any) {
         setIsGenerating(false);
         if (err.message === "INSUFFICIENT_CREDITS") {
@@ -94,13 +100,9 @@ export default function MindmapsPage() {
      }
 
      try {
-        const idToken = await user.getIdToken();
         const res = await fetch('/api/mindmaps/generate', {
            method: 'POST',
-           headers: { 
-             'Content-Type': 'application/json',
-             'Authorization': `Bearer ${idToken}`
-           },
+           headers: { 'Content-Type': 'application/json' },
            body: JSON.stringify({ topic })
         });
 
@@ -111,10 +113,10 @@ export default function MindmapsPage() {
         setActiveTopic(topic);
         
         // Caching locally to Firebase natively
-        const mapDocId = await saveMindmap(user.uid, topic, data.mapData);
+        const mapDocId = await saveMindmap(userId, topic, data.mapData);
         
         // Push into active view history seamlessly
-        setHistory(prev => [{ id: mapDocId, userId: user.uid, topic, mapData: data.mapData }, ...prev]);
+        setHistory(prev => [{ id: mapDocId, userId, topic, mapData: data.mapData }, ...prev]);
         setTopic("");
      } catch (err) {
         alert("Exception triggered natively during LLM structural recursion.");
@@ -122,7 +124,6 @@ export default function MindmapsPage() {
         setIsGenerating(false);
      }
   };
-
 
   const loadFromHistory = (historicalMap: UserMindmap) => {
       setActiveMap(historicalMap.mapData);

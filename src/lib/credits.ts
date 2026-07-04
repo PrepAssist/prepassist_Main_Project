@@ -1,13 +1,13 @@
 import { db } from "./firebase";
-import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, collection, addDoc, getDocs, query, orderBy } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, collection, addDoc, getDocs, query, orderBy, where as firebaseWhere } from "firebase/firestore";
 
 export interface UserSubscriptionProfile {
   userId: string;
   email?: string;
   credits: number;
-  tier: 'free' | 'pro' | 'ultimate';
+  tier: 'free' | 'starter' | 'pro' | 'ultimate';
   hasCloudNotes?: boolean;
-  createdAt?: any;
+  createdAt?: unknown;
 }
 
 /**
@@ -129,17 +129,21 @@ export const deductCredit = async (userId: string, cost: number, featureName: st
  */
 export const addCredits = async (userId: string, amount: number): Promise<void> => {
    const userRef = doc(db, "users", userId);
-   await updateDoc(userRef, {
+   await setDoc(userRef, {
       credits: increment(amount)
-   });
+   }, { merge: true });
 };
 
 /**
  * Upgrades the subscription tier natively.
  */
-export const upgradeTier = async (userId: string, tier: 'free'|'pro'|'ultimate'): Promise<void> => {
+export const upgradeTier = async (userId: string, tier: 'free'|'starter'|'pro'|'ultimate'): Promise<void> => {
    const userRef = doc(db, "users", userId);
-   await updateDoc(userRef, { tier });
+   const payload: any = { tier };
+   if (tier === 'ultimate') {
+      payload.hasCloudNotes = true;
+   }
+   await setDoc(userRef, payload, { merge: true });
 };
 
 // --- Native Ledger System Extensions ---
@@ -151,23 +155,29 @@ export interface TransactionRecord {
    costINR: number;    // Absolute Cost globally mapped in INR
    planName: string;   // Identifier (e.g., Target 50 Pack)
    status: 'Success' | 'Failed' | 'Pending';
-   createdAt?: any;
+   createdAt?: unknown;
 }
 
 /**
  * Commits a physical transaction receipt directly to the Ledger natively.
  */
-export const logTransaction = async (userId: string, amount: number, costINR: number, planName: string, status: 'Success'|'Failed'|'Pending' = 'Success') => {
+export const logTransaction = async (userId: string, amount: number, costINR: number, planName: string, status: 'Success'|'Failed'|'Pending' = 'Success', transactionId?: string) => {
    if (!userId) return;
    try {
-      await addDoc(collection(db, "users", userId, "transactions"), {
+      const data = {
          userId,
          amount,
          costINR,
          planName,
          status,
          createdAt: serverTimestamp()
-      });
+      };
+      
+      if (transactionId) {
+         await setDoc(doc(db, "users", userId, "transactions", transactionId), data);
+      } else {
+         await addDoc(collection(db, "users", userId, "transactions"), data);
+      }
    } catch(e) {
       console.error("[Native Ledger Fault] Transactions array dropped.", e);
    }
@@ -175,13 +185,53 @@ export const logTransaction = async (userId: string, amount: number, costINR: nu
 
 /**
  * Extracts and maps all transaction records for the Ledger explicitly ordered chronologically.
+ * Scans both the Web App sub-ledgers and the Mobile App root ledger.
  */
 export const fetchTransactionHistory = async (userId: string): Promise<TransactionRecord[]> => {
    if (!userId) return [];
    try {
+      const incoming: TransactionRecord[] = [];
+
+      // 1. Fetch Web App transactions
       const q = query(collection(db, "users", userId, "transactions"), orderBy("createdAt", "desc"));
       const snap = await getDocs(q);
-      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as TransactionRecord[];
+      snap.forEach((doc) => {
+         const data = doc.data();
+         incoming.push({
+            id: doc.id,
+            userId: data.userId || userId,
+            amount: data.amount || 0,
+            costINR: data.costINR || 0,
+            planName: data.planName || 'Unknown',
+            status: data.status || 'Pending',
+            createdAt: data.createdAt, // Keep as Timestamp for sorting
+         });
+      });
+
+      // 2. Fetch Mobile App transactions
+      const mobileQ = query(collection(db, "payments"), firebaseWhere("userId", "==", userId));
+      const mSnap = await getDocs(mobileQ);
+      mSnap.forEach((doc) => {
+         const data = doc.data();
+         incoming.push({
+            id: doc.id,
+            userId: data.userId || userId,
+            amount: data.credits || 0, // Mobile maps AI credits to 'credits'
+            costINR: data.amount || 0, // Mobile maps money to 'amount'
+            planName: data.planName || 'Unknown',
+            status: data.status === "SUCCESS" ? 'Success' : (data.status || 'Pending'),
+            createdAt: data.date, // Mobile uses 'date' Timestamp
+         });
+      });
+
+      // Sort descending natively (since some may be missing timestamps, fallback to 0)
+      incoming.sort((a, b) => {
+         const timeA = (a.createdAt as any)?.toDate ? (a.createdAt as any).toDate().getTime() : 0;
+         const timeB = (b.createdAt as any)?.toDate ? (b.createdAt as any).toDate().getTime() : 0;
+         return timeB - timeA;
+      });
+
+      return incoming;
    } catch(e) {
       console.error("[Native Ledger Fault] Retrieval arrays corrupted.", e);
       return [];
@@ -195,7 +245,7 @@ export interface CreditUsageRecord {
    userId: string;
    cost: number;
    featureName: string;
-   createdAt?: any;
+   createdAt?: unknown;
 }
 
 /**

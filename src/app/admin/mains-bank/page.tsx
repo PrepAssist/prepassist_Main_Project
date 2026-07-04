@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { PenTool, Target, Layers, Database, CheckCircle2, Globe, Send, Trash2, Loader2, FileText, Search } from "lucide-react";
-import { addMainsQuestion, fetchMainsQuestions, deleteMainsQuestion, MainsQuestion } from "@/lib/mains-questions";
+import { addMainsQuestion, fetchMainsQuestions, subscribeMainsQuestions, deleteMainsQuestion, MainsQuestion } from "@/lib/mains-questions";
 
 export default function MainsBankAdmin() {
   const [topic, setTopic] = useState("");
@@ -18,20 +18,13 @@ export default function MainsBankAdmin() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-     loadLiveMains();
-  }, [language]); // Reactively swap and reload live nodes when Language toggles
-
-  const loadLiveMains = async () => {
      setIsLoading(true);
-     try {
-        const payload = await fetchMainsQuestions(language);
-        setQuestionsList(payload);
-     } catch (e) {
-        console.error("Failed mounting DB strings");
-     } finally {
+     const unsubscribe = subscribeMainsQuestions(language, (data) => {
+        setQuestionsList(data);
         setIsLoading(false);
-     }
-  };
+     });
+     return () => unsubscribe();
+  }, [language]); // Reactively swap and reload live nodes when Language toggles
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,7 +40,6 @@ export default function MainsBankAdmin() {
       setTopic("");
       setQuestionText("");
       setModelAnswer("");
-      loadLiveMains(); // Instantly update right panel
       setTimeout(() => setSuccess(false), 4000);
     } catch (err: any) {
       alert("Submission Collision Array: " + err.message);
@@ -58,10 +50,9 @@ export default function MainsBankAdmin() {
 
   const handleDelete = async (id: string, refTopic: string) => {
      if (!window.confirm(`Destructive Action! Are you absolutely sure you want to permanently delete Question ID [${id}] under "${refTopic}"?`)) return;
-     try {
+      try {
         await deleteMainsQuestion(id);
         alert(`Successfully deleted the node safely.`);
-        loadLiveMains(); // Rehydrate visual memory table natively
      } catch(e: any) {
         alert("CRASH ERROR: " + e.message);
      }

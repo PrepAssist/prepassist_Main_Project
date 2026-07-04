@@ -22,10 +22,6 @@ export default function HashtagOntologyCMS() {
    const [tempTagId, setTempTagId] = useState("");
    const [isEditing, setIsEditing] = useState(false);
 
-   useEffect(() => {
-      fetchTags();
-   }, []);
-
    const fetchTags = async () => {
       setIsLoading(true);
       try {
@@ -40,6 +36,10 @@ export default function HashtagOntologyCMS() {
       }
       setIsLoading(false);
    };
+
+   useEffect(() => {
+      fetchTags();
+   }, []);
 
    const openCreateModal = () => {
       setTempTagId("");

@@ -1,5 +1,5 @@
 import { db } from "./firebase";
-import { collection, query, where, getDocs, doc, setDoc, deleteDoc } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, setDoc, deleteDoc, updateDoc } from "firebase/firestore";
 
 export interface SavedWebsite {
   id: string;
@@ -8,6 +8,8 @@ export interface SavedWebsite {
   domain: string;
   title?: string;
   dateAdded: number;
+  isExtracted?: boolean;
+  content?: string;
 }
 
 export const fetchSavedWebsites = async (userId: string): Promise<SavedWebsite[]> => {
@@ -16,7 +18,8 @@ export const fetchSavedWebsites = async (userId: string): Promise<SavedWebsite[]
     const snap = await getDocs(q);
     const existing: SavedWebsite[] = [];
     snap.forEach(doc => {
-        existing.push(doc.data() as SavedWebsite);
+        const data = doc.data();
+        existing.push({ ...data, id: data.id || doc.id } as SavedWebsite);
     });
     return existing.sort((a, b) => b.dateAdded - a.dateAdded);
   } catch (error) {
@@ -42,7 +45,8 @@ export const addSavedWebsite = async (url: string, userId: string, title?: strin
       url,
       domain,
       title: title || domain,
-      dateAdded: Date.now()
+      dateAdded: Date.now(),
+      isExtracted: false
     };
 
     await setDoc(doc(db, "saved_websites", newSiteId), newSite);
@@ -59,6 +63,17 @@ export const deleteSavedWebsite = async (id: string, userId: string): Promise<vo
     await deleteDoc(doc(db, "saved_websites", id));
   } catch (error) {
     console.error("Cloud Saved Websites Delete Error:", error);
+    throw error;
+  }
+};
+
+export const markSavedWebsiteExtracted = async (id: string, content?: string): Promise<void> => {
+  try {
+    const updateData: any = { isExtracted: true };
+    if (content) updateData.content = content;
+    await updateDoc(doc(db, "saved_websites", id), updateData);
+  } catch (error) {
+    console.error("Cloud Saved Websites Mark Error:", error);
     throw error;
   }
 };

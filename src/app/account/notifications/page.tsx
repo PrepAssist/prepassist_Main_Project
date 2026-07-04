@@ -1,24 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useAuth } from "@/lib/useAuth";
-import { db } from "@/lib/firebase";
-import { collection, query, orderBy, getDocs } from "firebase/firestore";
+import { getCurrentUser } from "@/lib/auth";
 import { Bell, Loader2, ArrowRight, LayoutList, FileText, CheckCircle2 } from "lucide-react";
 import { motion } from "framer-motion";
 
 export default function UserNotificationsPage() {
-   const { user, loading: authLoading } = useAuth();
    const [notifications, setNotifications] = useState<any[]>([]);
    const [loading, setLoading] = useState(true);
 
    useEffect(() => {
       const fetchNotifications = async () => {
          try {
-            const q = query(collection(db, "notifications"), orderBy("created_at", "desc"));
-            const snap = await getDocs(q);
-            const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            const { collection, getDocs, query, orderBy } = await import("firebase/firestore");
+            const { db } = await import("@/lib/firebase");
             
+            const q = query(collection(db, 'notifications'), orderBy('created_at', 'desc'));
+            const querySnapshot = await getDocs(q);
+            const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                
             setNotifications(data || []);
             
             // Mark all physically extracted arrays as explicitly "Local Read" natively bypassing DB state
@@ -37,11 +37,8 @@ export default function UserNotificationsPage() {
          }
       };
       
-      if (!authLoading) {
-         fetchNotifications();
-      }
-   }, [user, authLoading]);
-
+      fetchNotifications();
+   }, []);
 
    return (
       <div className="relative w-full">
@@ -65,7 +62,7 @@ export default function UserNotificationsPage() {
                {loading ? (
                    <div className="p-20 text-center flex flex-col items-center justify-center text-white/50">
                       <Loader2 className="w-8 h-8 animate-spin mb-4 text-indigo-500" />
-                      <p className="text-xs uppercase tracking-widest font-black">Syncing Firebase Transmissions...</p>
+                      <p className="text-xs uppercase tracking-widest font-black">Syncing Firestore Transmissions...</p>
                    </div>
                ) : notifications.length === 0 ? (
                   <div className="p-20 text-center flex flex-col items-center justify-center">

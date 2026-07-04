@@ -2,17 +2,75 @@
 
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
-import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle } from "lucide-react";
+import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
+import { normalizeToHTML } from '@/lib/normalize-content';
 
-import { useAuth } from "@/lib/useAuth";
+import { getCurrentUser } from "@/lib/auth";
+import { uploadDocumentAPI } from "@/lib/api";
 import { 
-  CloudNote, fetchCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes,
+  CloudNote, fetchCloudNotes, subscribeCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
 import { deductCredit } from "@/lib/credits";
 import { db } from "@/lib/firebase";
-import { doc, getDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
+
+const ExtractionProgress = ({ jobId }: { jobId: string }) => {
+   const [progress, setProgress] = useState(0);
+   const [status, setStatus] = useState("Initializing...");
+   
+   useEffect(() => {
+      if (!jobId) return;
+      const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+         if (docSnap.exists()) {
+            const data = docSnap.data();
+            if (data.progress !== undefined) setProgress(data.progress);
+            if (data.status) setStatus(data.status);
+         }
+      });
+      return () => unsubscribe();
+   }, [jobId]);
+   
+   return (
+      <div className="w-full mt-4 bg-[#F9F7F4] p-4 rounded-xl border border-[#E5E0D8]">
+         <div className="flex justify-between items-center mb-2">
+            <span className="text-xs font-bold text-[#F97316] uppercase flex items-center gap-2">
+               <Loader2 className="w-3 h-3 animate-spin" /> {status}
+            </span>
+            <span className="text-xs font-bold text-[#8B5A2B]">{progress}%</span>
+         </div>
+         <div className="w-full bg-[#E5E0D8] rounded-full h-1.5 overflow-hidden">
+            <div className="bg-[#F97316] h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${progress}%` }} />
+         </div>
+      </div>
+   );
+};
+
+const RichTextEditor = ({ value, onChange, placeholder, className }: { value: string, onChange: (v: string) => void, placeholder: string, className: string }) => {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (ref.current && document.activeElement !== ref.current) {
+             ref.current.innerHTML = value || "";
+        }
+    }, [value]);
+    return (
+        <div 
+           ref={ref}
+           contentEditable
+           onBlur={(e) => onChange(e.currentTarget.innerHTML)}
+           onInput={(e) => onChange(e.currentTarget.innerHTML)}
+           className={`${className} overflow-y-auto custom-scrollbar empty:before:content-[attr(data-placeholder)] empty:before:text-gray-400`}
+           data-placeholder={placeholder}
+           dangerouslySetInnerHTML={{ __html: value || "" }}
+           style={{ minHeight: '10rem' }}
+        />
+    )
+};
 
 const parseBoldText = (text: string) => {
    const parts = text.split(/(\*\*.*?\*\*)/g);
@@ -23,14 +81,77 @@ const parseBoldText = (text: string) => {
    );
 };
 
-const formatUpdateText = (text: string) => {
-   if (!text) return null;
+export const formatCleanSource = (source?: string) => {
+   if (!source) return "";
+   return source.replace(/\s*\(\d+% MATCH\)/i, '')
+                .replace(/\[Global News\]\s*/i, '')
+                .replace(/GLOBAL CLOUD VAULT/i, '')
+                .replace(/\[Knowledge Base\]\s*/i, '')
+                .replace(/\[My Raw Notes\]\s*/i, '')
+                .replace(/current_affairs_sync/i, '')
+                .trim();
+};
 
-   if (/<[a-z][\s\S]*>/i.test(text)) {
-      return <div dangerouslySetInnerHTML={{ __html: text }} />;
+export const formatUpdateTitle = (title: string, source?: string) => {
+   if (!title) return "Untitled";
+   const cleanTitle = title.replace(/\[Global Vault\]\s*/i, '');
+   const cleanSource = formatCleanSource(source);
+   const isRawNote = (source || "").toLowerCase().includes("raw notes");
+
+   if (isRawNote) {
+      return `CLOUD VAULT - ${cleanTitle}`;
+   } else {
+      if (cleanSource) {
+         return `GLOBAL NEWS - ${cleanTitle} (${cleanSource})`;
+      }
+      return `GLOBAL NEWS - ${cleanTitle}`;
+   }
+};
+
+export const formatNoteTitle = (title: string) => {
+   if (!title) return "Untitled";
+   
+   let cleanTitle = title;
+   let isSystemGenerated = false;
+
+   if (cleanTitle.startsWith("[Extracted] ")) {
+       cleanTitle = cleanTitle.replace("[Extracted] ", "");
+       isSystemGenerated = true;
+   }
+   if (cleanTitle.startsWith("[Vault Data] ")) {
+       cleanTitle = cleanTitle.replace("[Vault Data] ", "");
+       isSystemGenerated = true;
+   }
+   
+   if (cleanTitle.includes("_")) {
+       isSystemGenerated = true;
    }
 
-   return text.split('\n').map((line, idx) => {
+   if (isSystemGenerated) {
+       let subject = "";
+       if (cleanTitle.includes(" - ")) {
+           const parts = cleanTitle.split(" - ");
+           subject = parts[1];
+           cleanTitle = parts[0];
+       }
+       cleanTitle = cleanTitle.replace(/[-_]/g, " "); // Replace underscores/dashes with spaces
+       // Title Case
+       cleanTitle = cleanTitle.replace(
+         /\w\S*/g,
+         (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()
+       );
+       if (subject) {
+           cleanTitle = `${cleanTitle} (${subject})`;
+       }
+   }
+   
+   return cleanTitle;
+};
+
+const formatUpdateText = (text: string) => {
+   if (!text) return null;
+   const cleanText = text.replace(/<[^>]*>?/gm, '');
+   return cleanText.split('\n').map((line, idx) => {
       const trimmed = line.trim();
       
       // Headline formats
@@ -93,14 +214,13 @@ const formatUpdateText = (text: string) => {
 };
 
 export default function NotesTracker() {
-  const { user, loading: authLoading } = useAuth();
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [userId, setUserId] = useState<string>(""); 
   
   // Core Data State
   const [allNotes, setNotes] = useState<CloudNote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-
+  
   // View State
   const [activeSubject, setActiveSubject] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -119,6 +239,7 @@ export default function NotesTracker() {
   const [isProcessing, setIsProcessing] = useState(false);
   const [savingStatus, setSavingStatus] = useState("");
   const [isMerging, setIsMerging] = useState(false);
+  const [mergeSuccessData, setMergeSuccessData] = useState<{ noteTitle: string; mergedItems: { title: string; source: string; date: string }[] } | null>(null);
   const [noteTags, setNoteTags] = useState("");
   const [showBlockchainUpdates, setShowBlockchainUpdates] = useState<CloudNote | null>(null);
   const [expandedUpdates, setExpandedUpdates] = useState<Record<string, boolean>>({});
@@ -132,6 +253,12 @@ export default function NotesTracker() {
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
   const [isAddCoreModalOpen, setIsAddCoreModalOpen] = useState(false);
   const [newCoreSubject, setNewCoreSubject] = useState("");
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+
+  // New States for AI PDF Split
+  const [isPdfExtractSplitModalOpen, setIsPdfExtractSplitModalOpen] = useState(false);
+  const [extractedSubjectsAlert, setExtractedSubjectsAlert] = useState<string[] | null>(null);
+  const [pdfSplitFile, setPdfSplitFile] = useState<File | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -139,22 +266,33 @@ export default function NotesTracker() {
 
   // Unified Subject Array for Grid Display
   const allSubjects = [
-    { title: "Core Studies", items: [...[CORE_SUBJECTS[0], CORE_SUBJECTS[1], CORE_SUBJECTS[3], CORE_SUBJECTS[4], CORE_SUBJECTS[5], CORE_SUBJECTS[6]], ...customCoreSubjects] },
+    { title: "Core Studies", items: [...[CORE_SUBJECTS[0], CORE_SUBJECTS[1], CORE_SUBJECTS[2], CORE_SUBJECTS[3], CORE_SUBJECTS[4], CORE_SUBJECTS[5], CORE_SUBJECTS[6]], ...customCoreSubjects] },
     { title: "Optional Mastery", items: optionalSubject ? [optionalSubject] : [] },
   ];
 
   useEffect(() => {
-     if (user) {
-        setUserId(user.uid);
-     } else if (!authLoading) {
-        setUserId("local_guest_tracker");
-     }
-  }, [user, authLoading]);
-
+     const initAuth = async () => {
+        const user = await getCurrentUser();
+        if (user) {
+           setUserId(user.uid);
+        } else {
+           setUserId("local_guest_tracker");
+        }
+        setIsAuthLoading(false);
+     };
+     initAuth();
+  }, []);
 
   useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
     if (userId) {
-       loadVault();
+       setIsLoading(true);
+       const loadingTimeout = setTimeout(() => setIsLoading(false), 8000);
+       unsubscribe = subscribeCloudNotes(userId, (dbNotes) => {
+          clearTimeout(loadingTimeout);
+          setNotes(dbNotes.filter(n => !n.isStaged));
+          setIsLoading(false);
+       });
        const storedOpt = localStorage.getItem(`local_optional_${userId}`);
        if (storedOpt) setOptionalSubject(storedOpt);
        
@@ -163,18 +301,13 @@ export default function NotesTracker() {
           try { setCustomCoreSubjects(JSON.parse(storedCore)); } catch(e) {}
        }
     }
+    return () => {
+       if (unsubscribe) unsubscribe();
+    };
   }, [userId]);
 
   const loadVault = async () => {
-    setIsLoading(true);
-    try {
-      const dbNotes = await fetchCloudNotes(userId);
-      setNotes(dbNotes);
-    } catch(e) {
-      console.error(e);
-    } finally {
-      setIsLoading(false);
-    }
+    // Legacy support for non-reactive triggers, intentionally blanked.
   };
 
   const getNotesForSubject = (subject: string | null) => {
@@ -183,7 +316,7 @@ export default function NotesTracker() {
   };
 
   const handleSortNotes = (notes: CloudNote[]) => {
-     let sorted = [...notes];
+     const sorted = [...notes];
      if (sortOption === 'newest') sorted.sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
      if (sortOption === 'az') sorted.sort((a,b) => a.title.localeCompare(b.title));
      if (sortOption === 'sync') sorted.sort((a,b) => (b.lastSyncDate || 0) - (a.lastSyncDate || 0));
@@ -210,22 +343,38 @@ export default function NotesTracker() {
   };
 
   const executeExtractionCall = async (endpoint: string, payload: any) => {
-     setIsProcessing(true);
+     if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+     const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+     const tempNoteId = `temp_${Date.now()}`;
+     
+     const title = activeMode === 'url' ? sourceUrl.split('/').pop() || sourceUrl : 'OCR Extraction';
+     
+     const notePayload: CloudNote = {
+        id: tempNoteId,
+        userId: userId,
+        title: `[Extracting] ${title}`,
+        subject: activeSubject || "Processing",
+        categoryType: "core",
+        type: activeMode,
+        content: "AI is analyzing this document...",
+        isExtracting: true,
+        jobId: jobId,
+        createdAt: Date.now()
+     };
+
      try {
-        const res = await fetch(endpoint, {
+        await saveCloudNote(notePayload);
+        setIsEditorOpen(false);
+        setNoteTitle(""); setNoteContent(""); setActiveFile(null); setCameraImage(null); setSourceUrl(""); setNoteTags("");
+
+        fetch(endpoint, {
            method: 'POST',
            headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+           body: JSON.stringify({ ...payload, jobId, noteId: tempNoteId })
+        }).catch(err => console.error("Background extraction failed:", err));
         
-        setNoteContent(data.text);
-        if (data.pageTitle && !noteTitle) setNoteTitle(data.pageTitle);
      } catch (err: any) {
-        alert(err.message);
-     } finally {
-        setIsProcessing(false);
+        alert("Failed to initialize background extraction.");
      }
   };
 
@@ -259,34 +408,6 @@ export default function NotesTracker() {
      }
   };
 
-  const executeIgnore = async (noteItem: CloudNote) => {
-      if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
-      setIsMerging(true);
-      
-      try {
-          const updatedProcessedIds = [
-              ...(noteItem.processedUpdateIds || []),
-              ...(noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[]
-          ];
-
-          await saveCloudNote({
-              ...noteItem,
-              hasUpdates: false,
-              updatesList: [],
-              processedUpdateIds: updatedProcessedIds,
-              lastSyncDate: Date.now()
-          });
-
-          await loadVault();
-          setShowBlockchainUpdates(null);
-          if (viewingNote && viewingNote.id === noteItem.id) setViewingNote(null);
-      } catch (err: any) {
-          alert("Ignore Updates Failed: " + err.message);
-      } finally {
-          setIsMerging(false);
-      }
-  };
-
   const executeMerge = async (noteItem: CloudNote) => {
       if (userId === "local_guest_tracker") return alert("Secure Authentication Required. Please login to execute AI merging sequences natively.");
       setIsMerging(true);
@@ -309,23 +430,71 @@ export default function NotesTracker() {
           const data = await res.json();
           if (!res.ok) throw new Error(data.error);
 
-          const updatedProcessedIds = [
-              ...(noteItem.processedUpdateIds || []),
-              ...(noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[]
-          ];
+          const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
+          const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
+
+           // Capture merged items for success popup before clearing (include excerpt, full content, and imageUrl for expandable cards)
+           const updatesList = noteItem.updatesList || [];
+           const mergedItems = [];
+           for (let i = 0; i < updatesList.length; i++) {
+              const u = updatesList[i];
+              const updateKey = `blockchain-${u.id || i}`;
+              let fullContent = u.content || fetchedContents[updateKey] || "";
+
+              if (!fullContent && u.id) {
+                 try {
+                    const isCommunity = u.title.startsWith("[Community Insight]") || 
+                                        u.source.includes("Global Cloud Vault") || 
+                                        u.source.includes("Global Database Matrix") || 
+                                        u.source.includes("Personal Data Vault") || 
+                                        u.source.includes("Cloud Vault") || 
+                                        u.title.includes("[Vault Data]");
+                    const collectionName = isCommunity ? "cloud_notes" : "current_affairs";
+                    const docRef = doc(db, collectionName, u.id);
+                    const docSnap = await getDoc(docRef);
+                    if (docSnap.exists()) {
+                       fullContent = docSnap.data().content || "";
+                    }
+                 } catch (err) {
+                    console.error("Failed to pre-fetch content for merge:", err);
+                 }
+              }
+
+              if (!fullContent) {
+                 fullContent = u.excerpt || "";
+              }
+
+              mergedItems.push({
+                  title: u.title,
+                  source: u.source,
+                  date: u.date,
+                  excerpt: u.excerpt,
+                  content: fullContent,
+                  imageUrl: u.imageUrl || ""
+              });
+           }
+
+           // Accumulate mergedSources permanently on the note (append to any previous merges)
+           const previousSources = noteItem.mergedSources || [];
+           const allMergedSources = [...previousSources, ...mergedItems];
 
           await saveCloudNote({
               ...noteItem,
               content: data.mergedText,
               hasUpdates: false,
               updatesList: [],
-              processedUpdateIds: updatedProcessedIds,
-              lastSyncDate: Date.now()
+              ignoredUpdateIds: Array.from(new Set(newIgnored)),
+              mergedSources: allMergedSources,
+              lastSyncDate: Date.now(),
+              lastRAGSyncDate: Date.now()
           });
 
           await loadVault();
           setShowBlockchainUpdates(null);
           if (viewingNote && viewingNote.id === noteItem.id) setViewingNote(null);
+
+          // Show success popup
+          setMergeSuccessData({ noteTitle: noteItem.title || 'Untitled Note', mergedItems });
       } catch (err: any) {
           alert("Merge Engine Crash: " + err.message);
       } finally {
@@ -346,7 +515,10 @@ export default function NotesTracker() {
         try {
            const isCommunity = update.title.startsWith("[Community Insight]") || 
                                update.source.includes("Global Cloud Vault") || 
-                               update.source.includes("Global Database Matrix");
+                               update.source.includes("Global Database Matrix") || 
+                               update.source.includes("Personal Data Vault") || 
+                               update.source.includes("Cloud Vault") || 
+                               update.title.includes("[Vault Data]");
            const collectionName = isCommunity ? "cloud_notes" : "current_affairs";
            const docRef = doc(db, collectionName, update.id);
            const docSnap = await getDoc(docRef);
@@ -364,6 +536,29 @@ export default function NotesTracker() {
         }
      }
   };
+
+   const executeIgnore = async (noteItem: CloudNote) => {
+      setIsMerging(true);
+      try {
+          const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
+          const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
+
+          await saveCloudNote({
+              ...noteItem,
+              hasUpdates: false,
+              updatesList: [],
+              ignoredUpdateIds: Array.from(new Set(newIgnored)),
+              lastSyncDate: Date.now(),
+              lastRAGSyncDate: Date.now()
+          });
+          await loadVault();
+          setShowBlockchainUpdates(null);
+      } catch (err) {
+          alert("Ignore Sync Failed.");
+      } finally {
+          setIsMerging(false);
+      }
+   };
 
   const extractPDFContent = async () => {
      if (!activeFile) return alert("Select a PDF first.");
@@ -386,22 +581,151 @@ export default function NotesTracker() {
      }
 
      try {
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        const tempNoteId = `temp_${Date.now()}`;
+        
+        const notePayload: CloudNote = {
+           id: tempNoteId,
+           userId: userId,
+           title: `[Extracting] ${activeFile.name}`,
+           subject: activeSubject || "Processing",
+           categoryType: "core",
+           type: 'file',
+           content: "AI is analyzing this document...",
+           isExtracting: true,
+           jobId: jobId,
+           createdAt: Date.now()
+        };
+        await saveCloudNote(notePayload);
+        setNotes(prev => [notePayload, ...prev]);
+        
+        setIsEditorOpen(false);
+        setNoteTitle(""); setNoteContent(""); setSourceUrl(""); setNoteTags("");
+        // Keep activeFile temporarily just for upload, but modal is closed
+        
+        // 1. Upload to Firebase Storage
+        const { documentId } = await uploadDocumentAPI(activeFile);
+        
+        // 2. Trigger Backend Extraction (without waiting)
         const formData = new FormData();
-        formData.append('pdf', activeFile);
+        formData.append("pdf", activeFile);
+        formData.append("job_id", jobId);
+        formData.append("note_id", tempNoteId);
+        
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL ;
+        fetch(`${apiUrl}/api/extract/advanced/pdf`, {
+            method: "POST",
+            body: formData,
+        }).catch(err => console.error("Background extraction failed:", err));
+        
+        setActiveFile(null);
+     } catch (err: any) {
+        alert("PDF Extraction Failed: " + err.message);
+     } finally {
+        setIsProcessing(false);
+     }
+  };
+
+  const executePdfMultiExtract = async () => {
+     if (!pdfSplitFile) return alert("Select a PDF first.");
+     if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+
+     setIsProcessing(true);
+     setSavingStatus("Analyzing & Chunking PDF by Subject...");
+
+     try {
+        await deductCredit(userId, 3, "AI Multi-Subject PDF Split");
+     } catch (creditErr: any) {
+        setIsProcessing(false);
+        setSavingStatus("");
+        if (creditErr.message === "INSUFFICIENT_CREDITS") setInsufficientCredits(true);
+        else alert("Ledger validation failed.");
+        return;
+     }
+
+     try {
+        // Generate a job_id so backend can push real progress to Firestore
+        const splitJobId = `split_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        setSavingStatus("Uploading to AI Engine...");
+
+        // Subscribe to real backend progress via Firestore
+        const { doc: fsDoc, onSnapshot: fsOnSnapshot } = await import("firebase/firestore");
+        const { db: fsDb } = await import("@/lib/firebase");
+        const jobRef = fsDoc(fsDb, "extraction_jobs", splitJobId);
+        let unsubSplitProgress = fsOnSnapshot(jobRef, (snap) => {
+           if (!snap.exists()) return;
+           const d = snap.data();
+           if (d?.status) setSavingStatus(`${d.status}${typeof d.progress === 'number' ? ` (${d.progress}%)` : ''}`);
+        });
+
+        const formData = new FormData();
+        formData.append("pdf", pdfSplitFile);
+        formData.append("job_id", splitJobId);
 
         abortControllerRef.current = new AbortController();
-        const res = await fetch('/api/notes/extract-pdf', {
-           method: 'POST',
-           body: formData,
-           signal: abortControllerRef.current.signal
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+        let response: Response;
+        try {
+           response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
+              method: "POST",
+              body: formData,
+              signal: abortControllerRef.current.signal
+           });
+        } finally {
+           unsubSplitProgress();
+        }
+
+        if (!response.ok) {
+           const errData = await response.json().catch(() => ({}));
+           throw new Error(errData.detail || "AI PDF Extraction failed.");
+        }
+
+        const data = await response.json();
+        const chunks = data.chunks || {};
+
+        if (!chunks || Object.keys(chunks).length === 0) {
+           throw new Error("AI could not extract any Core Subject information from this document.");
+        }
+
+        setSavingStatus("Saving Notes to Vault...");
         
-        setNoteContent(data.text);
+        let fileUrl = "";
+        try {
+           setSavingStatus("Uploading Source PDF...");
+           fileUrl = await uploadNoteStorage(pdfSplitFile, userId);
+        } catch (uploadErr) {
+           console.warn("Failed to upload physical file, proceeding without it.");
+        }
+
+        const newNotes: CloudNote[] = [];
+        for (const subject of Object.keys(chunks)) {
+           const content = chunks[subject];
+           const title = `[Extracted] ${pdfSplitFile.name.split('.')[0]} - ${subject}`;
+           
+           const notePayload: CloudNote = {
+              userId,
+              title,
+              subject,
+              categoryType: 'core',
+              type: 'text',
+              content,
+              fileUrl,
+              fileSizeBytes: pdfSplitFile.size,
+              sourceUrl: "",
+              tags: []
+           };
+           await saveCloudNote(notePayload);
+           newNotes.push(notePayload);
+        }
+        setNotes(prev => [...newNotes, ...prev]);
+        
+        await loadVault();
+        setIsPdfExtractSplitModalOpen(false);
+        setPdfSplitFile(null);
+        setExtractedSubjectsAlert(Object.keys(chunks));
      } catch (err: any) {
         if (err.name === 'AbortError') {
-           console.log("Extraction aborted safely by user.");
+           console.log("Extraction aborted safely.");
         } else {
            alert("PDF Extraction Failed: " + err.message);
         }
@@ -416,6 +740,12 @@ export default function NotesTracker() {
       setIsProcessing(true);
       
       try {
+         let secureUrl = "";
+         if (activeMode === 'file' && activeFile) {
+            setSavingStatus("Pushing Document to Vault Storage...");
+            secureUrl = await uploadNoteStorage(activeFile, userId);
+         }
+
          setSavingStatus("Analyzing Global Updates (DB Map)...");
          
          const processedTags = noteTags.split(',').map(t => t.trim()).filter(Boolean);
@@ -426,12 +756,14 @@ export default function NotesTracker() {
             categoryType: 'core',
             type: activeMode,
             content: noteContent || "Data Encrypted",
-            fileUrl: "",
+            fileUrl: secureUrl,
+            fileSizeBytes: activeFile ? activeFile.size : undefined,
             sourceUrl: activeMode === 'url' ? sourceUrl : "",
             tags: processedTags
          };
 
          await saveCloudNote(notePayload);
+         setNotes(prev => [notePayload, ...prev]);
          
          setSavingStatus("Finalizing Vault Arrays...");
          await loadVault();
@@ -502,7 +834,8 @@ export default function NotesTracker() {
           </motion.div>
         )}
       </AnimatePresence>
-<Loader2 className="w-10 h-10 animate-spin text-[#8B5A2B]"/></div>;
+      <Loader2 className="w-10 h-10 animate-spin text-[#8B5A2B]"/>
+    </div>;
   }
 
   return (
@@ -591,12 +924,18 @@ export default function NotesTracker() {
                                
                                <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#F97316] fill-[#F97316] shrink-0" />}
-                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{note.title}</h4>
+                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
                                </div>
                                
-                               <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content}
+                               <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
+                                  {note.type === 'file' && !note.isExtracting ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
                                </p>
+                               
+                               {note.isExtracting && note.jobId && (
+                                  <div className="mb-4 w-full">
+                                     <ExtractionProgress jobId={note.jobId} />
+                                  </div>
+                               )}
 
                                <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-4 mt-auto">
                                   <span className="flex items-center gap-2 text-xs font-bold text-[#8B5A2B] bg-[#F3EFE9] px-3 py-1.5 rounded-md">
@@ -630,7 +969,15 @@ export default function NotesTracker() {
                 ) : (
                    allSubjects.map((group, idx) => (
                    <div key={idx} className="mb-10">
-                      <h3 className="text-sm font-black uppercase tracking-widest text-[#A89F91] mb-4">{group.title}</h3>
+                      <div className="flex items-center justify-between mb-4">
+                         <h3 className="text-sm font-black uppercase tracking-widest text-[#A89F91]">{group.title}</h3>
+                         {group.title === "Core Studies" && (
+                            <button onClick={() => setIsPdfExtractSplitModalOpen(true)} className="flex items-center gap-2 px-3 py-1.5 bg-[#FDF4ED] hover:bg-[#F97316]/20 border border-[#F97316]/30 text-[#D95F0E] rounded-lg text-xs font-bold transition-all shadow-sm">
+                               <FileText className="w-3.5 h-3.5"/>
+                               Extract PDF
+                            </button>
+                         )}
+                      </div>
                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                          {group.items.length === 0 && group.title === "Optional Mastery" && (
                             <button onClick={() => setIsOptionalModalOpen(true)} className="p-6 bg-[#FDF4ED] border-2 border-dashed border-[#F97316]/30 rounded-2xl flex items-center justify-center gap-3 text-[#F97316] font-bold hover:bg-[#FDFCFB] transition-all min-h-[120px] col-span-full md:col-span-1 shadow-sm">
@@ -796,7 +1143,7 @@ export default function NotesTracker() {
                                      )}
                                   </button>
                                </div>
-                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
+                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
                             </div>
                          )}
 
@@ -812,7 +1159,7 @@ export default function NotesTracker() {
                                   </button>
                                </div>
                                {cameraImage && <div className="p-2 border border-[#E5E0D8] rounded-xl bg-gray-50"><img src={cameraImage} className="max-h-48 object-contain mx-auto rounded-lg"/></div>}
-                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="OCR Mapping resolves here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
+                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="OCR Mapping resolves here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
                             </div>
                          )}
 
@@ -824,12 +1171,12 @@ export default function NotesTracker() {
                                      {isProcessing ? <Loader2 className="animate-spin w-4 h-4"/> : "Scrape DOM"}
                                   </button>
                                </div>
-                               <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="HTML structurally translates here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-mono text-sm outline-none focus:border-[#F97316]/50 resize-none"/>
+                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="HTML structurally translates here..." className="w-full h-48 bg-[#FDFCFB] border border-[#E5E0D8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#F97316]/50" />
                             </div>
                          )}
 
                          {activeMode === 'text' && (
-                            <textarea value={noteContent} onChange={e=>setNoteContent(e.target.value)} placeholder="Write absolute mastery..." className="w-full h-64 bg-transparent outline-none text-[#333] font-medium text-base resize-none"/>
+                             <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Write absolute mastery..." className="w-full h-64 bg-transparent outline-none text-[#333] font-medium text-base" />
                          )}
                       </div>
                    </div>
@@ -874,11 +1221,11 @@ export default function NotesTracker() {
                                
                                <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#F97316] fill-[#F97316] shrink-0" />}
-                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{note.title}</h4>
+                                  <h4 className="text-xl font-serif font-bold text-[#2A2A2A] group-hover:text-[#F97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content}
+                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim()}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#E5E0D8] pt-4 mt-auto">
@@ -918,7 +1265,78 @@ export default function NotesTracker() {
              </motion.div>
           )}
           </AnimatePresence>
-       </div>
+        </div>{/* END main max-w-4xl container */}
+
+        {/* Merge Success Popup */}
+        <AnimatePresence>
+          {mergeSuccessData && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+              onClick={() => setMergeSuccessData(null)}
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.85, y: 30 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.85, y: 30 }}
+                transition={{ type: 'spring', stiffness: 300, damping: 25 }}
+                onClick={e => e.stopPropagation()}
+                className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-emerald-100"
+              >
+                {/* Green Header */}
+                <div className="bg-gradient-to-br from-emerald-500 to-emerald-600 p-6 text-white">
+                  <div className="flex items-center gap-3 mb-3">
+                    <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
+                      </svg>
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-widest text-emerald-100">AI Merge Complete</p>
+                      <h3 className="font-black text-lg leading-tight">{mergeSuccessData.noteTitle}</h3>
+                    </div>
+                  </div>
+                  <p className="text-emerald-100 text-sm font-medium">
+                    {mergeSuccessData.mergedItems.length} source{mergeSuccessData.mergedItems.length !== 1 ? 's' : ''} successfully synthesized into your note.
+                  </p>
+                </div>
+
+                {/* Merged Items List */}
+                <div className="p-5">
+                  <p className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-3">Sources Integrated</p>
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {mergeSuccessData.mergedItems.map((item, i) => (
+                      <motion.div
+                        key={i}
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={{ delay: i * 0.06 }}
+                        className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100"
+                      >
+                        <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0 mt-0.5 text-[10px] font-black">
+                          {i + 1}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-slate-800 leading-tight truncate">{item.title}</p>
+                          <p className="text-[11px] text-slate-400 mt-0.5 font-medium">{item.source} · {item.date}</p>
+                        </div>
+                      </motion.div>
+                    ))}
+                  </div>
+
+                  <button
+                    onClick={() => setMergeSuccessData(null)}
+                    className="mt-4 w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-sm uppercase tracking-widest transition-colors shadow-lg shadow-emerald-200"
+                  >
+                    Done
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
        {/* Addition Modal Array */}
        <AnimatePresence>
@@ -977,6 +1395,44 @@ export default function NotesTracker() {
           )}
        </AnimatePresence>
 
+        {/* AI PDF Split Modal */}
+        <AnimatePresence>
+           {isPdfExtractSplitModalOpen && (
+              <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+                 <motion.div initial={{scale:0.95}} animate={{scale:1}} exit={{scale:0.95}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+                    <div className="p-6 border-b border-[#E5E0D8] flex items-center justify-between">
+                       <h3 className="text-xl font-serif font-bold text-[#2A2A2A]">AI Multi-Subject PDF Extract</h3>
+                       <button onClick={() => {setIsPdfExtractSplitModalOpen(false); setPdfSplitFile(null);}} className="text-[#8B5A2B] hover:text-[#2A2A2A] transition-colors font-bold text-sm">Close</button>
+                    </div>
+                    <div className="p-8">
+                       <p className="text-sm text-[#8B5A2B]/80 mb-6 font-medium">Upload a comprehensive PDF. The AI will analyze the contents, chunk the data, and automatically map everything into Core Subjects as individual notes.</p>
+                       <div className="bg-[#F3EFE9] rounded-xl p-8 text-center border-2 border-dashed border-[#D1C8B8] mb-6 relative hover:bg-[#FDFCFB] transition-colors">
+                          <input type="file" onChange={(e) => e.target.files && setPdfSplitFile(e.target.files[0])} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" accept=".pdf" />
+                          {pdfSplitFile ? (
+                             <div className="font-bold text-[#8B5A2B] flex flex-col items-center">
+                                <File className="w-10 h-10 mb-2 text-[#F97316]"/>
+                                {pdfSplitFile.name}
+                             </div>
+                          ) : (
+                             <div className="text-[#8B5A2B] font-bold text-sm flex flex-col items-center">
+                                <UploadCloud className="w-10 h-10 mb-2 text-[#2A2A2A]"/>
+                                Click or drag PDF here
+                             </div>
+                          )}
+                       </div>
+                       <button onClick={executePdfMultiExtract} disabled={!pdfSplitFile || isProcessing} className="w-full px-6 py-4 bg-[#F97316] hover:bg-[#D95F0E] text-white rounded-xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-lg shadow-[#F97316]/20">
+                          {isProcessing ? (
+                              <><Loader2 className="animate-spin w-5 h-5"/> {savingStatus || "Processing..."}</>
+                          ) : (
+                              <><FileText className="w-5 h-5"/> Run AI PDF Split Engine (3 Credits)</>
+                          )}
+                       </button>
+                    </div>
+                 </motion.div>
+              </motion.div>
+           )}
+        </AnimatePresence>
+
        {/* View Note Modal */}
        <AnimatePresence>
           {viewingNote && (
@@ -985,7 +1441,7 @@ export default function NotesTracker() {
                    
                    <div className="p-8 border-b border-[#E5E0D8] flex items-start justify-between bg-white shrink-0">
                       <div className="pr-12">
-                         <h2 className="text-3xl font-serif font-black text-[#2A2A2A] mb-3 leading-tight">{viewingNote.title}</h2>
+                         <h2 className="text-3xl font-serif font-black text-[#2A2A2A] mb-3 leading-tight">{formatNoteTitle(viewingNote.title)}</h2>
                          <div className="flex flex-wrap items-center gap-3">
                             <span className="px-3 py-1 bg-[#EEF9F0] text-[#2E4A35] rounded font-bold text-xs uppercase tracking-wider">{viewingNote.subject}</span>
                             <span className="text-sm font-medium text-[#8B5A2B]">{viewingNote.createdAt ? new Date(viewingNote.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric'}) : 'Today'}</span>
@@ -1008,48 +1464,125 @@ export default function NotesTracker() {
                    </div>
 
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
-                      <div className="prose prose-orange max-w-none text-[#333] whitespace-pre-wrap font-sans leading-loose text-base">
-                         {viewingNote.content.split('\n').map((line, idx) => {
-                            if (line.trim().startsWith('### ')) return <strong key={idx} className="block text-lg font-black text-[#2A2A2A] mt-5 mb-1">{line.replace(/^\s*###\s*/, '')}</strong>;
-                            if (line.trim().startsWith('## ')) return <strong key={idx} className="block text-xl font-black text-[#2A2A2A] mt-6 mb-2">{line.replace(/^\s*##\s*/, '')}</strong>;
-                            if (line.trim().startsWith('# ')) return <strong key={idx} className="block text-2xl font-black text-[#2A2A2A] mt-8 mb-3">{line.replace(/^\s*#\s*/, '')}</strong>;
-                            
-                            if (line.includes('**')) {
-                               const parts = line.split(/(\*\*.*?\*\*)/g);
-                               return (
-                                  <span key={idx} className="block min-h-[1.5rem]">
-                                     {parts.map((p, i) => 
-                                        p.startsWith('**') && p.endsWith('**') 
-                                           ? <strong key={i} className="font-bold text-[#2A2A2A]">{p.slice(2, -2)}</strong>
-                                           : p
-                                     )}
-                                  </span>
-                               );
-                            }
-                            
-                            return <span key={idx} className="block min-h-[1.5rem]">{line}</span>;
-                         })}
-                      </div>
+                      <div
+                         className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2A2A2A] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2A2A2A] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2A2A2A] [&_h4]:text-lg [&_h4]:font-black [&_h4]:mb-3 [&_h4]:text-[#2A2A2A] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2A2A2A] [&_hr]:my-6 [&_hr]:border-orange-200"
+                         dangerouslySetInnerHTML={{ __html: normalizeToHTML(viewingNote.content) }}
+                      />
+
+                       {/* Permanent Merged Sources Section */}
+                       {viewingNote.mergedSources && viewingNote.mergedSources.length > 0 && (
+                          <div className="mt-10 pt-8 border-t-2 border-dashed border-emerald-200">
+                             <p className="text-[10px] font-black uppercase tracking-widest text-emerald-600 mb-4 flex items-center gap-2">
+                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                Document Composed From · {viewingNote.mergedSources.length} source{viewingNote.mergedSources.length !== 1 ? 's' : ''}
+                             </p>
+                             <div className="space-y-2">
+                                {viewingNote.mergedSources.map((src, i) => {
+                                   const key = `merged-src-${i}`;
+                                   const isOpen = !!expandedUpdates[key];
+                                   return (
+                                      <div key={i} className="border border-emerald-100 rounded-xl overflow-hidden">
+                                         {/* Header row — always visible */}
+                                         <button
+                                            onClick={() => setExpandedUpdates(prev => ({ ...prev, [key]: !isOpen }))}
+                                            className="w-full flex items-center gap-3 bg-emerald-50 hover:bg-emerald-100 transition-colors px-4 py-3 text-left"
+                                         >
+                                            <span className="w-5 h-5 rounded-full bg-emerald-200 text-emerald-700 text-[10px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
+                                            <div className="flex-1 min-w-0">
+                                               <p className="text-sm font-bold text-slate-800 leading-tight truncate">{formatUpdateTitle(src.title, src.source)}</p>
+                                               <p className="text-[11px] text-slate-500 mt-0.5">{formatCleanSource(src.source)} · {src.date}</p>
+                                            </div>
+                                            <svg className={`w-4 h-4 text-emerald-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
+                                         </button>
+                                          {/* Expandable content/excerpt */}
+                                          {isOpen && (() => {
+                                             const isFullOpen = !!expandedUpdates[key + "-full"];
+                                             const fullText = src.content || src.excerpt || "";
+                                             const shortText = src.excerpt || src.content || "";
+                                             const hasFullContent = fullText.length > 200;
+                                             return (
+                                                <div className="px-5 py-4 bg-[#F9F7F4] border-t border-emerald-100 space-y-3">
+                                                   <div className="flex items-center gap-2">
+                                                      {(src.title?.toLowerCase().includes("[personal vault]") || src.title?.toLowerCase().includes("[vault data]") || src.source?.toLowerCase().includes("my raw notes") || src.source?.toLowerCase().includes("personal vault")) ? (
+                                                         <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">CLOUD VAULT</span>
+                                                      ) : (
+                                                         <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
+                                                      )}
+                                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-white border border-emerald-100 px-2 py-0.5 rounded ml-auto">
+                                                         Date: {src.date}
+                                                      </span>
+                                                   </div>
+                                                   <div className="bg-white p-5 rounded-2xl border border-[#D1C8B8] shadow-sm mb-4">
+                                                      <div className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words font-sans">
+                                                         {formatUpdateText(
+                                                            isFullOpen ? fullText : (shortText.length > 200 ? shortText.substring(0, 200) + "..." : shortText)
+                                                         ) || (
+                                                            <span className="text-xs text-slate-400 italic">No content available for this source.</span>
+                                                         )}
+                                                      </div>
+                                                      {hasFullContent && (
+                                                         <button 
+                                                            onClick={() => setExpandedUpdates(prev => ({ ...prev, [key + "-full"]: !isFullOpen }))}
+                                                            className="text-xs font-black text-[#F97316] hover:text-[#D95F0E] transition-colors underline underline-offset-2 mt-4 block cursor-pointer"
+                                                         >
+                                                            {isFullOpen ? "Show Less" : "Read Full Content"}
+                                                         </button>
+                                                      )}
+                                                   </div>
+
+                                                   {src.imageUrl && !src.imageUrl.toLowerCase().endsWith('.pdf') ? (
+                                                      <div className="mb-4">
+                                                         <img src={src.imageUrl} alt={src.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
+                                                      </div>
+                                                   ) : (
+                                                      (src.source?.toLowerCase().includes("vault") || src.source?.toLowerCase().includes("raw notes") || src.title.toLowerCase().includes("[personal vault]") || src.title.includes("[Vault Data]")) && (!src.excerpt || src.excerpt.includes("Note:")) && (
+                                                         <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
+                                                            <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
+                                                               <FileText className="w-6 h-6 text-[#F97316]" />
+                                                            </div>
+                                                            <p className="text-xs font-bold text-[#8B5A2B]">Staged Vault Document</p>
+                                                         </div>
+                                                      )
+                                                   )}
+
+                                                   <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
+                                                      <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {formatCleanSource(src.source) || "Global Database"}</span>
+                                                   </div>
+                                                </div>
+                                             );
+                                          })()}
+                                      </div>
+                                   );
+                                })}
+                             </div>
+                          </div>
+                       )}
                       
                       {/* Appended Global Updates internally within Modal */}
                       {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
                          <div className="mt-16 pt-8 border-t-2 border-dashed border-[#F97316]/30">
-                         <div className="bg-[#FDF4ED] rounded-2xl p-6 border border-[#F97316]/20">
+                            <div className="bg-[#FDF4ED] rounded-2xl p-6 border border-[#F97316]/20">
                                <h4 className="text-sm font-black text-[#F97316] uppercase tracking-widest mb-6 flex items-center gap-2">
                                   <BellRing className="w-5 h-5"/> Global Synchronized Updates
                                </h4>
                                <div className="space-y-4">
-                                   {viewingNote.updatesList.map((update, idx) => {
+                                   {[...(viewingNote.updatesList || [])].map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
+                                      const isAVault = a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
+                                      const isBVault = b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
+                                      if (isAVault && !isBVault) return -1;
+                                      if (!isAVault && isBVault) return 1;
+                                      return 0;
+                                   }).map(({ update, originalIndex: idx }) => {
                                       const updateKey = `viewing-${update.id || idx}`;
                                       const isExpanded = !!expandedUpdates[updateKey];
                                       return (
                                          <div key={idx} className="bg-white p-5 rounded-xl border border-[#F97316]/10 shadow-sm relative overflow-hidden">
-                                   <div className="absolute top-0 left-0 w-1 h-full bg-[#F97316]/60"></div>
+                                            <div className="absolute top-0 left-0 w-1 h-full bg-[#F97316]/60"></div>
                                             <div className="flex justify-between items-start mb-2 pl-3">
                                                <h5 className="text-base font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
                                                <span className="text-xs font-black text-white bg-[#F97316] px-2 py-1 rounded shadow-sm shrink-0">{update.date}</span>
                                             </div>
-                                            <div className="text-[#666666] text-sm font-medium leading-relaxed mb-3">
+                                            <div className="text-[#8B5A2B]/90 text-sm font-medium leading-relaxed pl-3 mb-2">
                                                {loadingContents[updateKey] ? (
                                                   <div className="flex items-center gap-2 py-2 text-orange-500/80 font-bold">
                                                      <Loader2 className="w-4 h-4 animate-spin" />
@@ -1059,13 +1592,13 @@ export default function NotesTracker() {
                                                   <div className="whitespace-pre-wrap font-sans">
                                                      {formatUpdateText(
                                                         isExpanded 
-                                                           ? (update.content || fetchedContents[updateKey] || update.excerpt) 
-                                                           : update.excerpt
+                                                           ? (update.content || fetchedContents[updateKey] || update.excerpt || "") 
+                                                           : ((update.excerpt || "").length > 300 ? (update.excerpt || "").substring(0, 300) + "..." : (update.excerpt || ""))
                                                      )}
                                                   </div>
                                                )}
                                             </div>
-
+                                            
                                             {update.id && (
                                                <button 
                                                   onClick={() => handleToggleExpand(update, updateKey)}
@@ -1075,8 +1608,13 @@ export default function NotesTracker() {
                                                </button>
                                             )}
 
+                                            {update.imageUrl && (
+                                               <div className="mt-3 pl-3">
+                                                  <img src={update.imageUrl} alt={update.title} className="w-full h-40 object-cover rounded-lg border border-[#F97316]/10" />
+                                               </div>
+                                            )}
                                             <div className="mt-3 pt-3 border-t border-[#E5E0D8] pl-3">
-                                               <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {update.source}</span>
+                                               <span className="text-xs font-bold text-[#A89F91] uppercase tracking-wider">Source: {formatCleanSource(update.source) || "Global Database"}</span>
                                             </div>
                                          </div>
                                       );
@@ -1097,11 +1635,12 @@ export default function NotesTracker() {
           {showBlockchainUpdates && (
              <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-6 pt-16">
                 <motion.div initial={{scale:0.95, y:20}} animate={{scale:1, y:0}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-4xl max-h-[85vh] overflow-hidden shadow-2xl relative flex flex-col border border-[#E5E0D8]">
-                   <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
-                      <div>
-                         <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-1">Blockchain Updates Sync</h2>
-                         <p className="text-sm font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
-                      </div>
+                    <div className="p-6 border-b border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between">
+                       <div>
+                          <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-0 leading-tight">{formatNoteTitle(showBlockchainUpdates.title)}</h2>
+                          <p className="text-xs font-bold text-[#F97316] uppercase tracking-[0.2em] mb-2 mt-1">Updates Synchronization</p>
+                          <p className="text-[11px] font-medium text-[#A89F91]">Global Current Affairs strictly mapping to: <span className="text-[#8B5A2B] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
+                       </div>
                       <button onClick={() => setShowBlockchainUpdates(null)} className="p-3 bg-[#F3EFE9] text-[#2A2A2A] rounded-full hover:bg-[#E5E0D8] hover:text-[#F97316] transition-colors">
                          <Plus className="w-6 h-6 rotate-45"/>
                       </button>
@@ -1109,7 +1648,13 @@ export default function NotesTracker() {
                    
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#FDFCFB]">
                       <div className="relative pl-6 border-l-4 border-[#E5E0D8] space-y-12">
-                          {showBlockchainUpdates.updatesList?.map((update, idx) => {
+                          {(showBlockchainUpdates.updatesList || []).map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
+                             const isAVault = a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
+                             const isBVault = b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
+                             if (isAVault && !isBVault) return -1;
+                             if (!isAVault && isBVault) return 1;
+                             return 0;
+                          }).map(({ update, originalIndex: idx }) => {
                              const updateKey = `blockchain-${update.id || idx}`;
                              const isExpanded = !!expandedUpdates[updateKey];
                              return (
@@ -1121,37 +1666,70 @@ export default function NotesTracker() {
                                    
                                    <div className="bg-white p-6 rounded-2xl border border-[#D1C8B8] shadow-sm hover:shadow-md hover:border-[#F97316]/40 transition-all">
                                       <div className="flex justify-between items-start mb-3">
-                                         <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{update.title}</h5>
+                                         <h5 className="text-xl font-bold text-[#2A2A2A] leading-tight pr-4">{formatUpdateTitle(update.title, update.source)}</h5>
                                          <span className="text-xs font-black text-white bg-[#2A2A2A] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                       </div>
-                                      <div className="text-[#666666] text-sm font-medium leading-relaxed mb-3">
+                                      <div className="flex items-center gap-2 mb-3">
+                                         {(update.title?.toLowerCase().includes("[personal vault]") || update.title?.toLowerCase().includes("[vault data]") || update.source?.toLowerCase().includes("my raw notes") || update.source?.toLowerCase().includes("personal vault")) ? (
+                                            <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">CLOUD VAULT</span>
+                                         ) : (
+                                            <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
+                                         )}
+                                         <button 
+                                            onClick={(e) => {
+                                               e.stopPropagation();
+                                               const newList = showBlockchainUpdates.updatesList?.filter((_, i) => i !== idx) || [];
+                                               setShowBlockchainUpdates({...showBlockchainUpdates, updatesList: newList});
+                                            }}
+                                            className="ml-auto text-[#A89F91] hover:text-red-500 transition-colors cursor-pointer"
+                                            title="Ignore this update"
+                                         >
+                                            <XCircle className="w-4 h-4" />
+                                         </button>
+                                      </div>
+
+                                      <div className="bg-[#F9F7F4] p-5 rounded-xl border border-[#E5E0D8] mb-4 shadow-inner">
                                          {loadingContents[updateKey] ? (
                                             <div className="flex items-center gap-2 py-2 text-orange-500/80 font-bold">
                                                <Loader2 className="w-4 h-4 animate-spin" />
                                                <span>Loading full update content...</span>
                                             </div>
                                          ) : (
-                                            <div className="whitespace-pre-wrap font-sans">
+                                            <div className="text-[#4A4A4A] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words font-sans">
                                                {formatUpdateText(
                                                   isExpanded 
-                                                     ? (update.content || fetchedContents[updateKey] || update.excerpt) 
-                                                     : update.excerpt
+                                                     ? (update.content || fetchedContents[updateKey] || update.excerpt || "") 
+                                                     : ((update.excerpt || "").length > 300 ? (update.excerpt || "").substring(0, 300) + "..." : (update.excerpt || ""))
                                                )}
                                             </div>
                                          )}
                                       </div>
-
+                                      
                                       {update.id && (
                                          <button 
                                             onClick={() => handleToggleExpand(update, updateKey)}
-                                            className="text-xs font-black text-[#F97316] hover:text-[#D95F0E] transition-colors underline underline-offset-2 mb-3 cursor-pointer"
+                                            className="text-xs font-black text-[#F97316] hover:text-[#D95F0E] transition-colors underline underline-offset-2 mb-4 cursor-pointer"
                                          >
                                             {isExpanded ? "Show Less" : "Read Full Content"}
                                          </button>
                                       )}
-
+                                      
+                                      {update.imageUrl && !update.imageUrl.toLowerCase().endsWith('.pdf') ? (
+                                         <div className="mb-4">
+                                            <img src={update.imageUrl} alt={update.title} className="w-full h-64 object-cover rounded-xl border border-[#E5E0D8] shadow-sm" />
+                                         </div>
+                                      ) : (
+                                         (update.source?.toLowerCase().includes("vault") || update.source?.toLowerCase().includes("raw notes") || update.title.toLowerCase().includes("[personal vault]") || update.title.includes("[Vault Data]")) && (!update.excerpt || update.excerpt.includes("Note:")) && (
+                                            <div className="mb-4 p-8 bg-[#F3EFE9] rounded-xl border border-dashed border-[#D1C8B8] flex flex-col items-center justify-center gap-3">
+                                               <div className="w-12 h-12 bg-white rounded-full flex items-center justify-center shadow-sm">
+                                                  <FileText className="w-6 h-6 text-[#F97316]" />
+                                               </div>
+                                               <p className="text-xs font-bold text-[#8B5A2B]">Staged Vault Document</p>
+                                            </div>
+                                         )
+                                      )}
                                       <div className="pt-4 border-t border-dashed border-[#E5E0D8] flex items-center gap-2">
-                                         <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {update.source}</span>
+                                         <span className="text-[10px] font-black text-[#A89F91] uppercase tracking-widest bg-[#F3EFE9] px-2 py-1 rounded">Source: {formatCleanSource(update.source) || "Global Database"}</span>
                                       </div>
                                    </div>
                                 </div>
@@ -1161,14 +1739,14 @@ export default function NotesTracker() {
                    </div>
 
                    {/* Embedded Summarization Control Core */}
-                   <div className="p-6 border-t border-[#E5E0D8] bg-white shrink-0 flex flex-col sm:flex-row items-center justify-between gap-4 mt-auto">
-                      <div className="text-left w-full sm:w-auto">
+                   <div className="p-6 border-t border-[#E5E0D8] bg-white shrink-0 flex items-center justify-between mt-auto">
+                      <div className="text-left">
                          <p className="text-[10px] font-black uppercase text-[#8B5A2B] tracking-widest mb-1.5">Action Cost</p>
-                         <p className="text-xs font-bold text-[#F97316] bg-[#FDF4ED] border border-[#F97316]/20 px-3 py-1.5 rounded-md inline-block">0.5 AI Credits (Merge Only)</p>
+                         <p className="text-xs font-bold text-[#F97316] bg-[#FDF4ED] border border-[#F97316]/20 px-3 py-1.5 rounded-md inline-block">0.5 AI Credits</p>
                       </div>
-                      <div className="flex gap-3 w-full sm:w-auto justify-end">
-                         <button onClick={() => executeIgnore(showBlockchainUpdates)} disabled={isMerging} className="px-6 py-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-black text-sm uppercase tracking-widest transition-all disabled:opacity-50">
-                            Ignore Updates
+                      <div className="flex items-center gap-3">
+                         <button onClick={() => executeIgnore(showBlockchainUpdates)} disabled={isMerging} className="px-6 py-3.5 bg-[#F3EFE9] hover:bg-[#E5E0D8] text-[#8B5A2B] rounded-xl font-black text-xs uppercase tracking-widest transition-all">
+                            Ignore All
                          </button>
                          <button onClick={() => executeMerge(showBlockchainUpdates)} disabled={isMerging} className="px-8 py-3.5 bg-[#10B981] hover:bg-[#059669] text-white rounded-xl font-black text-sm uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
                             {isMerging ? <Loader2 className="w-5 h-5 animate-spin"/> : "Summarize & Merge Updates"}
@@ -1290,6 +1868,33 @@ export default function NotesTracker() {
                       </button>
                    </div>
                 </motion.div>
+             </motion.div>
+          )}
+       </AnimatePresence>
+
+       {/* PDF Extraction Success Modal */}
+       <AnimatePresence>
+          {extractedSubjectsAlert && extractedSubjectsAlert.length > 0 && (
+             <motion.div initial={{opacity:0}} animate={{opacity:1}} exit={{opacity:0}} className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-50 p-6">
+               <motion.div initial={{scale:0.95, y:20}} animate={{scale:1, y:0}} exit={{scale:0.95, y:20}} className="bg-[#FDFCFB] rounded-3xl w-full max-w-md overflow-hidden shadow-2xl relative flex flex-col border border-[#E5E0D8] p-8 text-center">
+                  <div className="w-16 h-16 bg-[#F3EFE9] rounded-full flex items-center justify-center mx-auto mb-4 border border-[#D1C8B8]">
+                     <CheckCircle2 className="w-8 h-8 text-[#10B981]" />
+                  </div>
+                  <h2 className="text-2xl font-serif font-black text-[#2A2A2A] mb-2">Extraction Complete</h2>
+                  <p className="text-sm font-medium text-[#8B5A2B] mb-6">Your PDF was successfully analyzed. The information was chunked and automatically saved into the following Core Studies in your Tracker:</p>
+                  
+                  <div className="flex flex-wrap gap-2 justify-center mb-8">
+                     {extractedSubjectsAlert.map(subj => (
+                        <span key={subj} className="px-3 py-1.5 bg-[#FDF4ED] text-[#F97316] font-black text-[11px] uppercase tracking-widest rounded-lg border border-[#F97316]/20">
+                           {subj}
+                        </span>
+                     ))}
+                  </div>
+
+                  <button onClick={() => setExtractedSubjectsAlert(null)} className="w-full py-3.5 bg-[#2A2A2A] text-white font-black text-xs uppercase tracking-widest rounded-xl hover:bg-[#F97316] transition-colors shadow-lg shadow-black/10">
+                     Acknowledge
+                  </button>
+               </motion.div>
              </motion.div>
           )}
        </AnimatePresence>

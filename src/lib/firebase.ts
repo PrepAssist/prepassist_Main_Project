@@ -1,7 +1,7 @@
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getStorage } from "firebase/storage";
 import { getFirestore } from "firebase/firestore";
-import { getAuth, setPersistence, browserLocalPersistence } from "firebase/auth";
+import { getAuth } from "firebase/auth";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -12,24 +12,24 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID
 };
 
-const isConfigValid = !!firebaseConfig.apiKey;
-const activeConfig = isConfigValid ? firebaseConfig : { ...firebaseConfig, apiKey: "mock-api-key-for-build-safety" };
+export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
-const app = !getApps().length ? initializeApp(activeConfig) : getApp();
-const adminApp = !getApps().find(a => a.name === "admin") ? initializeApp(activeConfig, "admin") : getApp("admin");
-
-// Firebase Auth for Identity management
-export const auth = getAuth(app);
-export const adminAuth = getAuth(adminApp);
-
-// Ensure local persistence for the administrative app to prevent collisions
-if (typeof window !== "undefined") {
-  setPersistence(adminAuth, browserLocalPersistence);
+let adminAppInstance;
+try {
+  adminAppInstance = getApp("admin");
+} catch {
+  adminAppInstance = initializeApp(firebaseConfig, "admin");
 }
+export const adminApp = adminAppInstance;
 
 // Firebase Storage specifically optimized for Cloud Notes Vault
 export const storage = getStorage(app);
+export const adminStorage = getStorage(adminApp);
 
 // Firestore specifically for Current Affairs Database Tables
 export const db = getFirestore(app);
 export const adminDb = getFirestore(adminApp);
+
+// Firebase Auth for unified identity management
+export const auth = getAuth(app);
+export const adminAuth = getAuth(adminApp);

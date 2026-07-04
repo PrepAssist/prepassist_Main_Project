@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { auth } from "@/lib/firebase";
 import { updatePassword, onAuthStateChanged } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lock, ArrowRight, Loader2, Target, BrainCircuit, Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
@@ -22,13 +22,14 @@ export default function UpdatePasswordPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
+  // Authentication check block for standard route handling
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
        if (user) {
-         setMessage({ text: "Identity Verified. You can now update your password parameters.", type: "success" });
+         setMessage({ text: "Authentication successful via recovery. You can now update your password.", type: "success" });
        }
     });
-    return () => unsub();
+    return () => unsubscribe();
   }, []);
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
@@ -47,23 +48,22 @@ export default function UpdatePasswordPage() {
        return setMessage({ text: "Password must contain Upper Case, Lower Case, a Number, and a Special Character (min 8 chars).", type: "error" });
     }
 
-    try {
-       const user = auth.currentUser;
-       if (!user) throw new Error("No active session detected. Please re-authenticate.");
-       
-       await updatePassword(user, password);
-       
-       setMessage({ text: "Password Updated successfully! Securing connection to dashboard...", type: "success" });
-       setTimeout(() => {
-           window.location.href = "/dashboard";
-       }, 2000);
-    } catch (error: any) {
-       setMessage({ text: error.message, type: "error" });
-    } finally {
-       setLoading(false);
+    if (!auth.currentUser) {
+        setLoading(false);
+        return setMessage({ text: "No active recovery session found. Please re-initiate the recovery process.", type: "error" });
     }
-  };
 
+    try {
+        await updatePassword(auth.currentUser, password);
+        setMessage({ text: "Password Updated successfully! Securing connection to dashboard...", type: "success" });
+        setTimeout(() => {
+            window.location.href = "/dashboard";
+        }, 2000);
+    } catch (error: any) {
+        setMessage({ text: error.message, type: "error" });
+    }
+    setLoading(false);
+  };
 
   return (
     <div className="min-h-screen bg-[#020617] flex font-sans overflow-hidden">
@@ -84,7 +84,7 @@ export default function UpdatePasswordPage() {
 
          <div className="relative z-10 p-16 h-full flex flex-col justify-between max-w-2xl">
             <Link href="/" className="inline-block bg-white p-2.5 rounded-xl w-40 hover:scale-105 transition-transform shadow-[0_0_30px_rgba(255,255,255,0.1)]">
-               <Image src="/logo.jpeg" quality={100} alt="PrepAssist Logo" width={160} height={50} className="object-contain" priority />
+               <Image src="/brand-logo.jpeg" unoptimized quality={100} alt="PrepAssist Logo" width={160} height={50} className="object-contain" priority />
             </Link>
 
             <AnimatePresence mode="wait">
@@ -144,7 +144,7 @@ export default function UpdatePasswordPage() {
            
            <div className="flex flex-col items-center mb-10 lg:hidden">
               <div className="bg-white p-2 rounded-xl mb-6 shadow-[0_0_20px_rgba(255,255,255,0.1)]">
-                 <Image src="/logo.jpeg" quality={100} alt="PrepAssist Branding" width={130} height={45} className="object-contain" />
+                 <Image src="/brand-logo.jpeg" unoptimized quality={100} alt="PrepAssist Branding" width={130} height={45} className="object-contain" />
               </div>
               <h2 className="text-3xl font-black text-white mb-2 tracking-tight">
                 Update Password

@@ -1,7 +1,4 @@
 import { NextResponse } from 'next/server';
-import { PDFDocument } from 'pdf-lib';
-import { PDFParse } from 'pdf-parse';
-import { CanvasFactory } from 'pdf-parse/worker';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; 
@@ -15,82 +12,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing PDF file payload" }, { status: 400 });
     }
 
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    let finalBuffer = buffer;
-
-    // Proactive XRef Reconstruction Engine
-    try {
-       const tempDoc = await PDFDocument.load(buffer, { ignoreEncryption: true });
-       const rebuiltBytes = await tempDoc.save();
-       finalBuffer = Buffer.from(rebuiltBytes);
-    } catch (rebuildErr) {
-       console.warn("PDF-lib reconstruction skipped:", rebuildErr);
-    }
-
-    // Use PDFParse for more robust text extraction
-    let extractedText = "";
-    try {
-       const parser = new PDFParse({ data: new Uint8Array(finalBuffer), CanvasFactory });
-       const result = await parser.getText();
-       extractedText = result.text || result.pages.map(p => p.text).join('\n');
-       await parser.destroy();
-    } catch (parseErr: any) {
-       console.error("Primary PDF Parse failed, attempting fallback:", parseErr);
-       // Last resort fallback for extremely damaged files
-       extractedText = finalBuffer.toString('binary').replace(/[^\x20-\x7E\n\r\t]/g, ' ');
-    }
-
-    if (!extractedText || extractedText.trim().length < 50) {
-       throw new Error("No readable text found. Ensure the PDF is not purely scanned images without OCR.");
-    }
-
-    if (extractedText.length > 80000) {
-       extractedText = extractedText.substring(0, 80000); 
-    }
-
-    const openRouterKey = process.env.OPENROUTER_API_KEY;
-    if (!openRouterKey) {
-       return NextResponse.json({
-         text: "Mock Extraction text since OpenRouter Key is missing.\n\n" + extractedText.substring(0, 500)
-       });
-    }
-
-    const prompt = `You are an expert UPSC instructor. I have extracted raw text from a PDF study document. 
-Your job is to read the raw, messy text and instantly clean it up into highly readable, structurally brilliant Markdown Study Notes.
-
-Analyze the text and extract ALL KEY INFORMATION. 
-Format using:
-- # Main Headers
-- ## Sub-Topics
-- Explicit Bullet points (-) for facts and stats.
-- **Bold** critical keywords.
-
-DO NOT hallucinate information not present in the text. Simply clean up and structure the messiness of the raw PDF extraction into a beautiful Markdown note for a student.
-
-RAW EXTRACT:
-${extractedText}`;
-
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${openRouterKey}`,
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        model: "openai/gpt-4o-mini",
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.1
-      })
+    const proxyData = new FormData();
+    proxyData.append("pdf", file, file.name || "document.pdf");
+    
+    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL }/api/extract/advanced/pdf`, {
+        method: "POST",
+        body: proxyData
     });
-
-    if (!response.ok) throw new Error("AI Clean-Up failed: " + response.statusText);
+    
+    if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.detail || "Python Extractor PDF processing failed");
+    }
+    
     const data = await response.json();
-    
-    let resultText = data.choices[0]?.message?.content?.trim() || "";
-    
-    return NextResponse.json({ text: resultText });
+    return NextResponse.json({ text: data.text });
       
   } catch (err: any) {
     console.error("Notes PDF Extraction Error:", err);

@@ -1,18 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { adminAuth, adminDb } from "@/lib/firebase";
-import { signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
+import { getCurrentUser } from "@/lib/auth";
 import { isAdminEmail } from "@/lib/rbac";
 import { motion } from "framer-motion";
 import { ShieldCheck, Mail, Lock, Loader2, ArrowRight, User } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
+import { signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { auth, db } from "@/lib/firebase";
+
 export default function AdminLogin() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -25,36 +24,33 @@ export default function AdminLogin() {
     setMessage({ text: "", type: "" });
 
     try {
-      // 1. Authenticate via Firebase
-      const userCredential = await signInWithEmailAndPassword(adminAuth, email, password);
+      // 1. Authenticate via Firebase first to prove identity
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
-      
-      // 2. Cross-reference Firebase users table for assigned Role clearance
-      const userDoc = await getDoc(doc(adminDb, "users", user.uid));
+
+      // 2. Cross-reference Firestore users table for assigned Role clearance
+      const { doc, getDoc } = await import("firebase/firestore");
+      const userDoc = await getDoc(doc(db, "users", user.uid));
       const userData = userDoc.exists() ? userDoc.data() : null;
       
       const isAssignedAdmin = userData?.role === "admin";
       const isStaticAdmin = isAdminEmail(email);
 
       if (!isAssignedAdmin && !isStaticAdmin) {
-         await signOut(adminAuth); // Revoke tokens immediately
+         await signOut(auth); // Revoke tokens immediately
          setLoading(false);
          return setMessage({ text: "UNAUTHORIZED: The provided identity lacks Administrative clearance.", type: "error" });
       }
 
-      setMessage({ text: "Authentication successful. Finalizing Secure Session...", type: "success" });
-      
-      // Force a brief wait to ensure Firebase internal storage commits the token
+      setMessage({ text: "Authentication successful. Accessing Admin Portal...", type: "success" });
       setTimeout(() => {
-         router.push("/admin"); 
-      }, 1500);
+         window.location.href = "/admin"; // Redirect safely to Admin Root
+      }, 800);
 
     } catch (error: any) {
       setLoading(false);
-      return setMessage({ text: error.message, type: "error" });
+      setMessage({ text: error.message || "Authentication failed.", type: "error" });
     }
-    
-    setLoading(false);
   };
 
   return (
@@ -73,7 +69,7 @@ export default function AdminLogin() {
          
          <div className="flex flex-col items-center mb-10 text-center">
             <div className="bg-white p-3 rounded-2xl mb-8 shadow-[0_0_30px_rgba(255,255,255,0.1)] hover:scale-105 transition-transform duration-500">
-               <Image src="/logo.jpeg" quality={100} alt="PrepAssist Platform Logo" width={160} height={50} className="object-contain" priority />
+               <Image src="/brand-logo.jpeg" unoptimized quality={100} alt="PrepAssist Platform Logo" width={160} height={50} className="object-contain" priority />
             </div>
             <div className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[10px] font-black tracking-widest uppercase mb-4">
                <ShieldCheck className="w-3 h-3" /> Secure Administrative Gateway
@@ -148,4 +144,3 @@ export default function AdminLogin() {
     </div>
   );
 }
-

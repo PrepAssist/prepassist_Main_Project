@@ -32,7 +32,7 @@ export async function fetchFlashcards(language: "English" | "Hindi", limitCount:
     );
     const snap = await getDocs(q);
     
-    let cards = snap.docs.map(doc => ({
+    const cards = snap.docs.map(doc => ({
       id: doc.id,
       ...doc.data()
     })) as Flashcard[];

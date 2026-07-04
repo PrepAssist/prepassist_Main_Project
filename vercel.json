@@ -1,4 +1,20 @@
 {
   "version": 2,
-  "framework": "nextjs"
+  "framework": "nextjs",
+  "regions": [
+    "bom1"
+  ],
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "functions": {
+    "src/app/api/admin/rag-sync/route.ts": {
+      "maxDuration": 300
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/admin/rag-sync",
+      "schedule": "0 0 * * *"
+    }
+  ]
 }
