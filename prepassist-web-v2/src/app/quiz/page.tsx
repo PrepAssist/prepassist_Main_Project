@@ -9,8 +9,8 @@ import { deductCredit } from "@/lib/credits";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { doc, onSnapshot } from "firebase/firestore";
-import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 import { db } from "@/lib/firebase";
+import { extractQuizAPI } from "@/lib/api";
 
 interface QuizOption {
   id: string;
@@ -203,37 +203,24 @@ export default function InteractiveQuizEngine() {
          }
        }
 
-       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-       const storage = getStorage();
-       const storageRef = ref(storage, `extract-quiz/${userId}/${selectedLanguage}/${jobId}.pdf`);
-       
-       const uploadTask = uploadBytesResumable(storageRef, fileToSend);
-       await new Promise((resolve, reject) => {
-          uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
-       });
-       setSimulatedProgress(0);
-       const results = await new Promise<any[]>((resolve, reject) => {
-          const unsubscribe = onSnapshot(doc(db, 'quiz_jobs', jobId), (docSnap) => {
-             if (docSnap.exists()) {
-                const jobData = docSnap.data();
-                if (jobData.progress !== undefined) {
-                   setSimulatedProgress(jobData.progress);
-                }
-                if (jobData.status === 'COMPLETE') {
-                   unsubscribe();
-                   resolve(jobData.results);
-                } else if (jobData.status === 'FAILED') {
-                   unsubscribe();
-                   reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
-                }
-             }
-          });
-          
-          controller.signal.addEventListener('abort', () => {
-              unsubscribe();
-              reject(new DOMException('Aborted', 'AbortError'));
-          });
-       });
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+        setSimulatedProgress(0);
+
+        const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+           if (docSnap.exists()) {
+              const data = docSnap.data();
+              if (data.progress !== undefined) setSimulatedProgress(data.progress);
+           }
+        });
+
+        let response;
+        try {
+           response = await extractQuizAPI(file, selectedLanguage, jobId);
+        } finally {
+           unsubscribe();
+        }
+
+        const results = response.results;
 
        if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
        
