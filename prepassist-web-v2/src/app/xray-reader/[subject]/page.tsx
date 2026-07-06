@@ -45,6 +45,19 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   // Capitalize subject dynamically
   const displaySubject = subject.charAt(0).toUpperCase() + subject.slice(1);
 
+  // Clear states when switching between different agents/subjects to prevent stale overlays
+  useEffect(() => {
+     setParsedData(null);
+     setSelectedFile(null);
+     setFilePreview(null);
+     setShowSuccess(false);
+     setPageRangeInput("");
+     setActiveSentence(null);
+     setIsSentenceModalOpen(false);
+     setActiveWord(null);
+     setIsWordModalOpen(false);
+  }, [subject]);
+
   // Load Real-time Firebase Extraction History
   useEffect(() => {
      let unsub = () => {};
