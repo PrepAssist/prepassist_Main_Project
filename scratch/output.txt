@@ -1,0 +1,201 @@
+Fetching all current_affairs...
+ID: 66101759-9009-45d0-9232-517a074508cd
+Title: Union Budget 2026-27: Fiscal Strategy, Capital Expenditure, and Sectoral Focus
+Publish Date: "2026-02-02" (Type: string)
+---
+ID: 8627c07f-11ac-40f3-b78b-1d5700a8bb59
+Title: India's Energy Security and Commercial LPG Allocation Policy
+Publish Date: "2026-03-22" (Type: string)
+---
+ID: 6cf905f8-4637-46a8-820a-e4fb7205c647
+Title: West Asia Geopolitics: U.S.-Israel-Iran Conflict and its Global Impact
+Publish Date: "2026-03-22" (Type: string)
+---
+ID: 605fd181-e1c7-4b07-a2f1-89f0530b354d
+Title: Electoral Roll Revision and Safeguarding Voter Rights
+Publish Date: "2026-03-22" (Type: string)
+---
+ID: 44d7179a-9c06-415e-9d41-eb5b8b89076d
+Title: Rights of Persons with Disabilities and Equal Employment Opportunities
+Publish Date: "2026-03-22" (Type: string)
+---
+ID: 1e92d059-466c-4a96-9866-e783ad5573df
+Title: Ecological Restoration and Conservation: Case Study of Chokramudi Hills
+Publish Date: "2026-03-22" (Type: string)
+---
+ID: 66e5d4dd-f005-4e82-a2f1-21eaa4b30bb0
+Title: West Asia Geopolitics: Iran-Israel Conflict and its Global Implications
+Publish Date: "2026-03-21" (Type: string)
+---
+ID: f5efc5f7-b768-4b45-a46f-d61eb37f54af
+Title: The Viksit Bharat Guarantee for Rozgar and Ajeevika Mission (Gramin) Act, 2025 and Fiscal Implications for States
+Publish Date: "2026-03-20" (Type: string)
+---
+ID: eaf19f7e-93ba-4b2e-b906-1024e2dc295c
+Title: Constitutional Overreach and Centralization in Higher Education Reforms
+Publish Date: "2026-03-20" (Type: string)
+---
+ID: d5315992-0200-4c02-a49e-39cc367e696b
+Title: Dynamics of Electoral Politics and Alliance Formation in Indian States
+Publish Date: "2026-03-20" (Type: string)
+---
+ID: cbdd8176-abd9-44f6-a1c0-c03d49e0c235
+Title: Judicial Interpretation of 'Industry' under the Industrial Disputes Act
+Publish Date: "2026-03-20" (Type: string)
+---
+ID: 782c193a-d3f9-403f-9b23-f6c48e95fb37
+Title: Freedom of Speech, Digital Rights, and Social Media Censorship in India
+Publish Date: "2026-03-20" (Type: string)
+---
+ID: 6a4fad03-21f0-4c5e-bd42-2248a0baa5a2
+Title: Ensuring Source Sustainability for the Success of Jal Jeevan Mission
+Publish Date: "2026-03-20" (Type: string)
+---
+ID: f6546735-d9cc-45a7-b3cf-9224e4d1458b
+Title: Challenges in Proving Citizenship and the Functioning of Foreigners Tribunals in India
+Publish Date: "2025-09-26" (Type: string)
+---
+ID: 9e8a6797-054d-4eee-826e-cf63a1123fb5
+Title: Demands for Statehood and Sixth Schedule Inclusion in Ladakh and their Socio-Political Implications
+Publish Date: "2025-09-26" (Type: string)
+---
+ID: 5172dbfb-b526-4c71-b86f-e408b5933d7d
+Title: Foreign Contribution (Regulation) Act (FCRA) and its Impact on Civil Society Organizations
+Publish Date: "2025-09-26" (Type: string)
+---
+ID: 4c118d10-8989-419a-b453-22762d60c148
+Title: Expanding India-Africa Defence and Strategic Cooperation
+Publish Date: "2025-09-26" (Type: string)
+---
+ID: 3212e7e6-d09c-487a-897d-9b1e7fe28b5b
+Title: Accountability and Judicial Oversight in Cases of Custodial Deaths
+Publish Date: "2025-09-26" (Type: string)
+---
+ID: 06902289-4400-4158-8cc9-29add948cc14
+Title: Human Trafficking and Exploitation in Global Conflict Zones: A Case Study
+Publish Date: "2025-09-26" (Type: string)
+---
+ID: 033f80bf-f37e-403c-94eb-8d0e6f6b776b
+Title: India's Aatmanirbhar Bharat Initiative in Defence Manufacturing: The LCA Tejas Program
+Publish Date: "2025-09-26" (Type: string)
+---
+ID: 6d7df5ca-5ad5-4a87-8601-3c7001b2c0f6
+Title: Language Policy and Equity in Civil Services Examination (UPSC)
+Publish Date: "2026-04-28" (Type: string)
+---
+ID: 9a79488c-3995-4629-8587-a75c02a4fc02
+Title: India-New Zealand Free Trade Agreement (FTA): Economic Diplomacy & Strategic Implications
+Publish Date: "2026-04-27" (Type: string)
+---
+ID: noyyXHqsjXzW0HwH3YpH
+Title: The Role of Women in Mosques: Supreme Court Proceedings
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: lzQiCucdnkPXBnfB3ePE
+Title: Political Developments in Telangana: Launch of Telangana Rashtra Sena
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: dOmTSP41mSTSkjEellem
+Title: U.S. Sanctions and Their Impact on Global Oil Trade
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: bSMNBr3fXtDe6ob6mpXJ
+Title: Political Dynamics in Bihar: The Role of Nitish Kumar
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: VMdg523Bvyvf2yxwJiC3
+Title: Protests in Manipur: A Call for Justice
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: TmBYETC6AhCGx7WScwBd
+Title: The Impact of Ethanol Blending on India's Energy Security
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: NrzYNPNzMn7v3C830vpI
+Title: Fuel Shortages in Andhra Pradesh: Causes and Solutions
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: KW6A81gfLLRVgzvaHZNX
+Title: India's Strategic Autonomy and the Chabahar Project
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: C9vY4EFxr09TrDOBki7Z
+Title: Census 2026: Ensuring Accurate Enumeration
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: 2MnRU8bVavQDZ5HuPr8J
+Title: Cultural Heritage and Sustainability in Rural India
+Publish Date: "2026-04-26" (Type: string)
+---
+ID: zrV7lrjAswgZv10i0P70
+Title: India-Africa Relations: Forging a Strategic Partnership
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: y8nLSu6oQHpUU7KI89R8
+Title: Welfare of Denotified, Nomadic, and Semi-Nomadic Tribes (DNTs)
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: qAzJq07PPWbf0jbvGPRl
+Title: Regulation of Private Education and the National Education Policy (NEP) 2020
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: hWDjD3Crg6Hnxdg9JGWt
+Title: Freedom of Speech and Expression vs. Public Order
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: ZY4IsVYW7IVNJSWb8uIC
+Title: Caste Discrimination and the Use of Electoral Boycott as Protest
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: QOw6hyDIAn0ugFW6aXEn
+Title: Centre-State Relations: Role of Central Agencies and Constitutional Machinery
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: PMzbnqrS6CmBqbhSQX0m
+Title: Preventive Detention and the National Security Act (NSA)
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: OhRkRW9njYkNSpjUUfCF
+Title: Electoral Process and Voter Participation
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: OTlaGaAc6zQF4OFFs6oC
+Title: Sustainable Aviation Fuel (SAF) and India's Green Transition
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: MpLxlpFPXw5KlX80cuxb
+Title: Anti-Terror Laws: Unlawful Activities (Prevention) Act (UAPA) and Human Rights
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: LWPw5BfoY0Z0c4L4HoWX
+Title: Disaster Management and Cultural Heritage
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: IghWTR6ZUfHkQpuuAtzP
+Title: Land Acquisition, Compensation, and Development
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: 5Xu4d4hlmxvt2e1VAmhS
+Title: Rupee Depreciation: Causes, Impacts, and RBI's Role
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: 0r8mrIbBuWWlO0AxMNfS
+Title: Maritime Security and Geopolitics in the Strait of Hormuz
+Publish Date: "2026-04-24" (Type: string)
+---
+ID: fe773fc5-d7af-4c44-91ec-f159a4a429e6
+Title: Bilateral, regional and global groupings and agreements involving India and/or affecting India’s interests (Ukraine War & Global Impact)
+Publish Date: "2025-09-25" (Type: string)
+---
+ID: f6e2f6bb-c8ef-497f-9fc1-e38c16111ee8
+Title: Issues relating to poverty and hunger; Statutory, regulatory and various quasi-judicial bodies (Pravasi Rajasthani Diwas)
+Publish Date: "2025-09-25" (Type: string)
+---
+ID: c455f4cb-5cd5-4871-993f-8c62a2170962
+Title: Role of media and social networking sites in internal security challenges; internal security challenges through communication networks (IT Act & Free Speech on Digital Platforms)
+Publish Date: "2025-09-25" (Type: string)
+---
+ID: bf753143-324b-4612-9272-b04bcc14a9bc
+Title: Salient features of the Representation of People’s Act; Pressure groups and formal/informal associations and their role in the Polity (Caste-Based Rallies Ban)
+Publish Date: "2025-09-25" (Type: string)
+---
