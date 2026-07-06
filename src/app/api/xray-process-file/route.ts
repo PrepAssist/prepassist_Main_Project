@@ -8,6 +8,7 @@ export async function POST(req: Request) {
   try {
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
+    const subject = formData.get('subject') as string | null;
 
     if (!file) {
       return NextResponse.json({ error: 'File not provided.' }, { status: 400 });
@@ -23,6 +24,9 @@ export async function POST(req: Request) {
     const blob = new Blob([arrayBuffer], { type: file.type });
     const pythonFormData = new FormData();
     pythonFormData.append("file", blob, file.name);
+    if (subject) {
+      pythonFormData.append("subject", subject);
+    }
 
     const response = await fetch(`${API_BASE_URL}/xray/process-file`, {
         method: "POST",

@@ -100,6 +100,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       // Bypass Cloud Functions, send directly to the Python FastAPI via Next.js proxy
       const formData = new FormData();
       formData.append("file", selectedFile);
+      formData.append("subject", displaySubject);
 
       const token = await getAuthToken();
       
