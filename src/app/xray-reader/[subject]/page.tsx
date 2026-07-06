@@ -301,6 +301,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         onClose={() => setIsDrawerOpen(false)} 
         targetSentence={parsedData?.extracted_text || "Document Analysis"} 
         externalData={parsedData}
+        subject={subject}
       />
     </div>
   );

@@ -2,7 +2,7 @@
 
 import { useState, use, useEffect, useRef, useMemo } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
-import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen } from "lucide-react";
+import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen, TrendingUp, Globe, Leaf, Cpu } from "lucide-react";
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
@@ -57,6 +57,37 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
      setActiveWord(null);
      setIsWordModalOpen(false);
   }, [subject]);
+
+  // Dynamic tab configuration based on active subject/agent
+  const getHistoryTabConfig = () => {
+    const s = subject.toLowerCase();
+    if (s === "polity") {
+      return { icon: <BookOpen className="w-3.5 h-3.5" />, label: "Polity Static" };
+    }
+    if (s === "economy") {
+      return { icon: <TrendingUp className="w-3.5 h-3.5" />, label: "Economy Static" };
+    }
+    if (s === "geography") {
+      return { icon: <Globe className="w-3.5 h-3.5" />, label: "Geography Static" };
+    }
+    if (s === "environment") {
+      return { icon: <Leaf className="w-3.5 h-3.5" />, label: "Environment Static" };
+    }
+    if (s === "science") {
+      return { icon: <Cpu className="w-3.5 h-3.5" />, label: "Science Static" };
+    }
+    return { icon: <History className="w-3.5 h-3.5" />, label: "History" };
+  };
+
+  const getHistoryHeaderLabel = () => {
+    const s = subject.toLowerCase();
+    if (s === "polity") return "Constitutional Evolution & Static Linkages";
+    if (s === "economy") return "Economic Background & Static Linkages";
+    if (s === "geography") return "Geographical Context & Static Linkages";
+    if (s === "environment") return "Environmental Context & Static Linkages";
+    if (s === "science") return "Scientific Background & Static Linkages";
+    return "Historical Background & Static Linkages";
+  };
 
   // Load Real-time Firebase Extraction History
   useEffect(() => {
@@ -718,6 +749,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         onClose={() => setIsDrawerOpen(false)} 
         targetSentence="Historical X-Ray Verification Matrix" 
         externalData={parsedData}
+        subject={subject}
       />
 
       {/* PDF Page Selection Modal */}
@@ -803,7 +835,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
              <div className="flex px-4 pt-3 gap-1 border-b border-slate-100 overflow-x-auto flex-shrink-0 bg-white">
                 {([
                   { key: "DEPTH", icon: <Network className="w-3.5 h-3.5"/>, label: "Context Depth" },
-                  { key: "HISTORY", icon: <History className="w-3.5 h-3.5"/>, label: "History" },
+                  { key: "HISTORY", icon: getHistoryTabConfig().icon, label: getHistoryTabConfig().label },
                   { key: "PRELIMS", icon: <Target className="w-3.5 h-3.5"/>, label: "Prelims MCQs" },
                   { key: "CURRENT", icon: <Bot className="w-3.5 h-3.5"/>, label: "Current Affairs" },
                   { key: "REFERENCES", icon: <FileText className="w-3.5 h-3.5"/>, label: "References" },
@@ -836,7 +868,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 {activeSubTab === "HISTORY" && (
                    <div className="animate-in fade-in duration-200">
                       <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        <History className="w-3.5 h-3.5" /> Historical Background &amp; Static Linkages
+                        {getHistoryTabConfig().icon} {getHistoryHeaderLabel()}
                       </h4>
                       {renderReadableText(activeSentence.history)}
                    </div>
