@@ -146,19 +146,20 @@ export default function UserQuestionBank() {
             </div>
          ) : (
            <>
-             {/* Progress Tracker */}
-             <div className="mb-8 flex items-center justify-between">
-                <div className="flex flex-col">
-                   <span className="text-slate-400 text-xs font-black uppercase tracking-widest mb-1">Completion Array</span>
-                   <span className="text-2xl font-black text-slate-900">{currentIndex + 1} <span className="text-slate-300 text-lg">/ {questions.length}</span></span>
-                </div>
-                
-                <div className="flex items-center gap-1.5">
-                   {questions.map((_, i) => (
-                     <div key={i} className={`h-1.5 rounded-full transition-all duration-500 ${i === currentIndex ? 'w-8 bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]' : i < currentIndex ? 'w-3 bg-slate-300' : 'w-3 bg-slate-200'}`} />
-                   ))}
-                </div>
-             </div>
+              {/* Progress Tracker */}
+              <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                 <div className="flex flex-col">
+                    <span className="text-slate-400 text-xs font-black uppercase tracking-widest mb-1">Completion Array</span>
+                    <span className="text-2xl font-black text-slate-900">{currentIndex + 1} <span className="text-slate-300 text-lg">/ {questions.length}</span></span>
+                 </div>
+                 
+                 <div className="flex-1 sm:max-w-md bg-slate-200 h-2 rounded-full overflow-hidden relative">
+                    <div 
+                       className="bg-emerald-500 h-full transition-all duration-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
+                       style={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
+                    />
+                 </div>
+              </div>
 
              {/* The Active Question Terminal */}
              <AnimatePresence mode="wait">
