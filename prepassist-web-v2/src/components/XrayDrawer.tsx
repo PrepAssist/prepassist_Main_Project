@@ -112,7 +112,7 @@ export default function XrayDrawer({
             className="fixed right-0 top-0 h-screen w-full max-w-[500px] bg-white border-l border-slate-200 shadow-[0_0_80px_rgba(0,0,0,0.1)] z-[101] flex flex-col"
           >
              <div className="p-6 border-b border-slate-100 flex items-start justify-between bg-slate-50 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl mix-blend-multiply"></div>
+                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl mix-blend-multiply pointer-events-none"></div>
                 <div>
                    <h2 className="text-xl font-black text-slate-800 flex items-center gap-2">
                      <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
