@@ -59,6 +59,7 @@ export default function InteractiveQuizEngine() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [insufficientCredits, setInsufficientCredits] = useState(false);
+  const [simulatedProgress, setSimulatedProgress] = useState(0);
 
   useEffect(() => {
      if (typeof window !== "undefined") {
@@ -210,11 +211,14 @@ export default function InteractiveQuizEngine() {
        await new Promise((resolve, reject) => {
           uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
        });
-
+       setSimulatedProgress(0);
        const results = await new Promise<any[]>((resolve, reject) => {
           const unsubscribe = onSnapshot(doc(db, 'quiz_jobs', jobId), (docSnap) => {
              if (docSnap.exists()) {
                 const jobData = docSnap.data();
+                if (jobData.progress !== undefined) {
+                   setSimulatedProgress(jobData.progress);
+                }
                 if (jobData.status === 'COMPLETE') {
                    unsubscribe();
                    resolve(jobData.results);
@@ -457,6 +461,14 @@ export default function InteractiveQuizEngine() {
               </div>
               <h3 className="text-2xl font-black text-slate-800">Deep Decoding Exam Buffer...</h3>
               <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-4 mb-10">Simultaneously solving up to 100 UPSC logic pathways.</p>
+              
+              <div className="w-full max-w-md bg-slate-200 rounded-full h-2 mb-2 overflow-hidden shadow-inner">
+                <div 
+                   className="bg-indigo-500 h-2 rounded-full transition-all duration-500 ease-out" 
+                   style={{ width: `${simulatedProgress}%` }}
+                ></div>
+              </div>
+              <p className="text-indigo-500 font-black mb-10 text-lg">{Math.round(simulatedProgress)}%</p>
               
               <AnimatePresence mode="wait">
                  <motion.div 
