@@ -2,9 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Network, Globe, Target, Loader2 } from "lucide-react";
-
-import { BookOpen, BookText } from "lucide-react";
+import { X, Network, Globe, Target, Loader2, BookOpen, BookText, TrendingUp, Leaf, Cpu } from "lucide-react";
 
 interface XrayData {
   match: boolean;
@@ -20,14 +18,46 @@ export default function XrayDrawer({
   isOpen, 
   onClose, 
   targetSentence,
-  externalData = null
+  externalData = null,
+  subject = "history"
 }: { 
   isOpen: boolean; 
   onClose: () => void;
   targetSentence?: string;
   externalData?: XrayData | null;
+  subject?: string;
 }) {
   const [activeTab, setActiveTab] = useState<"DEEP" | "CURRENT" | "PRELIMS" | "HISTORY" | "REFERENCES">("DEEP");
+
+  const getHistoryTabConfig = () => {
+    const s = (subject || "history").toLowerCase();
+    if (s === "polity") {
+      return { icon: <BookOpen className="w-4 h-4" />, label: "Polity Static" };
+    }
+    if (s === "economy") {
+      return { icon: <TrendingUp className="w-4 h-4" />, label: "Economy Static" };
+    }
+    if (s === "geography") {
+      return { icon: <Globe className="w-4 h-4" />, label: "Geography Static" };
+    }
+    if (s === "environment") {
+      return { icon: <Leaf className="w-4 h-4" />, label: "Environment Static" };
+    }
+    if (s === "science") {
+      return { icon: <Cpu className="w-4 h-4" />, label: "Science Static" };
+    }
+    return { icon: <BookOpen className="w-4 h-4" />, label: "History" };
+  };
+
+  const getHistoryHeaderLabel = () => {
+    const s = (subject || "history").toLowerCase();
+    if (s === "polity") return "Constitutional Evolution";
+    if (s === "economy") return "Economic Background";
+    if (s === "geography") return "Geographical Context";
+    if (s === "environment") return "Environmental Context";
+    if (s === "science") return "Scientific Background";
+    return "Historical Evolution";
+  };
   const [isSearching, setIsSearching] = useState(false);
   const [xrayData, setXrayData] = useState<XrayData | null>(null);
 
@@ -129,7 +159,7 @@ export default function XrayDrawer({
                   onClick={() => setActiveTab("HISTORY")}
                   className={`pb-3 font-bold text-sm tracking-wide transition-colors relative ${activeTab === "HISTORY" ? "text-indigo-600" : "text-slate-400 hover:text-slate-600"}`}
                 >
-                  <div className="flex items-center gap-2"><BookOpen className="w-4 h-4"/> History</div>
+                  <div className="flex items-center gap-2">{getHistoryTabConfig().icon} {getHistoryTabConfig().label}</div>
                   {activeTab === "HISTORY" && <motion.div layoutId="xrayTab" className="absolute bottom-0 left-0 w-full h-[3px] bg-indigo-600 rounded-t-full" />}
                 </button>
                 <button 
@@ -166,8 +196,8 @@ export default function XrayDrawer({
                       <div className="bg-slate-50 p-6 rounded-2xl border border-slate-200 shadow-sm relative overflow-hidden">
                          <div className="absolute top-0 right-0 w-16 h-16 bg-slate-200/50 rounded-full blur-2xl"></div>
                          <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest mb-4 flex items-center gap-2">
-                           <BookOpen className="w-4 h-4" />
-                           Historical Evolution
+                           {getHistoryTabConfig().icon}
+                           {getHistoryHeaderLabel()}
                          </h3>
                          <p className="text-slate-900 leading-relaxed font-medium whitespace-pre-line">{xrayData.history}</p>
                       </div>
