@@ -756,7 +756,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       {isPageModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4" onClick={() => setIsPageModalOpen(false)}>
           <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
-             <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl"></div>
+             <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
              <h3 className="text-2xl font-black text-slate-800 mb-2 flex items-center gap-2">
                 <FileText className="w-6 h-6 text-indigo-600" />
                 Specify Pages Target
@@ -807,7 +807,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
           >
              {/* Modal Header */}
              <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 rounded-t-3xl relative overflow-hidden flex-shrink-0">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl"></div>
+                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
                 <div>
                    <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
                       <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
@@ -909,7 +909,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
           onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
         >
           <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
-             <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl"></div>
+             <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
              
              <div className="flex items-center justify-between border-b pb-3 mb-4">
                 <h4 className="text-xl font-black text-slate-800 flex items-center gap-2">
