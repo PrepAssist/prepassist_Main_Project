@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { motion } from "framer-motion";
 import { FileText, Target, Activity, ArrowRight, BrainCircuit, PenTool, Globe, Cloud, Network, Megaphone, ShieldAlert, Layers } from "lucide-react";
 import Link from "next/link";
-import { addCredits, logTransaction, unlockCloudVault } from "@/lib/credits";
+
 import { fetchNotices, Notice } from "@/lib/notices";
 import { fetchFlashcards, Flashcard } from "@/lib/flashcards";
 

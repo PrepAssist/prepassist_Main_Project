@@ -5,7 +5,7 @@ import { Check, Star, Zap, CreditCard, Loader2, Bot, ScanSearch, FileText, Check
 import { doc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
-import { fetchUserProfile, addCredits, logTransaction, unlockCloudVault } from "@/lib/credits";
+import { fetchUserProfile } from "@/lib/credits";
 import { redeemPromocode } from "@/lib/promocodes";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
@@ -74,100 +74,86 @@ function AccountBillingContent() {
      };
   }, []);
 
-  const processRazorpayPayment = async (amountPaise: number, planName: string, onSuccess: () => void) => {
-     try {
-         const response = await fetch("/api/razorpay/order", {
-             method: "POST",
-             headers: {
-                 "Content-Type": "application/json"
-             },
-             body: JSON.stringify({
-                 amount: amountPaise,
-                 currency: "INR",
-                 receipt: "receipt_" + userId.slice(0, 10) + "_" + Date.now(),
-             })
-         });
-
-         const orderData = await response.json();
-         if (!orderData.id) throw new Error("Failed to generate Order ID");
-
-         const options = {
-             key: 'rzp_live_T50sCCcuIGMoAb',
-             amount: amountPaise,
-             currency: 'INR',
-             name: 'PrepAssist',
-             description: `${planName} Access`,
-             image: 'https://i.imgur.com/3g7nmJC.png',
-             order_id: orderData.id,
-             handler: async function (response: any) {
-                 await onSuccess();
-             },
-             prefill: { email: userEmail || '', contact: '' },
-             theme: { color: '#6366F1' },
-             modal: {
-                 ondismiss: () => {
-                     setIsProcessing(false);
-                 }
-             }
-         };
-
-         const rzp = new (window as any).Razorpay(options);
-         rzp.on('payment.failed', function (response: any) {
-             setIsProcessing(false);
-             router.push(`/payment-failed?reason=${encodeURIComponent(response?.error?.description || 'Payment was declined or cancelled.')}&plan=${encodeURIComponent(planName)}`);
-         });
-         rzp.open();
-     } catch (error) {
-         console.error(error);
-         setIsProcessing(false);
-         router.push('/payment-failed?reason=Could+not+initiate+payment.+Please+try+again.');
-     }
+  const TOPUP_PACK_IDS: Record<number, string> = {
+    1: 'topup_single',
+    40: 'topup_micro',
+    100: 'topup_standard',
+    260: 'topup_mega',
   };
 
-  const handleTopUp = async () => {
-     if (!userId) return alert("Please authenticate first.");
-     setIsProcessing(true);
-     const pack = topUpPricing[selectedPack as keyof typeof topUpPricing];
-     
-     await processRazorpayPayment(pack.price * 100, pack.name, async () => {
-         await Promise.all([
-             addCredits(userId, selectedPack),
-             logTransaction(userId, selectedPack, pack.price, pack.name, 'Success')
-         ]);
-         router.push(`/payment-success?plan=${encodeURIComponent(pack.name)}&credits=${selectedPack}&amount=${pack.price}`);
-     });
+  const startPurchase = async (packId: string, planName: string) => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) {
+      router.push('/login');
+      return;
+    }
+    setIsProcessing(true);
+
+    try {
+      const token = await currentUser.getIdToken();
+
+      const response = await fetch("/api/razorpay/order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`,
+        },
+        body: JSON.stringify({ packId }),
+      });
+
+      const orderData = await response.json();
+      if (!response.ok || !orderData.orderId) {
+        throw new Error(orderData.error || "Failed to generate order");
+      }
+
+      const options = {
+        key: orderData.keyId,
+        amount: orderData.amount,
+        currency: orderData.currency || 'INR',
+        name: 'PrepAssist',
+        description: `${planName} Access`,
+        image: 'https://i.imgur.com/3g7nmJC.png',
+        order_id: orderData.orderId,
+        handler: function () {
+          router.push(
+            `/payment-success?plan=${encodeURIComponent(planName)}&order_id=${orderData.orderId}`
+          );
+        },
+        prefill: { email: userEmail || '', contact: '' },
+        theme: { color: '#6366F1' },
+        modal: {
+          ondismiss: () => setIsProcessing(false),
+        },
+      };
+
+      const rzp = new (window as any).Razorpay(options);
+      rzp.on('payment.failed', function (resp: any) {
+        setIsProcessing(false);
+        router.push(
+          `/payment-failed?reason=${encodeURIComponent(resp?.error?.description || 'Payment was declined or cancelled.')}&plan=${encodeURIComponent(planName)}`
+        );
+      });
+      rzp.open();
+    } catch (error) {
+      console.error(error);
+      setIsProcessing(false);
+      router.push('/payment-failed?reason=Could+not+initiate+payment.+Please+try+again.');
+    }
   };
 
-  const PAYMENT_LINKS = {
-     starter:  'https://rzp.io/rzp/Robbfn2c',
-     pro:      'https://rzp.io/rzp/e2h4CpU',
-     ultimate: 'https://rzp.io/rzp/wdhlXpKA',
+  const handleTopUp = () => {
+    const packId = TOPUP_PACK_IDS[selectedPack];
+    const pack = topUpPricing[selectedPack as keyof typeof topUpPricing];
+    startPurchase(packId, pack.name);
   };
 
   const handlePaymentLink = (tier: 'starter' | 'pro' | 'ultimate') => {
-     const currentUser = auth.currentUser;
-     if (!currentUser) {
-         router.push('/login');
-         return;
-     }
-     const email = currentUser.email || '';
-     const base = PAYMENT_LINKS[tier];
-     const url = email ? `${base}?prefill_email=${encodeURIComponent(email)}` : base;
-     setPaymentStatus('pending');
-     window.open(url, '_blank', 'noopener,noreferrer');
+    const labels = { starter: 'Starter', pro: 'UPSC Pro', ultimate: 'UPSC Ultimate' };
+    startPurchase(tier, labels[tier]);
   };
 
-  const handleBuyCloudNotes = async () => {
-     if (!userId) return alert("Please authenticate first.");
-     setIsProcessing(true);
-
-     await processRazorpayPayment(19900, "Cloud Vault Storage", async () => {
-         await Promise.all([
-             unlockCloudVault(userId),
-             logTransaction(userId, 0, 199, "Cloud Vault Storage", 'Success')
-         ]);
-         router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=199`);
-     });
+  const handleBuyCloudNotes = () => {
+    startPurchase('cloud_vault', 'Cloud Vault Storage');
   };
 
   const handleRedeem = async () => {

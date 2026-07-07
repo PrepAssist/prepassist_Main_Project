@@ -248,7 +248,7 @@ export async function POST(req: Request) {
          currentProcessed++;
          console.log(`[RAG Sync] [${currentProcessed}/${batchNotes.length}] Processing: "${note.title}" (user: ${note.userId})`);
 
-         let finalCombined = [];
+         let finalCombined: UpdatePayload[] = [];
          let vector = (note as any).embedding;
 
          try {

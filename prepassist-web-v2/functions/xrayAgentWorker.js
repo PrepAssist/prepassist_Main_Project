@@ -19,7 +19,7 @@ async function generateUPSCIdentity(text) {
     body: JSON.stringify({
       model: "models/gemini-embedding-2-preview",
       content: { parts: [{ text: taskText }] },
-      outputDimensionality: 3072
+      outputDimensionality: 768
     })
   });
 

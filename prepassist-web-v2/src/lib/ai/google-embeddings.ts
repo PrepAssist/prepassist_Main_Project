@@ -1,51 +1,66 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+// ============================================================================
+// src/lib/ai/google-embeddings.ts  (CORRECTED — dimension consistency)
+// ----------------------------------------------------------------------------
+// The original docstring claimed 768 dims (text-embedding-004) while the code
+// forced 3072 (gemini-embedding-2). That inconsistency is why the current-affairs
+// vectorize route (which guards on `vector.length === 768`) silently upserts
+// nothing, and why any 768-dim index rejects/mismatches these vectors.
+//
+// Decide ONE dimension for your whole system and make every index match it:
+//   - EMBED_DIM must equal the dimension your Pinecone indexes were created with.
+//   - If your indexes are 3072, keep 3072. If 768, set EMBED_DIM = 768.
+// Then update the `=== 768` guard in current-affairs/vectorize/route.ts to
+// `=== EMBED_DIM` (or just remove the guard).
+// ============================================================================
+
+export const EMBED_DIM = Number(process.env.EMBED_DIM || 3072);
 
 /**
- * Validating Native Google Engine Connectivity dynamically to bypass ES6 hoisting limits.
- */
-
-/**
- * Generates a 768-dimension vector using text-embedding-004.
- * Prepend a task-specific instruction to optimize for UPSC academic context.
+ * Generates an EMBED_DIM-dimension embedding with gemini-embedding-2.
+ * A retrieval-task instruction is prepended to bias the vector toward
+ * semantic/topical similarity for UPSC academic content.
  */
 export async function generateUPSCIdentity(text: string): Promise<number[]> {
   try {
-    const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
+    const apiKey =
+      process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
     if (!apiKey) {
-      throw new Error("Missing Native Google API Credentials.");
+      throw new Error("Missing Google API credentials for embeddings.");
     }
 
-    // Adding instruction helps the model focus on academic/educational retrieval
-    const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
+    const taskText = `Represent this UPSC academic passage for retrieval: ${text}`;
 
-    // We use direct REST fetch for maximum reliability and to force 3072 dimensions
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent?key=${apiKey}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "models/gemini-embedding-2-preview",
-        content: { parts: [{ text: taskText }] },
-        outputDimensionality: 3072
-      })
-    });
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent?key=${apiKey}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "models/gemini-embedding-2",
+          content: { parts: [{ text: taskText }] },
+          outputDimensionality: EMBED_DIM,
+        }),
+      }
+    );
 
     if (!response.ok) {
       const errorBody = await response.text();
-      console.error("Direct Embedding API Error:", errorBody);
-      throw new Error(`Native Embedding Fetch Failed: ${errorBody.substring(0, 100)}`);
+      console.error("Embedding API error:", errorBody);
+      throw new Error(`Embedding fetch failed: ${errorBody.substring(0, 120)}`);
     }
 
     const data = await response.json();
-    const embeddingValues = data.embedding?.values;
+    const values: number[] | undefined = data.embedding?.values;
 
-    if (!embeddingValues) {
-      throw new Error("No vector sequences extracted natively from direct REST fetch.");
+    if (!values || values.length !== EMBED_DIM) {
+      throw new Error(
+        `Embedding returned ${values?.length ?? 0} dims, expected ${EMBED_DIM}.`
+      );
     }
 
-    // Returns the 3072-float array ready for Pinecone Vector insertion
-    return embeddingValues;
+    return values;
   } catch (error: any) {
-    console.error("Vectorization Semantic Error:", error);
-    throw new Error("Failed to generate vector semantic signature.");
+    console.error("Vectorization error:", error?.message);
+    throw new Error("Failed to generate vector embedding.");
   }
 }

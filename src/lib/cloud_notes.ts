@@ -2,6 +2,7 @@ import { db, storage } from "./firebase";
 import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { auth } from "./firebase";
+import { getAuthToken } from "./auth";
 
 // Foundational UPSC Classification Nodes
 export const CORE_SUBJECTS = ["Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology"];
@@ -62,7 +63,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
     if (note.tags && note.tags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(note.tags, note.processedUpdateIds);
+       activeUpdates = await checkTopicUpdates(note.tags, noteId, note.content, note.processedUpdateIds || []);
     }
 
     const finalNote = {
@@ -134,75 +135,42 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
        const timeA = typeof a.createdAt === 'number' ? a.createdAt : 0;
        const timeB = typeof b.createdAt === 'number' ? b.createdAt : 0;
        return timeB - timeA;
-    });
+     });
   } catch (error) {
     console.error("Cloud Vault Fetch Error:", error);
     throw error;
   }
 };
 
-export const checkTopicUpdates = async (tags: string[] = [], processedIds: string[] = []): Promise<UpdatePayload[]> => {
-   // Intelligence Engine checks rigorously if recent global data maps natively to the explicit User Hashtags
-   try {
-      if (!tags || tags.length === 0) return [];
-
-      let lowerTags = tags.map(t => t.toLowerCase().trim());
-      // array-contains-any forces a hard structural limit of exactly 10 parameters natively 
-      if (lowerTags.length > 10) lowerTags = lowerTags.slice(0, 10);
-      
-      const qAffairs = query(
-         collection(db, "current_affairs"),
-         where("tags", "array-contains-any", lowerTags)
-      );
-
-      const qGlobalNotes = query(
-         collection(db, "cloud_notes"),
-         where("tags", "array-contains-any", lowerTags)
-      );
-
-      // Execute both hashtag pipelines concurrently for zero latency natively
-      const [affairsSnap, notesSnap] = await Promise.all([
-          getDocs(qAffairs),
-          getDocs(qGlobalNotes)
-      ]);
-
-      let updates: UpdatePayload[] = [];
-      const filterIds = processedIds || [];
-      
-      affairsSnap.forEach(doc => {
-         if (filterIds.includes(doc.id)) return;
-         const data = doc.data();
-         updates.push({
-            id: doc.id,
-            title: data.title || "Target Synchronization Node",
-            source: data.source || data.sourceType || "Daily Global DB",
-            date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
-            excerpt: data.content ? data.content.substring(0, 110) + "..." : "Additional synchronization parameters mapped securely.",
-            content: data.content || ""
-         });
-      });
-
-      notesSnap.forEach(doc => {
-         if (filterIds.includes(doc.id)) return;
-         const data = doc.data();
-         // Structural Security: ONLY ingest heavily verified nodes approved by Admin Triage OR Global Database explicitly.
-         if (data.isVerified === true) {
-             updates.push({
-                 id: doc.id,
-                 title: `[Community Insight] ${data.title || "Subject Note"}`,
-                 source: `Global Database Matrix`,
-                 date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                 excerpt: data.content ? data.content.substring(0, 110) + "..." : "Mapping new database matrix intelligence.",
-                 content: data.content || ""
-             });
-         }
-      });
-
-      return updates;
-   } catch(e) {
-      return []; // Fail silently preventing UI locking natively
-   }
+export const checkTopicUpdates = async (
+  tags: string[] = [],
+  currentNoteId?: string,
+  currentContent?: string,
+  ignoredUpdateIds: string[] = []
+): Promise<UpdatePayload[]> => {
+  try {
+    const token = await getAuthToken();
+    const res = await fetch(`/api/notes/check-updates`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        currentNoteId,
+        currentContent, // the note's real content — this is what gets embedded
+        ignoredUpdateIds,
+        tags, // passed through for reference only; not used for ranking anymore
+      }),
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.updates || [];
+  } catch (e) {
+    return [];
+  }
 };
+
 
 export const deleteCloudNote = async (note: CloudNote): Promise<void> => {
    try {

@@ -1,18 +1,125 @@
-rules_version='2'
+rules_version = '2';
+
+// ============================================================================
+// PrepAssist — Hardened Firestore Security Rules
+// ----------------------------------------------------------------------------
+// Replaces the default open scaffold. Core principles:
+//   1. Nobody writes `credits`, `tier`, or `hasCloudNotes` from the client.
+//      Those are granted ONLY by the Admin SDK (server routes / webhook),
+//      which bypasses these rules entirely.
+//   2. Users read/write only their own documents.
+//   3. Admin-managed content (question bank, current affairs, etc.) is
+//      public-read, admin-write.
+//   4. Admin is decided by a custom claim (request.auth.token.admin == true),
+//      NOT by email string matching. See scripts/set-admin-claim.ts.
+// ============================================================================
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ---- Helpers -----------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+    // True only if the incoming write does NOT touch protected balance fields.
+    // Used so a user can update their own profile (e.g. display prefs) but can
+    // never mutate credits / tier / entitlements from the browser.
+    function notTouchingProtectedFields() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['credits', 'tier', 'hasCloudNotes']);
+    }
+
+    // ---- Users -------------------------------------------------------------
+    match /users/{uid} {
+      // Owner (or admin) may read their profile.
+      allow read: if isOwner(uid) || isAdmin();
+
+      // Create: allow the first-time profile provisioning, but the client may
+      // only ever create itself with the free-tier defaults. Anything richer
+      // (paid credits/tier) must come from the server.
+      allow create: if isOwner(uid)
+                    && request.resource.data.credits <= 30   // 10 base + 20 referral max
+                    && request.resource.data.tier == 'free';
+
+      // Update: owner may edit their own doc but NOT the protected fields.
+      allow update: if (isOwner(uid) && notTouchingProtectedFields()) || isAdmin();
+
+      allow delete: if isAdmin();
+
+      // Transactions & credit_usage are financial ledgers — read-only to the
+      // owner, written only by the server (Admin SDK).
+      match /transactions/{txId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if false; // server-only via Admin SDK
+      }
+      match /credit_usage/{docId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow write: if false; // server-only via Admin SDK
+      }
+    }
+
+    // ---- User-owned content (scoped by a `userId` field) -------------------
+    match /cloud_notes/{docId} {
+      allow read:  if isOwner(resource.data.userId) || isAdmin();
+      allow create: if isOwner(request.resource.data.userId);
+      allow update, delete: if isOwner(resource.data.userId) || isAdmin();
+    }
+    match /rag_notes/{docId} {
+      allow read:  if isOwner(resource.data.userId) || isAdmin();
+      allow create: if isOwner(request.resource.data.userId);
+      allow update, delete: if isOwner(resource.data.userId) || isAdmin();
+    }
+    match /quiz_results/{docId} {
+      allow read:  if isOwner(resource.data.userId) || isAdmin();
+      allow create: if isOwner(request.resource.data.userId);
+      allow update, delete: if isOwner(resource.data.userId) || isAdmin();
+    }
+    match /saved_websites/{docId} {
+      allow read:  if isOwner(resource.data.userId) || isAdmin();
+      allow create: if isOwner(request.resource.data.userId);
+      allow update, delete: if isOwner(resource.data.userId) || isAdmin();
+    }
+    match /support_requests/{docId} {
+      // User can file a ticket and see their own; only admins triage.
+      allow read:  if isOwner(resource.data.userId) || isAdmin();
+      allow create: if isOwner(request.resource.data.userId);
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Admin-managed content (public read, admin write) ------------------
+    // Students consume these; only staff mutate them.
+    match /question_bank/{docId}    { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /current_affairs/{docId}  { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /mains_questions/{docId}  { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /flashcards/{docId}       { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /notices/{docId}          { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /notifications/{docId}    { allow read: if isSignedIn(); allow write: if isAdmin(); }
+    match /hashtags/{docId}         { allow read: if isSignedIn(); allow write: if isAdmin(); }
+
+    // Promo codes: readable so the client can validate one, but never writable
+    // from the client (redemption/decrement must be server-side).
+    match /promocodes/{docId}       { allow read: if isSignedIn(); allow write: if isAdmin(); }
+
+    // ---- Server-only collections -------------------------------------------
+    // Mobile payments ledger + RAG logs are written by the backend only.
+    match /payments/{docId} {
+      allow read:  if isOwner(resource.data.userId) || isAdmin();
+      allow write: if false; // server-only
+    }
+    match /rag_logs/{docId} {
+      allow read:  if isAdmin();
+      allow write: if false; // server-only
+    }
+
+    // ---- Default deny ------------------------------------------------------
     match /{document=**} {
-      // This rule allows anyone with your database reference to view, edit,
-      // and delete all data in your database. It is useful for getting
-      // started, but it is configured to expire after 30 days because it
-      // leaves your app open to attackers. At that time, all client
-      // requests to your database will be denied.
-      //
-      // Make sure to write security rules for your app before that time, or
-      // else all client requests to your database will be denied until you
-      // update your rules.
-      allow read, write: if request.time < timestamp.date(2027, 1, 1);
+      allow read, write: if false;
     }
   }
 }
