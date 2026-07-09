@@ -2,7 +2,7 @@ import { MetadataRoute } from 'next';
 import { getPublishedBlogPosts } from '@/lib/blog';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = 'https://prepassist.com';
+  const baseUrl = 'https://prepassist.in';
 
   const blogs = await getPublishedBlogPosts();
 
