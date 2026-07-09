@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "Best App for UPSC Mains Writing Practice | PrepAssist",
+  description: "Practice UPSC mains answer writing with instant AI feedback. PrepAssist helps refine structure, content & speed. Try the app today.",
+};
 
 export default function BestAppForUPSCMainsWritingPracticePage() {
   return (

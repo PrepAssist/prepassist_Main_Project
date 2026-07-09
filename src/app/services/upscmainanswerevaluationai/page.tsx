@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles, X, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "UPSC Mains Answer Evaluation AI Tool | PrepAssist",
+  description: "Get your UPSC mains answers evaluated instantly with AI. Detailed feedback on structure, content & scoring. Try the tool free.",
+};
 
 export default function UPSCMainsAnswerEvaluationAIPage() {
   return (

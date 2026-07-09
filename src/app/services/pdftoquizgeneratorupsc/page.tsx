@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "PDF to Quiz Generator for UPSC Aspirants | PrepAssist",
+  description: "Turn any PDF into a UPSC-ready quiz in seconds. PrepAssist's AI converts notes into practice questions instantly. Try it free.",
+};
 
 export default function PDFToQuizGeneratorUPSCPage() {
   return (

@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles, X, ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "Best AI for UPSC Preparation Online | PrepAssist",
+  description: "Prepare for UPSC with AI-powered tools built for aspirants. Smart notes, mock tests & instant answer evaluation. Try PrepAssist free today.",
+};
 
 export default function AIForUPSCPreparationPage() {
   return (
