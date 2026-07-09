@@ -26,7 +26,7 @@ function AccountBillingContent() {
   
   const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
-     1: { price: 1, name: 'Single Pack' },
+     1: { price: 10, name: 'Single Pack' },
      40: { price: 99, name: 'Micro Pack' },
      100: { price: 199, name: 'Standard Pack' },
      260: { price: 499, name: 'Mega Pack' }
@@ -213,7 +213,7 @@ function AccountBillingContent() {
                   
                   {unlockedTier === 'starter' && (
                      <>
-                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">20 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">1 AI Credit natively injected</span></div>
                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Trial Pipeline Execution</span></div>
                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Entry-level Analytics</span></div>
                      </>
@@ -300,11 +300,11 @@ function AccountBillingContent() {
             <h3 className="text-xl font-black text-white mb-2">Starter</h3>
             <p className="text-sky-200/60 text-xs font-medium h-8">A trial expansion array to test the primary capabilities live.</p>
             <div className="my-6 flex items-baseline gap-1">
-               <span className="text-4xl font-black text-white">₹1</span>
+               <span className="text-4xl font-black text-white">₹10</span>
                <span className="text-white/40 font-bold text-xs">/mo</span>
             </div>
             <ul className="space-y-4 mb-6 flex-1 text-xs">
-               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> 20 AI Credits natively</li>
+               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> 1 AI Credit natively</li>
                <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Trial Pipeline Execution</li>
                <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Entry-level Analytics</li>
             </ul>

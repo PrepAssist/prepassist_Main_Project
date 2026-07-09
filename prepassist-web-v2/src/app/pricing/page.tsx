@@ -26,7 +26,7 @@ function PricingContent() {
   
   const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
-     1: { price: 1, name: 'Single Pack' },
+     1: { price: 10, name: 'Single Pack' },
      40: { price: 99, name: 'Micro Pack' },
      100: { price: 199, name: 'Standard Pack' },
      260: { price: 499, name: 'Mega Pack' }
@@ -328,11 +328,11 @@ function PricingContent() {
             <h3 className="text-2xl font-black text-white mb-2">Starter</h3>
             <p className="text-slate-500 text-sm font-medium h-10">A trial expansion array to test the primary capabilities live.</p>
             <div className="my-8 flex items-baseline gap-1">
-               <span className="text-5xl font-black text-white">₹1</span>
+               <span className="text-5xl font-black text-white">₹10</span>
                <span className="text-slate-500 font-bold">/mo</span>
             </div>
             <ul className="space-y-4 mb-8 flex-1">
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> 20 AI Credits natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> 1 AI Credit natively</li>
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Trial Pipeline Execution</li>
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Entry-level Analytics</li>
             </ul>
