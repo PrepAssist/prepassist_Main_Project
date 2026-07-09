@@ -89,8 +89,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     checkAccess();
   }, [pathname, user, authResolved, router]);
 
-  if (publicRoutes.includes(normalizedPathname)) {
-      return <>{children}</>;
+  // Allow unauthenticated access to public routes
+  if (publicRoutes.includes(normalizedPathname) || normalizedPathname.startsWith("/blog") || pathname.startsWith("/admin")) {
+    return <>{children}</>;
   }
 
   if (isAuthenticated === null) {

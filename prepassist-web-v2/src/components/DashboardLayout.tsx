@@ -114,7 +114,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const publicRoutes = ["/", "/login", "/pricing", "/privacy", "/terms", "/support", "/services", "/services/aiforupscpreparation", "/services/upscaiapp", "/services/aiupscpreparationplatform", "/services/upscmainanswerevaluationai", "/services/pdftoquizgeneratorupsc", "/services/upscnotesmakerai", "/services/aiupsctestseries", "/services/upscaianswerwritingpractice", "/services/upsccurrentaffairsaitool", "/services/prepassistupscapp", "/services/upscmainsanswercheckeronline", "/services/aistudyappforupscaspirants", "/services/bestaiappforupsc2025", "/services/bestaitoolforupscpreparation", "/services/upscpreparationappwithai", "/services/aivstraditionalupsccoaching", "/services/freeaitoolforupscnotes", "/services/upscaimocktestplatform", "/services/bestappforupscmainswritingpractice", "/services/upscstudyappwithcurrentaffairs", "/services/aipoweredupsccoachingalternative", "/services/upscappwithpdfquizmaker", "/services/prepassistvsunacademyai"];
   const normalizedPathname = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
-  if (publicRoutes.includes(normalizedPathname) || pathname.startsWith("/admin")) {
+  if (publicRoutes.includes(normalizedPathname) || normalizedPathname.startsWith("/blog") || pathname.startsWith("/admin")) {
      return <>{children}</>;
   }
 
