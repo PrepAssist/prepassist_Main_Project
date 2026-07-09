@@ -2,11 +2,11 @@
 
 import { useState, useEffect } from "react";
 import { createBlogPost, getBlogPosts, deleteBlogPost, BlogPost } from "@/lib/blog";
-import { Loader2, Trash2, Edit3, Send, Save, ChevronRight, FileText, Globe, ImageIcon, Tag, Sparkles, ArrowLeft, Clock, BookOpen, BarChart2, CheckCircle, PenLine } from "lucide-react";
+import { Loader2, Trash2, Edit3, Send, Save, ChevronRight, FileText, Globe, ImageIcon, Tag, Sparkles, ArrowLeft, Clock, BookOpen, BarChart2, CheckCircle, PenLine, Calendar } from "lucide-react";
 import dynamic from "next/dynamic";
 import "react-quill-new/dist/quill.snow.css";
 
-const ReactQuill = dynamic(() => import("react-quill-new"), {
+const ReactQuill = dynamic(() => import("@/components/QuillWrapper"), {
     ssr: false,
     loading: () => <div className="h-96 flex items-center justify-center bg-slate-50 rounded-2xl"><Loader2 className="w-6 h-6 animate-spin text-indigo-400" /></div>
 });
@@ -25,6 +25,7 @@ export default function BlogAdminPage() {
     const [content, setContent] = useState("");
     const [errorMsg, setErrorMsg] = useState("");
     const [successMsg, setSuccessMsg] = useState("");
+    const [createdAt, setCreatedAt] = useState("");
     const [settingsTab, setSettingsTab] = useState<'details' | 'seo'>('details');
 
     const loadBlogs = async () => {
@@ -40,7 +41,7 @@ export default function BlogAdminPage() {
 
     const resetForm = () => {
         setEditingId(null); setTitle(""); setSlug(""); setCoverImage("");
-        setMetaTitle(""); setMetaDescription(""); setContent("");
+        setMetaTitle(""); setMetaDescription(""); setContent(""); setCreatedAt("");
         setErrorMsg(""); setSuccessMsg(""); setView('list');
     };
 
@@ -49,7 +50,7 @@ export default function BlogAdminPage() {
         const autoSlug = slug || title.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
         setIsSaving(true); setErrorMsg(""); setSuccessMsg("");
         try {
-            await createBlogPost({ title, slug: autoSlug, content, coverImage, metaTitle, metaDescription, status }, editingId || undefined);
+            await createBlogPost({ title, slug: autoSlug, content, coverImage, metaTitle, metaDescription, status, createdAt: createdAt || undefined }, editingId || undefined);
             setSuccessMsg(status === 'published' ? 'Published!' : 'Saved as draft');
             setSlug(autoSlug);
             await loadBlogs();
@@ -62,6 +63,7 @@ export default function BlogAdminPage() {
         setEditingId(blog.id); setTitle(blog.title); setSlug(blog.slug);
         setCoverImage(blog.coverImage || ""); setMetaTitle(blog.metaTitle || "");
         setMetaDescription(blog.metaDescription || ""); setContent(blog.content);
+        setCreatedAt(blog.createdAt || "");
         setErrorMsg(""); setSuccessMsg(""); setView('editor');
     };
 
@@ -78,7 +80,7 @@ export default function BlogAdminPage() {
 
     const modules = {
         toolbar: [
-            [{ 'header': [1, 2, 3, 4, false] }],
+            [{ 'font': [false, 'serif', 'monospace', 'arial', 'comic-sans', 'courier-new', 'georgia', 'impact', 'lucida', 'tahoma', 'times-new-roman', 'trebuchet', 'verdana'] }, { 'header': [1, 2, 3, 4, false] }],
             ['bold', 'italic', 'underline', 'strike', 'blockquote'],
             [{ 'list': 'ordered' }, { 'list': 'bullet' }],
             ['link', 'image'], ['clean']
@@ -179,9 +181,12 @@ export default function BlogAdminPage() {
                                 <>
                                     {/* Cover image */}
                                     <div>
-                                        <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-slate-400 mb-3">
-                                            <ImageIcon className="w-3.5 h-3.5" /> Cover Image
-                                        </label>
+                                        <div className="flex items-center justify-between mb-3">
+                                            <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-slate-400">
+                                                <ImageIcon className="w-3.5 h-3.5" /> Cover Image
+                                            </label>
+                                            <span className="text-[10px] font-bold text-indigo-500 bg-indigo-50 px-2 py-0.5 rounded-full uppercase tracking-wide">16:9 Ratio</span>
+                                        </div>
                                         {coverImage ? (
                                             <div className="mb-3 rounded-2xl overflow-hidden h-40 border border-slate-100 shadow-sm">
                                                 <img src={coverImage} alt="cover" className="w-full h-full object-cover" onError={() => setCoverImage('')} />
@@ -197,6 +202,24 @@ export default function BlogAdminPage() {
                                             value={coverImage}
                                             onChange={e => setCoverImage(e.target.value)}
                                             placeholder="Paste image URL..."
+                                            className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
+                                        />
+                                    </div>
+                                    {/* Publish Date */}
+                                    <div>
+                                        <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-widest text-slate-400 mb-3">
+                                            <Calendar className="w-3.5 h-3.5" /> Publish Date
+                                        </label>
+                                        <input
+                                            type="date"
+                                            value={createdAt ? createdAt.split('T')[0] : ''}
+                                            onChange={(e) => {
+                                                if (e.target.value) {
+                                                    setCreatedAt(new Date(e.target.value).toISOString());
+                                                } else {
+                                                    setCreatedAt('');
+                                                }
+                                            }}
                                             className="w-full text-sm bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
                                         />
                                     </div>
@@ -277,10 +300,10 @@ export default function BlogAdminPage() {
                     .blog-quill-premium .ql-toolbar.ql-snow {
                         border: none !important;
                         background: #ffffff;
-                        padding: 8px 16px !important;
+                        padding: 6px 12px !important;
                         display: flex;
                         align-items: center;
-                        gap: 4px;
+                        gap: 2px;
                         flex-wrap: wrap;
                         border-bottom: 1px solid #f1f5f9 !important;
                         position: sticky;
@@ -291,8 +314,8 @@ export default function BlogAdminPage() {
 
                     /* ── Individual buttons ── */
                     .blog-quill-premium .ql-toolbar.ql-snow button {
-                        width: 32px !important;
-                        height: 32px !important;
+                        width: 28px !important;
+                        height: 28px !important;
                         display: inline-flex !important;
                         align-items: center !important;
                         justify-content: center !important;
@@ -311,6 +334,10 @@ export default function BlogAdminPage() {
                         background: #eef2ff !important;
                         color: #6366f1 !important;
                     }
+                    .blog-quill-premium .ql-toolbar.ql-snow button svg {
+                        width: 16px !important;
+                        height: 16px !important;
+                    }
 
                     /* ── SVG icon colours ── */
                     .blog-quill-premium .ql-toolbar .ql-stroke { stroke: #64748b; }
@@ -320,26 +347,28 @@ export default function BlogAdminPage() {
                     .blog-quill-premium .ql-toolbar button:hover .ql-fill,
                     .blog-quill-premium .ql-toolbar button.ql-active .ql-fill { fill: #6366f1; }
 
-                    /* ── Header select dropdown ── */
-                    .blog-quill-premium .ql-toolbar.ql-snow .ql-picker.ql-header {
-                        height: 32px !important;
+                    /* ── Select dropdowns (Header & Font) ── */
+                    .blog-quill-premium .ql-toolbar.ql-snow .ql-picker.ql-header,
+                    .blog-quill-premium .ql-toolbar.ql-snow .ql-picker.ql-font {
+                        height: 28px !important;
                         border: 1px solid #e2e8f0 !important;
-                        border-radius: 8px !important;
+                        border-radius: 6px !important;
                         background: #f8fafc !important;
-                        font-size: 12px !important;
+                        font-size: 11px !important;
                         font-weight: 700 !important;
                         color: #475569 !important;
-                        padding: 0 8px !important;
-                        min-width: 100px !important;
+                        padding: 0 6px !important;
+                        min-width: 90px !important;
                         transition: all 0.15s;
                     }
-                    .blog-quill-premium .ql-toolbar .ql-header .ql-picker-label {
+                    .blog-quill-premium .ql-toolbar .ql-header .ql-picker-label,
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label {
                         border: none !important;
                         padding: 0 !important;
                         display: flex;
                         align-items: center;
-                        height: 32px;
-                        font-size: 12px;
+                        height: 28px;
+                        font-size: 11px;
                         font-weight: 700;
                         color: #475569;
                         line-height: 1;
@@ -349,7 +378,23 @@ export default function BlogAdminPage() {
                     .blog-quill-premium .ql-toolbar .ql-header .ql-picker-label[data-value='2']::before { content: 'Heading 2'; }
                     .blog-quill-premium .ql-toolbar .ql-header .ql-picker-label[data-value='3']::before { content: 'Heading 3'; }
                     .blog-quill-premium .ql-toolbar .ql-header .ql-picker-label[data-value='4']::before { content: 'Heading 4'; }
-                    .blog-quill-premium .ql-toolbar .ql-header .ql-picker-label svg { display: none; }
+                    .blog-quill-premium .ql-toolbar .ql-header .ql-picker-label svg,
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label svg { display: none; }
+                    
+                    /* Font labels */
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label::before { content: 'Sans Serif'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='serif']::before { content: 'Serif'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='monospace']::before { content: 'Monospace'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='arial']::before { content: 'Arial'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='comic-sans']::before { content: 'Comic Sans'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='courier-new']::before { content: 'Courier New'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='georgia']::before { content: 'Georgia'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='impact']::before { content: 'Impact'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='lucida']::before { content: 'Lucida'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='tahoma']::before { content: 'Tahoma'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='times-new-roman']::before { content: 'Times New Roman'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='trebuchet']::before { content: 'Trebuchet'; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-label[data-value='verdana']::before { content: 'Verdana'; }
 
                     /* ── Dropdown options panel ── */
                     .blog-quill-premium .ql-toolbar .ql-picker-options {
@@ -377,7 +422,35 @@ export default function BlogAdminPage() {
                     .blog-quill-premium .ql-toolbar .ql-picker-item[data-value='2']::before { content: 'Heading 2'; font-size: 14px; font-weight: 800; }
                     .blog-quill-premium .ql-toolbar .ql-picker-item[data-value='3']::before { content: 'Heading 3'; font-size: 13px; font-weight: 700; }
                     .blog-quill-premium .ql-toolbar .ql-picker-item[data-value='4']::before { content: 'Heading 4'; font-weight: 700; }
-                    .blog-quill-premium .ql-toolbar .ql-picker-item:not([data-value])::before { content: 'Paragraph'; }
+                    .blog-quill-premium .ql-toolbar .ql-header .ql-picker-item:not([data-value])::before { content: 'Paragraph'; }
+                    
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item:not([data-value])::before { content: 'Sans Serif'; font-family: sans-serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='serif']::before { content: 'Serif'; font-family: serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='monospace']::before { content: 'Monospace'; font-family: monospace; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='arial']::before { content: 'Arial'; font-family: Arial, sans-serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='comic-sans']::before { content: 'Comic Sans'; font-family: 'Comic Sans MS', cursive, sans-serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='courier-new']::before { content: 'Courier New'; font-family: 'Courier New', Courier, monospace; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='georgia']::before { content: 'Georgia'; font-family: Georgia, serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='impact']::before { content: 'Impact'; font-family: Impact, sans-serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='lucida']::before { content: 'Lucida'; font-family: 'Lucida Sans Unicode', 'Lucida Grande', sans-serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='tahoma']::before { content: 'Tahoma'; font-family: Tahoma, Geneva, sans-serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='times-new-roman']::before { content: 'Times New Roman'; font-family: 'Times New Roman', Times, serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='trebuchet']::before { content: 'Trebuchet'; font-family: 'Trebuchet MS', Helvetica, sans-serif; }
+                    .blog-quill-premium .ql-toolbar .ql-font .ql-picker-item[data-value='verdana']::before { content: 'Verdana'; font-family: Verdana, Geneva, sans-serif; }
+
+                    /* Content area fonts */
+                    .blog-quill-premium .ql-editor .ql-font-serif { font-family: serif; }
+                    .blog-quill-premium .ql-editor .ql-font-monospace { font-family: monospace; }
+                    .blog-quill-premium .ql-editor .ql-font-arial { font-family: Arial, sans-serif; }
+                    .blog-quill-premium .ql-editor .ql-font-comic-sans { font-family: 'Comic Sans MS', cursive, sans-serif; }
+                    .blog-quill-premium .ql-editor .ql-font-courier-new { font-family: 'Courier New', Courier, monospace; }
+                    .blog-quill-premium .ql-editor .ql-font-georgia { font-family: Georgia, serif; }
+                    .blog-quill-premium .ql-editor .ql-font-impact { font-family: Impact, sans-serif; }
+                    .blog-quill-premium .ql-editor .ql-font-lucida { font-family: 'Lucida Sans Unicode', 'Lucida Grande', sans-serif; }
+                    .blog-quill-premium .ql-editor .ql-font-tahoma { font-family: Tahoma, Geneva, sans-serif; }
+                    .blog-quill-premium .ql-editor .ql-font-times-new-roman { font-family: 'Times New Roman', Times, serif; }
+                    .blog-quill-premium .ql-editor .ql-font-trebuchet { font-family: 'Trebuchet MS', Helvetica, sans-serif; }
+                    .blog-quill-premium .ql-editor .ql-font-verdana { font-family: Verdana, Geneva, sans-serif; }
 
                     /* ── Group separators ── */
                     .blog-quill-premium .ql-toolbar.ql-snow .ql-formats {
@@ -385,7 +458,7 @@ export default function BlogAdminPage() {
                         align-items: center !important;
                         gap: 2px !important;
                         margin-right: 4px !important;
-                        padding-right: 8px !important;
+                        padding-right: 6px !important;
                         border-right: 1px solid #e2e8f0 !important;
                     }
                     .blog-quill-premium .ql-toolbar.ql-snow .ql-formats:last-child {

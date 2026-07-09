@@ -22,6 +22,7 @@ export default function UPSCMainsAnswerCheckerOnlinePage() {
           <nav className="flex items-center gap-8">
             <Link href="/" className="text-sm font-bold text-slate-600 hover:text-indigo-600 transition-colors">Home</Link>
             <Link href="/pricing" className="text-sm font-bold text-slate-600 hover:text-indigo-600 transition-colors">Billing</Link>
+            <Link href="/blog" className="text-sm font-bold text-slate-600 hover:text-indigo-600 transition-colors">Blogs</Link>
             <Link href="/services" className="text-sm font-bold text-indigo-600 transition-colors">Services</Link>
           </nav>
         </div>

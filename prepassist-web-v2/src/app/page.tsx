@@ -35,6 +35,7 @@ export default function Home() {
             <a href="#platform" className="text-slate-600 hover:text-indigo-600 transition-colors">The Platform</a>
             <a href="#features" className="text-slate-600 hover:text-indigo-600 transition-colors">Capabilities</a>
             <Link href="/pricing" className="text-slate-600 hover:text-indigo-600 transition-colors">Billing</Link>
+            <Link href="/blog" className="text-sm font-bold text-slate-600 hover:text-indigo-600 transition-colors">Blogs</Link>
             <Link href="/services" className="text-slate-600 hover:text-indigo-600 transition-colors">Services</Link>
           </div>
           <div className="flex items-center gap-3">
