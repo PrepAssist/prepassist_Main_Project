@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "UPSC AI Mock Test Platform for Aspirants | PrepAssist",
+  description: "Practice on an AI-powered UPSC mock test platform built for real exam conditions. Instant scoring & analysis. Join today.",
+};
 
 export default function UPSCAIMockTestPlatformPage() {
   return (

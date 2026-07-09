@@ -1,8 +1,12 @@
-"use client";
-
-import { CheckCircle2, Sparkles } from "lucide-react";
+import { Metadata } from "next";
+import { CheckCircle2, Sparkles, X, LayoutGrid } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "AI Study App for UPSC Aspirants | Try PrepAssist",
+  description: "PrepAssist is the AI study app built for UPSC aspirants. Smart notes, quizzes & mains evaluation to boost prep. Download today.",
+};
 
 export default function AIStudyAppForUPSCAspirantsPage() {
   return (

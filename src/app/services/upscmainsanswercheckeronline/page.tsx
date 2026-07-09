@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "UPSC Mains Answer Checker Online | Try PrepAssist",
+  description: "Check your UPSC mains answers online with AI-based evaluation. Get instant feedback on content, structure & scoring. Try free.",
+};
 
 export default function UPSCMainsAnswerCheckerOnlinePage() {
   return (

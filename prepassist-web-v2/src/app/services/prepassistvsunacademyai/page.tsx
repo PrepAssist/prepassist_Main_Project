@@ -1,8 +1,12 @@
-"use client";
-
-import { CheckCircle2, Sparkles } from "lucide-react";
+import { Metadata } from "next";
+import { CheckCircle2, Sparkles, X, LayoutGrid } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "PrepAssist vs Unacademy AI: Full Comparison",
+  description: "Comparing PrepAssist and Unacademy's AI tools for UPSC prep? See how each handles notes, mains evaluation & mock tests. Read on.",
+};
 
 export default function PrepAssistVsUnacademyAIPage() {
   return (

@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "AI-Powered UPSC Coaching Alternative | PrepAssist",
+  description: "Looking for an alternative to traditional UPSC coaching? PrepAssist offers AI-powered notes, tests & mains evaluation. Try now.",
+};
 
 export default function AIPoweredUPSCCoachingAlternativePage() {
   return (

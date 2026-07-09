@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "UPSC AI App for Aspirants | Download PrepAssist",
+  description: "Download the UPSC AI app trusted by aspirants nationwide. Get instant answer evaluation, quizzes & current affairs updates. Try it now.",
+};
 
 export default function UPSCAIAppPage() {
   return (

@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "UPSC AI Test Series for Aspirants | PrepAssist",
+  description: "Practice with an AI-powered UPSC test series built for real exam patterns. Get instant scoring & analysis. Join today.",
+};
 
 export default function AIUPSCTestSeriesPage() {
   return (

@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "UPSC Current Affairs AI Tool for Aspirants | PrepAssist",
+  description: "Stay updated with an AI tool built for UPSC current affairs. Daily summaries, quizzes & notes generated automatically. Try it.",
+};
 
 export default function UPSCCurrentAffairsAIToolPage() {
   return (

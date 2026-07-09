@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "Free AI Tool for UPSC Notes | Try PrepAssist Now",
+  description: "Create UPSC notes for free with AI. PrepAssist turns study material into concise, exam-ready notes in minutes. Try the tool now.",
+};
 
 export default function FreeAIToolForUPSCNotesPage() {
   return (

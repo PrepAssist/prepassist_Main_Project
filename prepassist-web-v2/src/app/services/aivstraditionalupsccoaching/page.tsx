@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "AI vs Traditional UPSC Coaching: Which Wins?",
+  description: "Compare AI-powered UPSC prep with traditional coaching. See how PrepAssist offers faster feedback & flexible study at lower cost.",
+};
 
 export default function AIVsTraditionalUPSCCoachingPage() {
   return (

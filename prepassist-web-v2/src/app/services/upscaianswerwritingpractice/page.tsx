@@ -1,8 +1,12 @@
-"use client";
-
+import { Metadata } from "next";
 import { CheckCircle2, Sparkles } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+
+export const metadata: Metadata = {
+  title: "UPSC AI Answer Writing Practice Tool | PrepAssist",
+  description: "Improve your UPSC answer writing with AI-driven practice & feedback. Structured prompts, instant review. Start practicing now.",
+};
 
 export default function UPSCAIAnswerWritingPracticePage() {
   return (
