@@ -20,8 +20,10 @@ const nextConfig = {
   turbopack: {
     root: __dirname,
   },
-  serverActions: {
-    bodySizeLimit: '100mb',
+  experimental: {
+    serverActions: {
+      bodySizeLimit: '100mb',
+    },
   },
   async headers() {
     return [
