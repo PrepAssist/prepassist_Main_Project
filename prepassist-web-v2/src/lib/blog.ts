@@ -1,5 +1,5 @@
 import { db } from "@/lib/firebase";
-import { doc, getDoc, setDoc, updateDoc, collection, getDocs, deleteDoc } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, collection, getDocs, deleteDoc, query, where, limit } from "firebase/firestore";
 
 export interface BlogPost {
     id: string;
@@ -13,7 +13,7 @@ export interface BlogPost {
     createdAt: string;
 }
 
-export const createBlogPost = async (data: Omit<BlogPost, "id" | "createdAt">, idToUpdate?: string) => {
+export const createBlogPost = async (data: Omit<BlogPost, "id" | "createdAt"> & { createdAt?: string }, idToUpdate?: string) => {
     let slug = data.slug.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
     if (!slug) throw new Error("Invalid Slug String.");
     
@@ -29,8 +29,11 @@ export const createBlogPost = async (data: Omit<BlogPost, "id" | "createdAt">, i
         }
     }
 
-    // Get existing doc to preserve createdAt if it exists
     const existingSnap = await getDoc(blogRef);
+
+    const finalCreatedAt = data.createdAt 
+        ? data.createdAt 
+        : (existingSnap.exists() ? existingSnap.data().createdAt : new Date().toISOString());
 
     await setDoc(blogRef, {
         ...data,
@@ -38,7 +41,7 @@ export const createBlogPost = async (data: Omit<BlogPost, "id" | "createdAt">, i
         metaTitle: data.metaTitle || '',
         metaDescription: data.metaDescription || '',
         status: data.status || 'draft',
-        createdAt: existingSnap.exists() ? existingSnap.data().createdAt : new Date().toISOString()
+        createdAt: finalCreatedAt
     });
 };
 
@@ -57,12 +60,23 @@ export const getPublishedBlogPosts = async (): Promise<BlogPost[]> => {
 };
 
 export const getBlogBySlug = async (slug: string): Promise<BlogPost | null> => {
+    // First try finding by document ID (original slug)
     const blogRef = doc(db, "blogs", slug);
     const snap = await getDoc(blogRef);
-    if (!snap.exists()) return null;
+    if (snap.exists() && snap.data().slug === slug) {
+        return { id: snap.id, ...snap.data() } as BlogPost;
+    }
+
+    // If document ID changed or slug was updated, query by the slug field
+    const q = query(collection(db, "blogs"), where("slug", "==", slug), limit(1));
+    const querySnapshot = await getDocs(q);
+    
+    if (querySnapshot.empty) return null;
+    
+    const docSnap = querySnapshot.docs[0];
     return {
-        id: snap.id,
-        ...snap.data()
+        id: docSnap.id,
+        ...docSnap.data()
     } as BlogPost;
 };
 

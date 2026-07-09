@@ -47,7 +47,10 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     if (!authResolved) return;
 
     const checkAccess = async () => {
-      const isPublic = publicRoutes.includes(normalizedPathname);
+      const isPublic = publicRoutes.includes(normalizedPathname) || 
+                       normalizedPathname.startsWith("/blog") || 
+                       normalizedPathname.startsWith("/404") ||
+                       normalizedPathname.startsWith("/not-found");
 
       if (isAdminRoute) {
         if (pathname === "/admin/login") {
