@@ -82,14 +82,35 @@ export default function CurrentAffairsAdmin() {
      setExtractedAffairs([]);
 
      try {
-       // 1. Upload safely using Firebase Storage
+       // 1. Slice PDF client-side if page count exceeds 12 pages to avoid Vercel/gateway timeouts
+       let fileToSend: File | Blob = bulkFile;
+       try {
+          const { PDFDocument } = await import("pdf-lib");
+          const arrayBuffer = await bulkFile.arrayBuffer();
+          const pdfDoc = await PDFDocument.load(arrayBuffer);
+          const totalPages = pdfDoc.getPageCount();
+
+          if (totalPages > 12) {
+             console.log(`Slicing PDF from ${totalPages} pages to 12 pages...`);
+             const newPdf = await PDFDocument.create();
+             const pagesToCopy = Array.from({ length: 12 }, (_, i) => i);
+             const copiedPages = await newPdf.copyPages(pdfDoc, pagesToCopy);
+             copiedPages.forEach(page => newPdf.addPage(page));
+             const slicedPdfBytes = await newPdf.save();
+             fileToSend = new File([slicedPdfBytes as any], bulkFile.name, { type: "application/pdf" });
+          }
+       } catch (sliceErr) {
+          console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
+       }
+
+       // 2. Upload safely using Firebase Storage
        const cleanName = `${Date.now()}_${bulkFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
        const fileRef = ref(storage, `newspapers/${cleanName}`);
        
-       await uploadBytes(fileRef, bulkFile);
+       await uploadBytes(fileRef, fileToSend);
        const fileUrl = await getDownloadURL(fileRef);
 
-       // 2. Ping AI backend securely with merely the file footprint
+       // 3. Ping AI backend securely with the file footprint
        const res = await fetch("/api/admin/process-newspaper", {
           method: "POST",
           headers: {

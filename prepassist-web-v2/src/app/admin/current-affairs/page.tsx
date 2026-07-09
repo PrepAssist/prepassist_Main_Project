@@ -228,24 +228,24 @@ export default function CurrentAffairsAdmin() {
       try {
          let fileToSend: File | Blob = bulkFile;
 
-         if (bulkFile.size > 100 * 1024 * 1024) {
-            try {
-               const { PDFDocument } = await import("pdf-lib");
-               const arrayBuffer = await bulkFile.arrayBuffer();
-               const pdfDoc = await PDFDocument.load(arrayBuffer);
-               const totalPages = pdfDoc.getPageCount();
+         try {
+             const { PDFDocument } = await import("pdf-lib");
+             const arrayBuffer = await bulkFile.arrayBuffer();
+             const pdfDoc = await PDFDocument.load(arrayBuffer);
+             const totalPages = pdfDoc.getPageCount();
 
-               if (totalPages > 10) {
-                  const newPdf = await PDFDocument.create();
-                  const copiedPages = await newPdf.copyPages(pdfDoc, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-                  copiedPages.forEach(page => newPdf.addPage(page));
-                  const slicedPdfBytes = await newPdf.save();
-                  fileToSend = new File([slicedPdfBytes as any], bulkFile.name, { type: "application/pdf" });
-               }
-            } catch (sliceErr) {
-               console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
-            }
-         }
+             if (totalPages > 12) {
+                console.log(`Slicing PDF from ${totalPages} pages to 12 pages...`);
+                const newPdf = await PDFDocument.create();
+                const pagesToCopy = Array.from({ length: 12 }, (_, i) => i);
+                const copiedPages = await newPdf.copyPages(pdfDoc, pagesToCopy);
+                copiedPages.forEach(page => newPdf.addPage(page));
+                const slicedPdfBytes = await newPdf.save();
+                fileToSend = new File([slicedPdfBytes as any], bulkFile.name, { type: "application/pdf" });
+             }
+          } catch (sliceErr) {
+             console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
+          }
 
          const cleanName = `${Date.now()}_${bulkFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
          const { storage, auth } = await import("@/lib/firebase");

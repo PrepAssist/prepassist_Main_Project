@@ -21,13 +21,30 @@ export async function POST(req: Request) {
     }
 
     const arrayBuffer = await pdfResponse.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    let buffer = Buffer.from(arrayBuffer);
+
+    // Slice PDF to max 12 pages server-side to avoid gateway timeouts (504)
+    try {
+        const { PDFDocument } = require('pdf-lib');
+        const pdfDoc = await PDFDocument.load(buffer);
+        const totalPages = pdfDoc.getPageCount();
+        if (totalPages > 12) {
+            console.log(`Server-side slicing PDF from ${totalPages} to 12 pages...`);
+            const newPdf = await PDFDocument.create();
+            const copiedPages = await newPdf.copyPages(pdfDoc, Array.from({length: 12}, (_, i) => i));
+            copiedPages.forEach((page: any) => newPdf.addPage(page));
+            const slicedPdfBytes = await newPdf.save();
+            buffer = Buffer.from(slicedPdfBytes);
+        }
+    } catch (sliceErr) {
+        console.warn("Server-side PDF slicing failed: ", sliceErr);
+    }
 
     // Bypassing Next.js Turbopack CJS interop bugs by using the completely async, DOM-independent pdf2json engine
     const PDFParser = (await import("pdf2json")).default;
     
     let extractedText = await new Promise<string>((resolve, reject) => {
-       const pdfParser = new PDFParser(null, 1);
+       const pdfParser = new PDFParser(null, 1 as any);
        pdfParser.on("pdfParser_dataError", (errData: any) => reject(errData.parserError));
        pdfParser.on("pdfParser_dataReady", () => {
           resolve(pdfParser.getRawTextContent());
@@ -99,7 +116,7 @@ export async function POST(req: Request) {
 
     const prompt = `You are a top-tier UPSC Civil Services Examiner analyzing today's ${newspaperType}. 
     Extract the MOST EXHAUSTIVE, critical high-yield topics from this newspaper's text.
-    You MUST extract a MINIMUM of 10 to 12 completely distinct, highly important articles. 
+    You MUST extract a MINIMUM of 6 to 8 completely distinct, highly important articles. 
 
     You MUST output your ENTIRE response as a RAW JSON array of objects.
     Each object MUST have:
