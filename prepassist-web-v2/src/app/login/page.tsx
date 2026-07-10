@@ -136,7 +136,10 @@ export default function LoginPage() {
            createdAt: new Date().toISOString()
         });
         
-        window.location.href = "/dashboard";
+        // Send verification email
+        await sendEmailVerification(user);
+        
+        window.location.href = "/verify-email";
       }
     } catch (error: any) {
       console.error("Auth Error:", error);
@@ -167,7 +170,11 @@ export default function LoginPage() {
       });
     }
     
-    window.location.href = "/dashboard";
+    if (!user.emailVerified && user.providerData.some((p: any) => p.providerId === 'password')) {
+       window.location.href = "/verify-email";
+    } else {
+       window.location.href = "/dashboard";
+    }
   };
 
   const handleGoogleLogin = async () => {
@@ -220,7 +227,9 @@ export default function LoginPage() {
     setLoading(true);
     setMessage({ text: "", type: "" });
     try {
-      await sendPasswordResetEmail(auth, email);
+      await sendPasswordResetEmail(auth, email, {
+         url: "https://prepassist.in/login"
+      });
       setMessage({ text: "Information received. If the email is registered, a password reset link has been dispatched.", type: "success" });
     } catch (error: any) {
       setMessage({ text: error.message, type: "error" });
