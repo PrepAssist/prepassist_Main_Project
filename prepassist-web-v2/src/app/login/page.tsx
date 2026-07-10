@@ -399,7 +399,7 @@ export default function LoginPage() {
                        <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-2 ml-1">Phone</label>
                        <div className="relative">
                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><Phone className="h-4 w-4 text-white/30" /></div>
-                         <input type="tel" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value.replace(/\\D/g, '').slice(0, 10))} maxLength={10} className="w-full pl-10 pr-3 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="9999999999" required={!isLogin} />
+                         <input type="tel" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, '').slice(0, 10))} maxLength={10} className="w-full pl-10 pr-3 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="9999999999" required={!isLogin} />
                        </div>
                      </div>
                      <div>
