@@ -11,7 +11,8 @@ import {
   getRedirectResult,
   GoogleAuthProvider,
   updateProfile,
-  onAuthStateChanged
+  onAuthStateChanged,
+  sendEmailVerification
 } from "firebase/auth";
 import { doc, setDoc, getDoc } from "firebase/firestore";
 import { isAdminEmail } from "@/lib/rbac";
