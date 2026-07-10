@@ -8,6 +8,7 @@ import { Mail, ArrowRight, Loader2, Target, BrainCircuit, ShieldAlert, RefreshCc
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { isAdminEmail } from "@/lib/rbac";
 
 export default function VerifyEmailPage() {
   const [loading, setLoading] = useState(false);
@@ -20,7 +21,7 @@ export default function VerifyEmailPage() {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
        if (user) {
          setUserEmail(user.email || "");
-         if (user.emailVerified) {
+         if (user.emailVerified || isAdminEmail(user.email)) {
              router.push("/dashboard");
          }
        } else {
