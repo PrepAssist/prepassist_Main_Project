@@ -2,12 +2,12 @@ import { db } from "./firebase";
 import { doc, getDoc, setDoc, updateDoc, increment, serverTimestamp, onSnapshot, collection, addDoc, getDocs, query, orderBy, where as firebaseWhere } from "firebase/firestore";
 
 export interface UserSubscriptionProfile {
-  userId: string;
-  email?: string;
-  credits: number;
-  tier: 'free' | 'starter' | 'pro' | 'ultimate';
-  hasCloudNotes?: boolean;
-  createdAt?: unknown;
+   userId: string;
+   email?: string;
+   credits: number;
+   tier: 'free' | 'starter' | 'pro' | 'ultimate';
+   hasCloudNotes?: boolean;
+   createdAt?: unknown;
 }
 
 /**
@@ -16,30 +16,30 @@ export interface UserSubscriptionProfile {
  */
 export const fetchUserProfile = async (userId: string, email?: string, referralPayload?: string | null): Promise<UserSubscriptionProfile> => {
    if (!userId) throw new Error("No User ID provided.");
-   
+
    const userRef = doc(db, "users", userId);
    const snap = await getDoc(userRef);
-   
+
    if (snap.exists()) {
       return snap.data() as UserSubscriptionProfile;
    } else {
       // First-time signup initialization
       let initialCredits = 10;
-      
+
       // Execute 20/20 Referral Bonus execution arrays gracefully
       if (referralPayload && referralPayload !== userId) {
          try {
             initialCredits = 30; // 10 Base + 20 Bonus for Invitee
-            
+
             // Simultaneously distribute +20 dynamically to Inviter Ledger
             const inviterRef = doc(db, "users", referralPayload);
             const inviterSnap = await getDoc(inviterRef);
-            
+
             if (inviterSnap.exists()) {
                await updateDoc(inviterRef, {
                   credits: increment(20)
                });
-               
+
                await addDoc(collection(db, "users", referralPayload, "credit_usage"), {
                   userId: referralPayload,
                   cost: -20, // Negative cost implies Ledger Addition globally
@@ -47,7 +47,7 @@ export const fetchUserProfile = async (userId: string, email?: string, referralP
                   createdAt: serverTimestamp()
                });
             }
-         } catch(e) {
+         } catch (e) {
             console.error("Referral validation block failed, defaulting safely.", e);
             initialCredits = 10;
          }
@@ -62,7 +62,7 @@ export const fetchUserProfile = async (userId: string, email?: string, referralP
          createdAt: serverTimestamp()
       };
       await setDoc(userRef, newProfile);
-      
+
       if (initialCredits > 10) {
          // Log the signup bonus natively for Invitee
          await addDoc(collection(db, "users", userId, "credit_usage"), {
@@ -72,7 +72,7 @@ export const fetchUserProfile = async (userId: string, email?: string, referralP
             createdAt: serverTimestamp()
          });
       }
-      
+
       return newProfile;
    }
 };
@@ -96,11 +96,11 @@ export const unlockCloudVault = async (userId: string): Promise<void> => {
 export const deductCredit = async (userId: string, cost: number, featureName: string = "Core API Generation"): Promise<void> => {
    const userRef = doc(db, "users", userId);
    const snap = await getDoc(userRef);
-   
+
    if (!snap.exists()) {
       throw new Error("Credit Profile missing. Please reload the dashboard.");
    }
-   
+
    const currentCredits = snap.data().credits;
    if (currentCredits < cost) {
       throw new Error("INSUFFICIENT_CREDITS");
@@ -110,17 +110,17 @@ export const deductCredit = async (userId: string, cost: number, featureName: st
    await updateDoc(userRef, {
       credits: increment(-cost)
    });
-   
+
    // Emit absolute persistent telemetry receipt
    try {
-       await addDoc(collection(db, "users", userId, "credit_usage"), {
-          userId,
-          cost,
-          featureName,
-          createdAt: serverTimestamp()
-       });
-   } catch(e) {
-       console.error("[Telemetry Fault] Core usage mapping failed.", e);
+      await addDoc(collection(db, "users", userId, "credit_usage"), {
+         userId,
+         cost,
+         featureName,
+         createdAt: serverTimestamp()
+      });
+   } catch (e) {
+      console.error("[Telemetry Fault] Core usage mapping failed.", e);
    }
 };
 
@@ -137,7 +137,7 @@ export const addCredits = async (userId: string, amount: number): Promise<void> 
 /**
  * Upgrades the subscription tier natively.
  */
-export const upgradeTier = async (userId: string, tier: 'free'|'starter'|'pro'|'ultimate'): Promise<void> => {
+export const upgradeTier = async (userId: string, tier: 'free' | 'starter' | 'pro' | 'ultimate'): Promise<void> => {
    const userRef = doc(db, "users", userId);
    const payload: any = { tier };
    if (tier === 'ultimate') {
@@ -161,7 +161,7 @@ export interface TransactionRecord {
 /**
  * Commits a physical transaction receipt directly to the Ledger natively.
  */
-export const logTransaction = async (userId: string, amount: number, costINR: number, planName: string, status: 'Success'|'Failed'|'Pending' = 'Success', transactionId?: string) => {
+export const logTransaction = async (userId: string, amount: number, costINR: number, planName: string, status: 'Success' | 'Failed' | 'Pending' = 'Success', transactionId?: string) => {
    if (!userId) return;
    try {
       const data = {
@@ -172,13 +172,13 @@ export const logTransaction = async (userId: string, amount: number, costINR: nu
          status,
          createdAt: serverTimestamp()
       };
-      
+
       if (transactionId) {
          await setDoc(doc(db, "users", userId, "transactions", transactionId), data);
       } else {
          await addDoc(collection(db, "users", userId, "transactions"), data);
       }
-   } catch(e) {
+   } catch (e) {
       console.error("[Native Ledger Fault] Transactions array dropped.", e);
    }
 };
@@ -232,7 +232,7 @@ export const fetchTransactionHistory = async (userId: string): Promise<Transacti
       });
 
       return incoming;
-   } catch(e) {
+   } catch (e) {
       console.error("[Native Ledger Fault] Retrieval arrays corrupted.", e);
       return [];
    }
@@ -257,7 +257,7 @@ export const fetchCreditUsageHistory = async (userId: string): Promise<CreditUsa
       const q = query(collection(db, "users", userId, "credit_usage"), orderBy("createdAt", "desc"));
       const snap = await getDocs(q);
       return snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as CreditUsageRecord[];
-   } catch(e) {
+   } catch (e) {
       console.error("[Telemetry Fault] Usage arrays dropped.", e);
       return [];
    }

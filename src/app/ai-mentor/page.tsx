@@ -119,7 +119,7 @@ export default function AIMentorPage() {
    ];
 
    return (
-      <div className="flex flex-col h-screen bg-[#FDFCFB] text-slate-800 font-sans selection:bg-indigo-500/20">
+      <div className="flex flex-col h-screen bg-[#fdfcfb] text-slate-800 font-sans selection:bg-indigo-500/20">
          
          {/* Top Header */}
          <div className="bg-white border-b border-slate-200 px-8 py-5 shrink-0 shadow-sm z-10 flex items-center justify-between">

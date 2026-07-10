@@ -154,7 +154,7 @@ export default function MindmapsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FDFCFB] text-slate-900 p-6 md:p-12 font-serif overflow-x-hidden selection:bg-amber-500/30">
+    <div className="min-h-screen bg-[#fdfcfb] text-slate-900 p-6 md:p-12 font-serif overflow-x-hidden selection:bg-amber-500/30">
 
       {/* Insufficient Credits Banner */}
       <AnimatePresence>
@@ -179,7 +179,7 @@ export default function MindmapsPage() {
                 <Link href="/pricing" className="px-5 py-2 bg-[#323232] hover:bg-[#3d3d3d] text-white/80 text-sm font-semibold rounded-xl transition-colors shadow-sm">
                    See Plans
                 </Link>
-                <Link href="/pricing" className="px-5 py-2 bg-[#0078D4] hover:bg-[#0078D4]/90 text-white text-sm font-semibold rounded-xl transition-colors shadow-sm tracking-wide">
+                <Link href="/pricing" className="px-5 py-2 bg-[#0078d4] hover:bg-[#0078d4]/90 text-white text-sm font-semibold rounded-xl transition-colors shadow-sm tracking-wide">
                    Purchase Credits
                 </Link>
              </div>
@@ -242,7 +242,7 @@ export default function MindmapsPage() {
             <motion.div 
                initial={{ scale: 0.95, y: 20 }}
                animate={{ scale: 1, y: 0 }}
-               className="w-full h-full bg-[#FDFCFB] rounded-[2rem] border border-slate-200 shadow-2xl relative flex flex-col overflow-hidden font-sans"
+               className="w-full h-full bg-[#fdfcfb] rounded-[2rem] border border-slate-200 shadow-2xl relative flex flex-col overflow-hidden font-sans"
             >
                {/* Modal Header Controls */}
                <div className="w-full px-8 py-6 border-b border-slate-100 flex items-center justify-between bg-white z-20">
@@ -262,7 +262,7 @@ export default function MindmapsPage() {
                </div>
                
                {/* Draggable Graph Canvas */}
-               <div className="flex-1 overflow-auto custom-scrollbar relative bg-[#FDFCFB]">
+               <div className="flex-1 overflow-auto custom-scrollbar relative bg-[#fdfcfb]">
                   <div className="w-max min-w-full flex justify-center pt-24 pb-32 px-24 cursor-grab active:cursor-grabbing">
                      <MapNodeVisualizer node={activeMap} />
                   </div>

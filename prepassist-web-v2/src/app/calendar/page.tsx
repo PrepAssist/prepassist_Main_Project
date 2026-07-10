@@ -222,11 +222,11 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className="max-w-[1600px] mx-auto min-h-screen bg-[#FDFCFB] font-sans selection:bg-[#F97316]/20 pb-20">
+    <div className="max-w-[1600px] mx-auto min-h-screen bg-[#fdfcfb] font-sans selection:bg-[#f97316]/20 pb-20">
       <div className="p-6 md:p-12 relative overflow-hidden">
         
         {/* BACKGROUND ACCENTS */}
-        <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-[#F3EFE9] pointer-events-none rounded-full blur-[100px] z-0"></div>
+        <div className="absolute top-0 left-0 w-[500px] h-[500px] bg-[#f3efe9] pointer-events-none rounded-full blur-[100px] z-0"></div>
 
         <div className="max-w-6xl mx-auto flex flex-col gap-8 relative z-10">
           
@@ -234,17 +234,17 @@ export default function CalendarPage() {
           <div className="flex flex-col gap-2 mb-2">
             <div className="flex items-center justify-between">
                <div className="flex items-center gap-3">
-                  <div className="p-3 bg-[#F3EFE9] border border-[#D1C8B8] rounded-2xl shadow-sm">
-                     <CalendarDays className="w-6 h-6 text-[#8B5A2B]" />
+                  <div className="p-3 bg-[#f3efe9] border border-[#d1c8b8] rounded-2xl shadow-sm">
+                     <CalendarDays className="w-6 h-6 text-[#8b5a2b]" />
                   </div>
                   <div>
-                     <h1 className="text-3xl font-bold tracking-tight text-[#2A2A2A] font-serif">Master Study Planner</h1>
+                     <h1 className="text-3xl font-bold tracking-tight text-[#2a2a2a] font-serif">Master Study Planner</h1>
                      <p className="text-[#666666] text-sm font-medium mt-1">
                        Click any date to assign single-day or multi-day revisions.
                      </p>
                   </div>
                </div>
-               <button onClick={() => openPlannerModal()} className="px-5 py-2.5 bg-[#F97316] hover:bg-[#EA580C] border border-[#EA580C] text-white rounded-xl font-bold text-sm shadow-md transition-colors flex items-center gap-2">
+               <button onClick={() => openPlannerModal()} className="px-5 py-2.5 bg-[#f97316] hover:bg-[#ea580c] border border-[#ea580c] text-white rounded-xl font-bold text-sm shadow-md transition-colors flex items-center gap-2">
                   <Plus className="w-4 h-4"/> Plan New Mission
                </button>
             </div>
@@ -255,41 +255,41 @@ export default function CalendarPage() {
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs font-bold text-[#666666] uppercase tracking-wider">Active Subjects:</span>
               {subjects.map(sub => (
-                <div key={sub.name} className="flex items-center gap-1.5 bg-[#FDFBF7] px-3 py-1 rounded-full border border-[#D1C8B8] shadow-sm space-x-1">
+                <div key={sub.name} className="flex items-center gap-1.5 bg-[#fdfbf7] px-3 py-1 rounded-full border border-[#d1c8b8] shadow-sm space-x-1">
                    <div className={`w-3 h-3 rounded-full ${sub.color}`}></div>
-                   <span className="text-xs font-bold text-[#2A2A2A]">{sub.name}</span>
+                   <span className="text-xs font-bold text-[#2a2a2a]">{sub.name}</span>
                 </div>
               ))}
             </div>
           )}
 
           {/* CALENDAR BLOCK */}
-          <div className="bg-[#FDFBF7] border border-[#D1C8B8] rounded-3xl shadow-sm overflow-hidden transition-all">
+          <div className="bg-[#fdfbf7] border border-[#d1c8b8] rounded-3xl shadow-sm overflow-hidden transition-all">
             
             {/* Calendar Toolbar */}
-            <div className="flex items-center justify-between p-6 border-b border-[#E5E0D8] bg-[#F3EFE9]">
+            <div className="flex items-center justify-between p-6 border-b border-[#e5e0d8] bg-[#f3efe9]">
                <div className="flex items-baseline gap-3">
-                  <h2 className="text-2xl font-black text-[#2A2A2A] font-serif">{MONTH_NAMES[month]}</h2>
-                  <span className="text-lg font-bold text-[#8B5A2B]">{year}</span>
+                  <h2 className="text-2xl font-black text-[#2a2a2a] font-serif">{MONTH_NAMES[month]}</h2>
+                  <span className="text-lg font-bold text-[#8b5a2b]">{year}</span>
                </div>
-               <div className="flex items-center gap-2 bg-white p-1 rounded-xl shadow-sm border border-[#E5E0D8]">
-                  <button onClick={handlePrevMonth} className="p-2 rounded-lg hover:bg-[#F3EFE9] transition-colors">
+               <div className="flex items-center gap-2 bg-white p-1 rounded-xl shadow-sm border border-[#e5e0d8]">
+                  <button onClick={handlePrevMonth} className="p-2 rounded-lg hover:bg-[#f3efe9] transition-colors">
                      <ChevronLeft className="w-5 h-5 text-[#666666]" />
                   </button>
                   <button 
                     onClick={() => setCurrentDate(new Date())} 
-                    className="px-4 py-2 rounded-lg hover:bg-[#F3EFE9] text-[#2A2A2A] font-bold text-sm transition-colors"
+                    className="px-4 py-2 rounded-lg hover:bg-[#f3efe9] text-[#2a2a2a] font-bold text-sm transition-colors"
                   >
                      Today
                   </button>
-                  <button onClick={handleNextMonth} className="p-2 rounded-lg hover:bg-[#F3EFE9] transition-colors">
+                  <button onClick={handleNextMonth} className="p-2 rounded-lg hover:bg-[#f3efe9] transition-colors">
                      <ChevronRight className="w-5 h-5 text-[#666666]" />
                   </button>
                </div>
             </div>
 
             {/* Grid Layout */}
-            <div className="p-4 bg-[#FDFCFB]">
+            <div className="p-4 bg-[#fdfcfb]">
               <div className="grid grid-cols-7 mb-2">
                   {WEEKDAYS.map(day => (
                     <div key={day} className="text-center text-xs font-bold uppercase tracking-widest text-[#666666] py-2">
@@ -298,9 +298,9 @@ export default function CalendarPage() {
                   ))}
               </div>
 
-              <div className="grid grid-cols-7 border-t border-l border-[#E5E0D8] rounded-xl overflow-hidden bg-[#F3EFE9]">
+              <div className="grid grid-cols-7 border-t border-l border-[#e5e0d8] rounded-xl overflow-hidden bg-[#f3efe9]">
                   {days.map((dayNum, i) => {
-                    if (!dayNum) return <div key={`empty-${i}`} className="min-h-[140px] border-r border-b border-[#E5E0D8] bg-[#F3EFE9]/50"></div>;
+                    if (!dayNum) return <div key={`empty-${i}`} className="min-h-[140px] border-r border-b border-[#e5e0d8] bg-[#f3efe9]/50"></div>;
                     
                     const dStr = formatDateStr(year, month, dayNum);
                     const isToday = dStr === formatDateStr(new Date().getFullYear(), new Date().getMonth(), new Date().getDate());
@@ -309,16 +309,16 @@ export default function CalendarPage() {
                         <div 
                           key={dStr} 
                           onClick={() => handleDayClick(dStr)}
-                          className="group relative min-h-[140px] border-r border-b border-[#E5E0D8] transition-colors cursor-pointer flex flex-col p-1 overflow-visible bg-white hover:bg-[#FDFBF7]"
+                          className="group relative min-h-[140px] border-r border-b border-[#e5e0d8] transition-colors cursor-pointer flex flex-col p-1 overflow-visible bg-white hover:bg-[#fdfbf7]"
                         >
                           <div className="relative z-10 flex items-center justify-between px-1 mt-1 mb-2">
                              <span className={`
                                text-sm font-bold w-7 h-7 flex items-center justify-center rounded-full
-                               ${isToday ? 'bg-[#F97316] text-white' : 'text-[#666666] group-hover:text-[#F97316]'}
+                               ${isToday ? 'bg-[#f97316] text-white' : 'text-[#666666] group-hover:text-[#f97316]'}
                              `}>
                                 {dayNum}
                              </span>
-                             <Plus className="w-4 h-4 text-[#D1C8B8] opacity-0 group-hover:opacity-100 transition-opacity" />
+                             <Plus className="w-4 h-4 text-[#d1c8b8] opacity-0 group-hover:opacity-100 transition-opacity" />
                           </div>
 
                           {/* Rendering Multi-day Task Bars */}
@@ -349,17 +349,17 @@ export default function CalendarPage() {
                  initial={{ opacity: 0, scale: 0.95, y: 20 }} 
                  animate={{ opacity: 1, scale: 1, y: 0 }} 
                  exit={{ opacity: 0, scale: 0.95, y: 20 }} 
-                 className="relative w-full max-w-2xl bg-[#FDFBF7] rounded-3xl shadow-2xl border border-[#D1C8B8] overflow-hidden flex flex-col max-h-[90vh]"
+                 className="relative w-full max-w-2xl bg-[#fdfbf7] rounded-3xl shadow-2xl border border-[#d1c8b8] overflow-hidden flex flex-col max-h-[90vh]"
                >
                   {/* Modal Header */}
-                  <div className="flex items-center justify-between p-6 border-b border-[#E5E0D8] bg-[#F3EFE9]">
+                  <div className="flex items-center justify-between p-6 border-b border-[#e5e0d8] bg-[#f3efe9]">
                      <div>
-                       <h2 className="text-xl font-bold text-[#2A2A2A] font-serif">Configure Study Assignment</h2>
+                       <h2 className="text-xl font-bold text-[#2a2a2a] font-serif">Configure Study Assignment</h2>
                        <p className="text-sm font-medium text-[#666666] mt-1">
                           Map objectives directly to your calendar to stay on track.
                        </p>
                      </div>
-                     <button onClick={closePlannerModal} className="p-2 rounded-full hover:bg-white text-[#666666] transition-colors border border-transparent hover:border-[#E5E0D8]">
+                     <button onClick={closePlannerModal} className="p-2 rounded-full hover:bg-white text-[#666666] transition-colors border border-transparent hover:border-[#e5e0d8]">
                         <X className="w-5 h-5" />
                      </button>
                   </div>
@@ -369,43 +369,43 @@ export default function CalendarPage() {
                      
                      {/* Task Title */}
                      <div className="flex flex-col gap-2">
-                        <label className="text-sm font-bold text-[#2A2A2A]">Assignment Title</label>
+                        <label className="text-sm font-bold text-[#2a2a2a]">Assignment Title</label>
                         <input 
                            type="text" 
                            value={taskTitle}
                            onChange={(e) => setTaskTitle(e.target.value)}
                            placeholder="e.g., Complete Modern History Revision"
                            autoFocus
-                           className="px-4 py-3 bg-white border border-[#E5E0D8] rounded-xl outline-none focus:border-[#F97316] transition-colors text-[#2A2A2A] font-medium"
+                           className="px-4 py-3 bg-white border border-[#e5e0d8] rounded-xl outline-none focus:border-[#f97316] transition-colors text-[#2a2a2a] font-medium"
                         />
                      </div>
 
                      {/* Dates Selector */}
                      <div className="grid grid-cols-2 gap-4">
                         <div className="flex flex-col gap-2">
-                           <label className="text-sm font-bold text-[#2A2A2A]">From Date</label>
+                           <label className="text-sm font-bold text-[#2a2a2a]">From Date</label>
                            <input 
                               type="date"
                               value={formStartDate}
                               onChange={e => setFormStartDate(e.target.value)}
-                              className="px-4 py-3 bg-white border border-[#E5E0D8] rounded-xl outline-none focus:border-[#F97316] text-[#2A2A2A] font-medium [color-scheme:light]"
+                              className="px-4 py-3 bg-white border border-[#e5e0d8] rounded-xl outline-none focus:border-[#f97316] text-[#2a2a2a] font-medium [color-scheme:light]"
                            />
                         </div>
                         <div className="flex flex-col gap-2">
-                           <label className="text-sm font-bold text-[#2A2A2A]">To Date</label>
+                           <label className="text-sm font-bold text-[#2a2a2a]">To Date</label>
                            <input 
                               type="date"
                               value={formEndDate}
                               onChange={e => setFormEndDate(e.target.value)}
                               min={formStartDate}
-                              className="px-4 py-3 bg-white border border-[#E5E0D8] rounded-xl outline-none focus:border-[#F97316] text-[#2A2A2A] font-medium [color-scheme:light]"
+                              className="px-4 py-3 bg-white border border-[#e5e0d8] rounded-xl outline-none focus:border-[#f97316] text-[#2a2a2a] font-medium [color-scheme:light]"
                            />
                         </div>
                      </div>
 
                      {/* Subject Selection */}
                      <div className="flex flex-col gap-2">
-                        <label className="text-sm font-bold text-[#2A2A2A]">Link Subject</label>
+                        <label className="text-sm font-bold text-[#2a2a2a]">Link Subject</label>
                         <div className="flex flex-wrap gap-2 items-center">
                            {subjects.map(subject => (
                               <button
@@ -415,7 +415,7 @@ export default function CalendarPage() {
                                   px-3 py-1.5 rounded-lg text-sm font-bold border transition-all flex items-center gap-2
                                   ${taskSubject === subject.name 
                                     ? 'border-transparent text-white shadow-md ' + subject.color 
-                                    : 'border-[#E5E0D8] text-[#666666] bg-white hover:bg-[#F3EFE9]'}
+                                    : 'border-[#e5e0d8] text-[#666666] bg-white hover:bg-[#f3efe9]'}
                                 `}
                               >
                                  {taskSubject === subject.name && <Target className="w-3.5 h-3.5" />}
@@ -425,27 +425,27 @@ export default function CalendarPage() {
                            
                            {/* Dynamic Subject Creation */}
                            {isAddingSubject ? (
-                              <div className="flex items-center gap-2 bg-[#FEE2E2] p-1 pl-3 rounded-lg border border-[#F97316]/30">
+                              <div className="flex items-center gap-2 bg-[#fee2e2] p-1 pl-3 rounded-lg border border-[#f97316]/30">
                                  <input 
                                     type="text"
                                     value={newSubjectName}
                                     onChange={e => setNewSubjectName(e.target.value)}
                                     placeholder="Subject name..."
-                                    className="bg-transparent text-sm font-bold text-[#8B5A2B] outline-none w-28"
+                                    className="bg-transparent text-sm font-bold text-[#8b5a2b] outline-none w-28"
                                     autoFocus
                                     onKeyDown={(e) => e.key === 'Enter' && handleAddSubject()}
                                  />
-                                 <button onClick={handleAddSubject} className="p-1 bg-[#F97316] rounded text-white hover:bg-[#EA580C] transition">
+                                 <button onClick={handleAddSubject} className="p-1 bg-[#f97316] rounded text-white hover:bg-[#ea580c] transition">
                                     <Plus className="w-3.5 h-3.5" />
                                  </button>
-                                 <button onClick={() => setIsAddingSubject(false)} className="p-1 hover:bg-[#F97316]/20 rounded text-[#F97316]">
+                                 <button onClick={() => setIsAddingSubject(false)} className="p-1 hover:bg-[#f97316]/20 rounded text-[#f97316]">
                                     <X className="w-3.5 h-3.5" />
                                  </button>
                               </div>
                            ) : (
                               <button 
                                 onClick={() => setIsAddingSubject(true)}
-                                className="px-3 py-1.5 rounded-lg text-sm font-bold border border-dashed border-[#D1C8B8] text-[#666666] bg-white flex items-center gap-1 hover:bg-[#F3EFE9] transition-colors"
+                                className="px-3 py-1.5 rounded-lg text-sm font-bold border border-dashed border-[#d1c8b8] text-[#666666] bg-white flex items-center gap-1 hover:bg-[#f3efe9] transition-colors"
                               >
                                  <Plus className="w-3.5 h-3.5" /> New Subject
                               </button>
@@ -454,21 +454,21 @@ export default function CalendarPage() {
                      </div>
 
                      {/* Goals Configurator */}
-                     <div className="flex flex-col gap-3 mt-2 border-t border-[#E5E0D8] pt-6">
+                     <div className="flex flex-col gap-3 mt-2 border-t border-[#e5e0d8] pt-6">
                         <div className="flex items-center justify-between">
-                           <label className="text-sm font-bold text-[#2A2A2A]">Goals & Targets</label>
+                           <label className="text-sm font-bold text-[#2a2a2a]">Goals & Targets</label>
                            
                            {/* Text / List Toggle */}
-                           <div className="flex bg-[#F3EFE9] p-1 rounded-lg border border-[#E5E0D8]">
+                           <div className="flex bg-[#f3efe9] p-1 rounded-lg border border-[#e5e0d8]">
                               <button 
                                  onClick={() => setGoalsMode('text')}
-                                 className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-md transition-all ${goalsMode === 'text' ? 'bg-white text-[#2A2A2A] shadow-sm border border-[#D1C8B8]' : 'text-[#666666] hover:text-[#2A2A2A]'}`}
+                                 className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-md transition-all ${goalsMode === 'text' ? 'bg-white text-[#2a2a2a] shadow-sm border border-[#d1c8b8]' : 'text-[#666666] hover:text-[#2a2a2a]'}`}
                               >
                                  <AlignLeft className="w-3.5 h-3.5" /> Text Block
                               </button>
                               <button 
                                  onClick={() => setGoalsMode('list')}
-                                 className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-md transition-all ${goalsMode === 'list' ? 'bg-white text-[#2A2A2A] shadow-sm border border-[#D1C8B8]' : 'text-[#666666] hover:text-[#2A2A2A]'}`}
+                                 className={`flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-md transition-all ${goalsMode === 'list' ? 'bg-white text-[#2a2a2a] shadow-sm border border-[#d1c8b8]' : 'text-[#666666] hover:text-[#2a2a2a]'}`}
                               >
                                  <ListTodo className="w-3.5 h-3.5" /> Checklists
                               </button>
@@ -481,13 +481,13 @@ export default function CalendarPage() {
                               onChange={(e) => setGoalsText(e.target.value)}
                               placeholder="Write your long-form goals here..."
                               rows={4}
-                              className="px-4 py-3 bg-white border border-[#E5E0D8] rounded-xl outline-none focus:border-[#F97316] transition-colors text-[#2A2A2A] resize-none"
+                              className="px-4 py-3 bg-white border border-[#e5e0d8] rounded-xl outline-none focus:border-[#f97316] transition-colors text-[#2a2a2a] resize-none"
                            />
                         ) : (
                            <div className="flex flex-col gap-2">
                               {goalsList.map((goal, idx) => (
                                  <div key={goal.id} className="flex items-center gap-2">
-                                    <div className="w-5 h-5 rounded-full border-2 border-[#D1C8B8] flex items-center justify-center bg-transparent"></div>
+                                    <div className="w-5 h-5 rounded-full border-2 border-[#d1c8b8] flex items-center justify-center bg-transparent"></div>
                                     <input 
                                        type="text" 
                                        value={goal.text}
@@ -499,14 +499,14 @@ export default function CalendarPage() {
                                              handleAddGoalItem();
                                           }
                                        }}
-                                       className="flex-1 px-3 py-2 bg-transparent border-b border-[#E5E0D8] outline-none focus:border-[#F97316] transition-colors text-sm text-[#2A2A2A]"
+                                       className="flex-1 px-3 py-2 bg-transparent border-b border-[#e5e0d8] outline-none focus:border-[#f97316] transition-colors text-sm text-[#2a2a2a]"
                                     />
-                                    <button onClick={() => removeGoalItem(goal.id)} className="p-2 text-[#D1C8B8] hover:text-[#EF4444] transition-colors">
+                                    <button onClick={() => removeGoalItem(goal.id)} className="p-2 text-[#d1c8b8] hover:text-[#ef4444] transition-colors">
                                        <Trash2 className="w-4 h-4" />
                                     </button>
                                  </div>
                               ))}
-                              <button onClick={handleAddGoalItem} className="mt-2 text-sm font-bold text-[#F97316] flex items-center gap-1 hover:underline w-max">
+                              <button onClick={handleAddGoalItem} className="mt-2 text-sm font-bold text-[#f97316] flex items-center gap-1 hover:underline w-max">
                                 <Plus className="w-4 h-4" /> Add another item
                               </button>
                            </div>
@@ -515,14 +515,14 @@ export default function CalendarPage() {
                   </div>
 
                   {/* Modal Footer */}
-                  <div className="p-6 border-t border-[#E5E0D8] bg-[#F3EFE9] flex justify-end gap-3">
-                     <button onClick={closePlannerModal} className="px-5 py-2.5 rounded-xl text-sm font-bold text-[#666666] hover:bg-white border border-transparent hover:border-[#D1C8B8] transition-colors">
+                  <div className="p-6 border-t border-[#e5e0d8] bg-[#f3efe9] flex justify-end gap-3">
+                     <button onClick={closePlannerModal} className="px-5 py-2.5 rounded-xl text-sm font-bold text-[#666666] hover:bg-white border border-transparent hover:border-[#d1c8b8] transition-colors">
                         Cancel
                      </button>
                      <button 
                         onClick={saveTask} 
                         disabled={!taskTitle.trim()}
-                        className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md shadow-[#F97316]/20 border border-[#EA580C]"
+                        className="flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-bold text-white bg-[#f97316] hover:bg-[#ea580c] disabled:opacity-50 disabled:cursor-not-allowed transition-all shadow-md shadow-[#f97316]/20 border border-[#ea580c]"
                      >
                         <Target className="w-4 h-4" /> Map to Calendar
                      </button>

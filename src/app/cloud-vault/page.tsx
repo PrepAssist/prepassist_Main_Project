@@ -30,15 +30,15 @@ const ExtractionProgress = ({ jobId }: { jobId: string }) => {
    }, [jobId]);
    
    return (
-      <div className="w-full mt-4 bg-[#F9F7F4] p-4 rounded-xl border border-[#E5E0D8]">
+      <div className="w-full mt-4 bg-[#f9f7f4] p-4 rounded-xl border border-[#e5e0d8]">
          <div className="flex justify-between items-center mb-2">
-            <span className="text-xs font-bold text-[#F97316] uppercase flex items-center gap-2">
+            <span className="text-xs font-bold text-[#f97316] uppercase flex items-center gap-2">
                <Loader2 className="w-3 h-3 animate-spin" /> {status}
             </span>
-            <span className="text-xs font-bold text-[#8B5A2B]">{progress}%</span>
+            <span className="text-xs font-bold text-[#8b5a2b]">{progress}%</span>
          </div>
-         <div className="w-full bg-[#E5E0D8] rounded-full h-1.5 overflow-hidden">
-            <div className="bg-[#F97316] h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${progress}%` }} />
+         <div className="w-full bg-[#e5e0d8] rounded-full h-1.5 overflow-hidden">
+            <div className="bg-[#f97316] h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${progress}%` }} />
          </div>
       </div>
    );
@@ -204,7 +204,7 @@ export default function CloudVaultManager() {
    );
 
    return (
-      <div className="min-h-screen bg-[#FDFCFB] text-slate-800 font-sans pb-24 selection:bg-indigo-500/20">
+      <div className="min-h-screen bg-[#fdfcfb] text-slate-800 font-sans pb-24 selection:bg-indigo-500/20">
          
          {/* Hero Header Area */}
          <div className="bg-white border-b border-slate-200">

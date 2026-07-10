@@ -158,7 +158,7 @@ export default function CloudVaultManager() {
    );
 
    return (
-      <div className="min-h-screen bg-[#FDFCFB] text-slate-800 font-sans pb-24 selection:bg-indigo-500/20">
+      <div className="min-h-screen bg-[#fdfcfb] text-slate-800 font-sans pb-24 selection:bg-indigo-500/20">
          
          {/* Hero Header Area */}
          <div className="bg-white border-b border-slate-200">
