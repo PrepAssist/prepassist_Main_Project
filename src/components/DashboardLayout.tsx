@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect } from "react";
-import { LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, Menu, ShieldAlert } from "lucide-react";
+import { LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, Menu, ShieldAlert, GraduationCap } from "lucide-react";
 import { useAuth } from "@/lib/useAuth";
 import { auth, db } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
@@ -153,6 +153,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="flex-1 overflow-y-auto py-8 px-6 space-y-1 custom-scrollbar">
            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-white/30 px-4 mb-4 mt-2">Core Ecosystem</div>
            <NavLink href="/dashboard" icon={LayoutDashboard} label="Dashboard Hub" />
+           <NavLink href="/courses" icon={GraduationCap} label="Courses" />
            <NavLink href="/calendar" icon={CalendarDays} label="Study Calendar" />
            <NavLink href="/ai-mentor" icon={Bot} label="AI Mentor" />
            <NavLink href="/account/billing" icon={CreditCard} label="Billing & Plans" />
