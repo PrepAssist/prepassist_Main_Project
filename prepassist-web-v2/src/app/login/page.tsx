@@ -112,6 +112,17 @@ export default function LoginPage() {
            return setMessage({ text: "Passwords do not match.", type: "error" });
         }
 
+        if (fullName.trim().length < 2) {
+           setLoading(false);
+           return setMessage({ text: "Please enter a valid full name.", type: "error" });
+        }
+
+        const phoneClean = phoneNumber.trim().replace(/\D/g, "");
+        if (phoneClean.length !== 10) {
+           setLoading(false);
+           return setMessage({ text: "Please enter a valid 10-digit phone number.", type: "error" });
+        }
+
         const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#])[A-Za-z\d@$!%*?&#]{8,}$/;
         if (!passwordRegex.test(password)) {
            setLoading(false);
@@ -378,7 +389,7 @@ export default function LoginPage() {
                      <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-2 ml-1">Full Name</label>
                      <div className="relative">
                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"><User className="h-4 w-4 text-white/30" /></div>
-                       <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} className="w-full pl-11 pr-4 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="Shruti Sharma" required={!isLogin} />
+                       <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={50} className="w-full pl-11 pr-4 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="Shruti Sharma" required={!isLogin} />
                      </div>
                    </div>
 
@@ -388,14 +399,14 @@ export default function LoginPage() {
                        <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-2 ml-1">Phone</label>
                        <div className="relative">
                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><Phone className="h-4 w-4 text-white/30" /></div>
-                         <input type="tel" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} className="w-full pl-10 pr-3 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="+91 99999" required={!isLogin} />
+                         <input type="tel" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value.replace(/\\D/g, '').slice(0, 10))} maxLength={10} className="w-full pl-10 pr-3 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="9999999999" required={!isLogin} />
                        </div>
                      </div>
                      <div>
                        <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-2 ml-1">City</label>
                        <div className="relative">
                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none"><MapPin className="h-4 w-4 text-white/30" /></div>
-                         <input type="text" value={city} onChange={(e) => setCity(e.target.value)} className="w-full pl-10 pr-3 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="New Delhi" required={!isLogin} />
+                         <input type="text" value={city} onChange={(e) => setCity(e.target.value)} maxLength={50} className="w-full pl-10 pr-3 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="New Delhi" required={!isLogin} />
                        </div>
                      </div>
                    </div>
