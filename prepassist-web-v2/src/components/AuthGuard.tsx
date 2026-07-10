@@ -79,7 +79,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         }
       } else {
         if (user) {
-           if (!user.emailVerified && !isPublic && !normalizedPathname.startsWith("/verify-email") && !normalizedPathname.startsWith("/auth/action")) {
+           const isAdmin = isAdminEmail(user.email);
+           if (!user.emailVerified && !isAdmin && !isPublic && !normalizedPathname.startsWith("/verify-email") && !normalizedPathname.startsWith("/auth/action")) {
                router.push("/verify-email");
                setIsAuthenticated(false);
            } else {
