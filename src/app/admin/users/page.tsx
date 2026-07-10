@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Users, X, Database, Shield, ShieldAlert, CreditCard, Save, Settings } from "lucide-react";
+import { Users, X, Database, Shield, ShieldAlert, CreditCard, Save, Settings, Search } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 
@@ -25,6 +25,12 @@ export default function UserManagementCMS() {
    const [tempRole, setTempRole] = useState<"admin" | "user" | "banned">("user");
    const [tempTier, setTempTier] = useState<"free" | "pro" | "ultimate">("free");
    const [tempCloudNotes, setTempCloudNotes] = useState<boolean>(false);
+   const [searchQuery, setSearchQuery] = useState("");
+
+   const filteredUsers = users.filter((u) => 
+      u.email.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      u.id.toLowerCase().includes(searchQuery.toLowerCase())
+   );
 
    const fetchUsers = async () => {
       setIsLoading(true);
@@ -90,12 +96,26 @@ export default function UserManagementCMS() {
                </h1>
             </div>
             
-            <button 
-               onClick={fetchUsers}
-               className="bg-white/5 hover:bg-white/10 text-white/70 px-6 py-3 rounded-xl font-bold text-sm transition border border-white/10 hidden md:block"
-            >
-               Sync Engine
-            </button>
+            <div className="flex items-center gap-4 w-full md:w-auto mt-4 md:mt-0">
+               <div className="relative flex-1 md:w-64">
+                  <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                     <Search className="h-4 w-4 text-slate-400" />
+                  </div>
+                  <input
+                     type="text"
+                     placeholder="Search users..."
+                     value={searchQuery}
+                     onChange={(e) => setSearchQuery(e.target.value)}
+                     className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all shadow-sm"
+                  />
+               </div>
+               <button 
+                  onClick={fetchUsers}
+                  className="bg-white/5 hover:bg-white/10 text-white/70 px-6 py-3 rounded-xl font-bold text-sm transition border border-white/10 hidden md:block whitespace-nowrap"
+               >
+                  Sync Engine
+               </button>
+            </div>
          </div>
 
          {/* Native Dashboard Table Layout */}
@@ -114,10 +134,10 @@ export default function UserManagementCMS() {
                   <tbody>
                      {isLoading ? (
                         <tr><td colSpan={5} className="text-center py-12 text-black font-bold uppercase tracking-widest">Querying Firebase Arrays...</td></tr>
-                     ) : users.length === 0 ? (
-                        <tr><td colSpan={5} className="text-center py-12 text-black font-bold uppercase tracking-widest">Zero Users Authenticated Natively</td></tr>
+                     ) : filteredUsers.length === 0 ? (
+                        <tr><td colSpan={5} className="text-center py-12 text-black font-bold uppercase tracking-widest">No Users Found</td></tr>
                      ) : (
-                        users.map((u, i) => (
+                        filteredUsers.map((u, i) => (
                            <motion.tr 
                               initial={{ opacity: 0, y: 10 }}
                               animate={{ opacity: 1, y: 0 }}

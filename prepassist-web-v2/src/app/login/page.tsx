@@ -219,9 +219,7 @@ export default function LoginPage() {
     setLoading(true);
     setMessage({ text: "", type: "" });
     try {
-      await sendPasswordResetEmail(auth, email, {
-         url: `${window.location.origin}/login`
-      });
+      await sendPasswordResetEmail(auth, email);
       setMessage({ text: "Information received. If the email is registered, a password reset link has been dispatched.", type: "success" });
     } catch (error: any) {
       setMessage({ text: error.message, type: "error" });
