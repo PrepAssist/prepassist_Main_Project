@@ -94,7 +94,7 @@ export default function DailyNewsUserPanel() {
 
 
   return (
-    <div className="min-h-screen bg-[#FDFCFB] text-slate-800 font-sans overflow-x-hidden selection:bg-indigo-500/20">
+    <div className="min-h-screen bg-[#fdfcfb] text-slate-800 font-sans overflow-x-hidden selection:bg-indigo-500/20">
        
        <div className="relative max-w-7xl mx-auto px-6 py-8 lg:py-12 flex flex-col gap-8">
           

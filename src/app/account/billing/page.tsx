@@ -103,7 +103,7 @@ function AccountBillingContent() {
                  await onSuccess();
              },
              prefill: { email: userEmail || '', contact: '' },
-             theme: { color: '#6366F1' },
+             theme: { color: '#6366f1' },
              modal: {
                  ondismiss: () => {
                      setIsProcessing(false);

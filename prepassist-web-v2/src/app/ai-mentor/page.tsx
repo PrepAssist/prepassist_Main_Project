@@ -581,7 +581,7 @@ export default function AIMentorPage() {
    );
 
    return (
-      <div className="flex flex-col h-screen bg-[#FDFCFB] text-slate-800 font-sans selection:bg-indigo-500/20 overflow-hidden relative">
+      <div className="flex flex-col h-screen bg-[#fdfcfb] text-slate-800 font-sans selection:bg-indigo-500/20 overflow-hidden relative">
          
          {/* Top Header */}
          <header className="bg-white border-b border-slate-200 px-6 py-4 shrink-0 shadow-sm z-10 flex items-center justify-between">
@@ -606,7 +606,7 @@ export default function AIMentorPage() {
          </header>
 
          {/* Responsive Split Screen Workspace */}
-         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden bg-[#FDFCFB]">
+         <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-y-auto lg:overflow-hidden bg-[#fdfcfb]">
             
             {/* Left Panel: Study Analytics & Dashboard */}
             <div className="flex-1 lg:max-h-full lg:overflow-y-auto p-4 md:p-6 lg:p-8 flex flex-col gap-6 custom-scrollbar">
@@ -885,16 +885,16 @@ export default function AIMentorPage() {
                      <svg viewBox="0 0 500 220" className="w-full h-auto z-10 relative">
                         <defs>
                            <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="0%" stopColor="#4F46E5" />
-                              <stop offset="100%" stopColor="#818CF8" />
+                              <stop offset="0%" stopColor="#4f46e5" />
+                              <stop offset="100%" stopColor="#818cf8" />
                            </linearGradient>
                         </defs>
 
                         {/* Chart Grid Lines */}
-                        <line x1="40" y1="30" x2="480" y2="30" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" />
-                        <line x1="40" y1="80" x2="480" y2="80" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" />
-                        <line x1="40" y1="130" x2="480" y2="130" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="4 4" />
-                        <line x1="40" y1="180" x2="480" y2="180" stroke="#CBD5E1" strokeWidth="1" />
+                        <line x1="40" y1="30" x2="480" y2="30" stroke="#e2e8f0" strokeWidth="1" strokeDasharray="4 4" />
+                        <line x1="40" y1="80" x2="480" y2="80" stroke="#e2e8f0" strokeWidth="1" strokeDasharray="4 4" />
+                        <line x1="40" y1="130" x2="480" y2="130" stroke="#e2e8f0" strokeWidth="1" strokeDasharray="4 4" />
+                        <line x1="40" y1="180" x2="480" y2="180" stroke="#cbd5e1" strokeWidth="1" />
 
                         {/* Y-Axis scale label */}
                         <text x="30" y="34" textAnchor="end" className="text-[9px] font-bold fill-slate-400">

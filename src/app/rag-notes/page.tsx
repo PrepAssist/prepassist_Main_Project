@@ -179,7 +179,7 @@ export default function RAGNotesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FDFCFB] text-slate-900 p-6 md:p-12 font-serif overflow-x-hidden selection:bg-indigo-500/30">
+    <div className="min-h-screen bg-[#fdfcfb] text-slate-900 p-6 md:p-12 font-serif overflow-x-hidden selection:bg-indigo-500/30">
 
       {/* Insufficient Credits Banner */}
       <AnimatePresence>
@@ -204,7 +204,7 @@ export default function RAGNotesPage() {
                 <Link href="/pricing" className="px-5 py-2 bg-[#323232] hover:bg-[#3d3d3d] text-white/80 text-sm font-semibold rounded-xl transition-colors shadow-sm">
                    See Plans
                 </Link>
-                <Link href="/pricing" className="px-5 py-2 bg-[#0078D4] hover:bg-[#0078D4]/90 text-white text-sm font-semibold rounded-xl transition-colors shadow-sm tracking-wide">
+                <Link href="/pricing" className="px-5 py-2 bg-[#0078d4] hover:bg-[#0078d4]/90 text-white text-sm font-semibold rounded-xl transition-colors shadow-sm tracking-wide">
                    Purchase Credits
                 </Link>
              </div>
