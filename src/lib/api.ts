@@ -1,7 +1,7 @@
 import { getAuth } from "firebase/auth";
 import { app } from "./firebase";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://");
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://").replace(/\/$/, "");
 
 export async function uploadDocumentAPI(file: File) {
     const auth = getAuth(app);
