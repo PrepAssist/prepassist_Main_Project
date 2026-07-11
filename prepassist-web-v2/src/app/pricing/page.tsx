@@ -23,6 +23,7 @@ function PricingContent() {
   const [authLoaded, setAuthLoaded] = useState(false);
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
   const [unlockedTier, setUnlockedTier] = useState<'pro' | 'ultimate' | null>(null);
+  const [userHasCloudVault, setUserHasCloudVault] = useState(false);
   
   const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
@@ -57,6 +58,7 @@ function PricingContent() {
                  
                  currentTierRef.current = newTier;
                  setCurrentTier(newTier);
+                 setUserHasCloudVault(!!data.hasCloudNotes);
                  isFirstSnapshot = false;
               }
            });
@@ -417,7 +419,7 @@ function PricingContent() {
                   <span className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-br from-sky-400 to-indigo-400">₹199</span>
                </div>
                <button onClick={handleBuyCloudNotes} disabled={isProcessing} className="w-full py-4 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl shadow-lg transition-all disabled:opacity-50">
-                  {isProcessing ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : 'Unlock Cloud Vault'}
+                  {isProcessing ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : (userHasCloudVault ? 'Extend Cloud Vault (+1GB)' : 'Unlock Cloud Vault')}
                </button>
             </div>
          </div>

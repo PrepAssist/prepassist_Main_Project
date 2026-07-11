@@ -150,6 +150,11 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
 export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[]) => void): (() => void) => {
   const q = query(collection(db, "cloud_notes"), where("userId", "==", userId));
   const unsubscribe = onSnapshot(q, (snap: any) => {
+    // Prevent rendering "Silo is Empty" if we only have an empty local cache
+    if (snap.metadata.fromCache && snap.empty) {
+       return;
+    }
+
     const existing: CloudNote[] = [];
     snap.forEach((doc: any) => {
       existing.push(doc.data() as CloudNote);

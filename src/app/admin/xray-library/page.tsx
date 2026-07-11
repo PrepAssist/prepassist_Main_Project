@@ -148,7 +148,7 @@ export default function XRayLibraryCommander() {
 
                  // Trigger Python Backend Worker
                  try {
-                     const triggerRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL }/admin/xray-ingest-job", {
+                     const triggerRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/admin/xray-ingest-job`, {
                          method: "POST",
                          headers: {
                              "Content-Type": "application/json",

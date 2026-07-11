@@ -14,7 +14,7 @@ import {
   CloudNote, fetchCloudNotes, subscribeCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
-import { deductCredit } from "@/lib/credits";
+import { deductCredit, fetchUserProfile } from "@/lib/credits";
 import { db } from "@/lib/firebase";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
@@ -219,11 +219,12 @@ export default function NotesTracker() {
   const [customOptional, setCustomOptional] = useState("");
   
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
-  const [isAddCoreModalOpen, setIsAddCoreModalOpen] = useState(false);
-  const [newCoreSubject, setNewCoreSubject] = useState("");
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
+   const [isAddCoreModalOpen, setIsAddCoreModalOpen] = useState(false);
+   const [newCoreSubject, setNewCoreSubject] = useState("");
+   const [isAuthLoading, setIsAuthLoading] = useState(true);
+   const [hasAccess, setHasAccess] = useState<boolean>(true);
 
-  // New States for AI PDF Split
+   // New States for AI PDF Split
   const [isPdfExtractSplitModalOpen, setIsPdfExtractSplitModalOpen] = useState(false);
   const [extractedSubjectsAlert, setExtractedSubjectsAlert] = useState<string[] | null>(null);
   const [pdfSplitFile, setPdfSplitFile] = useState<File | null>(null);
@@ -243,6 +244,17 @@ export default function NotesTracker() {
         const user = await getCurrentUser();
         if (user) {
            setUserId(user.uid);
+           try {
+             const profile = await fetchUserProfile(user.uid);
+             const userTier = (profile.tier || 'free').toLowerCase();
+             let granted = false;
+             if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate' || profile.isUnlimitedStorage) {
+                 granted = true;
+             }
+             setHasAccess(granted);
+           } catch (e) {
+             console.error("Failed to fetch user access tier", e);
+           }
         } else {
            setUserId("local_guest_tracker");
         }
@@ -792,7 +804,22 @@ export default function NotesTracker() {
        <div className="max-w-4xl mx-auto px-6 pt-12">
           
           <AnimatePresence mode="wait">
-          {!activeSubject ? (
+          {!hasAccess ? (
+             <motion.div key="locked" initial={{opacity:0, y:10}} animate={{opacity:1, y:0}} exit={{opacity:0, y:-10}} className="pt-20">
+                <div className="w-full p-16 border-2 border-slate-200 border-dashed rounded-3xl flex flex-col items-center justify-center transition-all bg-gradient-to-br from-slate-50 to-indigo-50/10 min-h-[400px] shadow-sm relative overflow-hidden text-center">
+                   <div className="absolute top-0 w-full h-1 bg-gradient-to-r from-red-500 to-orange-400"></div>
+                   <div className="p-5 bg-white rounded-full mb-6 shadow-sm border border-slate-200">
+                      <UploadCloud className="w-10 h-10 text-slate-400" />
+                   </div>
+                   <h3 className="text-3xl font-black text-slate-800 mb-4 tracking-tight">Cloud Vault Locked</h3>
+                   <p className="text-slate-500 font-medium text-base mb-8 max-w-md">Free tier accounts do not receive Cloud Vault access. Unlock the Vault to strictly store your documents, PDFs, and notes natively in Firebase.</p>
+                   
+                   <Link href="/pricing" className="px-8 py-3.5 bg-indigo-600 border border-indigo-700 text-white font-bold text-sm rounded-xl hover:bg-indigo-700 transition-all shadow-sm">
+                      Unlock 1GB Storage Vault for ₹199
+                   </Link>
+                </div>
+             </motion.div>
+          ) : !activeSubject ? (
              // --- GRID VIEW ---
              <motion.div key="grid" initial={{opacity:0, y:10}} animate={{opacity:1, y:0}} exit={{opacity:0, y:-10}}>
                 <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-8 gap-4">

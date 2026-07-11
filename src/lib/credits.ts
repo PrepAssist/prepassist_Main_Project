@@ -7,6 +7,9 @@ export interface UserSubscriptionProfile {
   credits: number;
   tier: 'free' | 'starter' | 'pro' | 'ultimate';
   hasCloudNotes?: boolean;
+  storageLimitBytes?: number;
+  storageUsedBytes?: number;
+  isUnlimitedStorage?: boolean;
   createdAt?: unknown;
 }
 
@@ -84,7 +87,8 @@ export const unlockCloudVault = async (userId: string): Promise<void> => {
    if (!userId) throw new Error("No User ID");
    const ref = doc(db, "users", userId);
    await updateDoc(ref, {
-      hasCloudNotes: true
+      hasCloudNotes: true,
+      storageLimitBytes: increment(1024 * 1024 * 1024)
    });
 };
 
