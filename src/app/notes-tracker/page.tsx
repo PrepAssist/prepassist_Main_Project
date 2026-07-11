@@ -10,7 +10,7 @@ import rehypeRaw from 'rehype-raw';
 import { normalizeToHTML } from '@/lib/normalize-content';
 
 import { getCurrentUser } from "@/lib/auth";
-import { uploadDocumentAPI } from "@/lib/api";
+import { uploadDocumentAPI, getApiUrl } from "@/lib/api";
 import { 
   CloudNote, fetchCloudNotes, subscribeCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
@@ -605,7 +605,7 @@ export default function NotesTracker() {
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://").replace(/\/+$/, "");
+        const apiUrl = getApiUrl("");
         fetch(`${apiUrl}/api/extract/advanced/pdf`, {
             method: "POST",
             body: formData,
@@ -672,7 +672,7 @@ export default function NotesTracker() {
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://").replace(/\/+$/, "");
+        const apiUrl = getApiUrl("");
         fetch(`${apiUrl}/api/extract/advanced/docx`, {
             method: "POST",
             body: formData,
@@ -760,7 +760,7 @@ export default function NotesTracker() {
         formData.append("job_id", splitJobId);
 
         abortControllerRef.current = new AbortController();
-        const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://").replace(/\/+$/, "");
+        const apiUrl = getApiUrl("");
         let response: Response;
         try {
            response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
