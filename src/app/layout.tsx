@@ -25,13 +25,13 @@ export default function RootLayout({
           src="https://www.googletagmanager.com/gtag/js?id=G-7SK33BJQWG"
         />
         <Script id="google-analytics" strategy="afterInteractive">
-          {\`
+          {`
             window.dataLayer = window.dataLayer || [];
             function gtag(){dataLayer.push(arguments);}
             gtag('js', new Date());
 
             gtag('config', 'G-7SK33BJQWG');
-          \`}
+          `}
         </Script>
       </head>
       <body className="min-h-full flex flex-col bg-[#020617] text-white font-sans">
