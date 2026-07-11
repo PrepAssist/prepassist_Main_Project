@@ -236,6 +236,7 @@ export default function NotesTracker() {
   const [sourceUrl, setSourceUrl] = useState("");
   const [activeFile, setActiveFile] = useState<File | null>(null);
   const [cameraImage, setCameraImage] = useState<string | null>(null);
+  const [extractionProgress, setExtractionProgress] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [savingStatus, setSavingStatus] = useState("");
   const [isMerging, setIsMerging] = useState(false);
@@ -594,35 +595,15 @@ export default function NotesTracker() {
 
      try {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        const tempNoteId = `temp_${Date.now()}`;
-        
-        const notePayload: CloudNote = {
-           id: tempNoteId,
-           userId: userId,
-           title: `[Extracting] ${activeFile.name}`,
-           subject: activeSubject || "Processing",
-           categoryType: "core",
-           type: 'file',
-           content: "AI is analyzing this document...",
-           isExtracting: true,
-           jobId: jobId,
-           createdAt: Date.now()
-        };
-        await saveCloudNote(notePayload);
-        setNotes(prev => [notePayload, ...prev]);
-        
-        setIsEditorOpen(false);
-        setNoteTitle(""); setNoteContent(""); setSourceUrl(""); setNoteTags("");
-        // Keep activeFile temporarily just for upload, but modal is closed
         
         // 1. Upload to Firebase Storage
         const { documentId } = await uploadDocumentAPI(activeFile);
         
-        // 2. Trigger Backend Extraction (without waiting)
+        // 2. Start Background Job
         const formData = new FormData();
         formData.append("pdf", activeFile);
         formData.append("job_id", jobId);
-        formData.append("note_id", tempNoteId);
+        formData.append("note_id", "");
         
         const apiUrl = process.env.NEXT_PUBLIC_API_URL ;
         fetch(`${apiUrl}/api/extract/advanced/pdf`, {
@@ -630,11 +611,31 @@ export default function NotesTracker() {
             body: formData,
         }).catch(err => console.error("Background extraction failed:", err));
         
-        setActiveFile(null);
+        // Wait for extraction to complete via Firestore snapshot
+        const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+            if (docSnap.exists()) {
+                const data = docSnap.data();
+                setSavingStatus(data.status || "Extracting...");
+                setExtractionProgress(data.progress || 0);
+                if (data.state === "Completed") {
+                    if (data.extracted_text) {
+                        setNoteContent(data.extracted_text);
+                    }
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
+                    unsubscribe();
+                } else if (data.state === "Failed") {
+                    alert("Extraction Failed: " + data.status);
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
+                    unsubscribe();
+                }
+            }
+        });
      } catch (err: any) {
         alert("PDF Extraction Failed: " + err.message);
-     } finally {
         setIsProcessing(false);
+        setExtractionProgress(0);
      }
   };
 
@@ -661,34 +662,15 @@ export default function NotesTracker() {
 
      try {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        const tempNoteId = `temp_${Date.now()}`;
-        
-        const notePayload = {
-           id: tempNoteId,
-           userId: userId,
-           title: `[Extracting] ${activeFile.name}`,
-           subject: activeSubject || "Processing",
-           categoryType: "core",
-           type: 'file',
-           content: "AI is analyzing this document...",
-           isExtracting: true,
-           jobId: jobId,
-           createdAt: Date.now()
-        };
-        await saveCloudNote(notePayload);
-        setNotes(prev => [notePayload, ...prev]);
-        
-        setIsEditorOpen(false);
-        setNoteTitle(""); setNoteContent(""); setSourceUrl(""); setNoteTags("");
         
         // 1. Upload to Firebase Storage
         const { documentId } = await uploadDocumentAPI(activeFile);
         
-        // 2. Trigger Backend Extraction (without waiting)
+        // 2. Start Background Job
         const formData = new FormData();
         formData.append("document", activeFile);
         formData.append("job_id", jobId);
-        formData.append("note_id", tempNoteId);
+        formData.append("note_id", "");
         
         const apiUrl = process.env.NEXT_PUBLIC_API_URL ;
         fetch(`${apiUrl}/api/extract/advanced/docx`, {
@@ -696,11 +678,31 @@ export default function NotesTracker() {
             body: formData,
         }).catch(err => console.error("Background extraction failed:", err));
         
-        setActiveFile(null);
+        // Wait for extraction to complete via Firestore snapshot
+        const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+            if (docSnap.exists()) {
+                const data = docSnap.data();
+                setSavingStatus(data.status || "Extracting...");
+                setExtractionProgress(data.progress || 0);
+                if (data.state === "Completed") {
+                    if (data.extracted_text) {
+                        setNoteContent(data.extracted_text);
+                    }
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
+                    unsubscribe();
+                } else if (data.state === "Failed") {
+                    alert("Extraction Failed: " + data.status);
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
+                    unsubscribe();
+                }
+            }
+        });
      } catch (err: any) {
         alert("DOCX Extraction Failed: " + err.message);
-     } finally {
         setIsProcessing(false);
+        setExtractionProgress(0);
      }
   };
 
@@ -1038,7 +1040,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
-                                  {note.type === 'file' && !note.isExtracting ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
+                                  {note.type === 'file' && !note.isExtracting ? (note.content && note.content.length > 5 ? note.content.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim() : "Native file payload attached safely retaining original bytes entirely.") : note.content?.replace(/<[^>]*>?/gm, '')}
                                </p>
                                
                                {note.isExtracting && note.jobId && (
@@ -1247,22 +1249,27 @@ export default function NotesTracker() {
                                   </div>
                                   {activeFile?.name.toLowerCase().endsWith('.docx') || activeFile?.name.toLowerCase().endsWith('.doc') ? (
                                     <button onClick={extractDOCXContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
-                                       {isProcessing && savingStatus.includes("Structural Analysis") ? (
-                                           <><Loader2 className="animate-spin w-6 h-6"/> Extracting...</>
+                                       {isProcessing ? (
+                                           <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
                                        ) : (
                                            <><Wand2 className="w-6 h-6"/> Extract DOCX</>
                                        )}
                                     </button>
                                   ) : (
                                     <button onClick={extractPDFContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
-                                       {isProcessing && savingStatus.includes("Structural Analysis") ? (
-                                           <><Loader2 className="animate-spin w-6 h-6"/> Extracting...</>
+                                       {isProcessing ? (
+                                           <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
                                        ) : (
                                            <><FileText className="w-6 h-6 text-[#2e4a35]"/> Extract Content</>
                                        )}
                                     </button>
                                   )}
                                </div>
+                               {isProcessing && (
+                                   <div className="w-full bg-[#f3efe9] rounded-full h-1.5 overflow-hidden mb-4">
+                                       <div className="bg-[#f97316] h-1.5 rounded-full transition-all duration-300 ease-out" style={{ width: `${extractionProgress}%` }} />
+                                   </div>
+                               )}
                                <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#fdfcfb] border border-[#e5e0d8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#f97316]/50" />
                             </div>
                          )}
@@ -1345,7 +1352,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim()}
+                                  {note.type === 'file' ? (note.content && note.content.length > 5 ? note.content.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim() : "Native file payload attached safely retaining original bytes entirely.") : note.content?.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim()}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#e5e0d8] pt-4 mt-auto">
@@ -1584,6 +1591,12 @@ export default function NotesTracker() {
                    </div>
 
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#fdfcfb]">
+                      {viewingNote.isExtracting && viewingNote.jobId && (
+                         <div className="mb-8 w-full">
+                            <ExtractionProgress jobId={viewingNote.jobId} />
+                         </div>
+                      )}
+                      
                       <div
                          className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2a2a2a] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2a2a2a] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2a2a2a] [&_h4]:text-lg [&_h4]:font-black [&_h4]:mb-3 [&_h4]:text-[#2a2a2a] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2a2a2a] [&_hr]:my-6 [&_hr]:border-orange-200"
                          dangerouslySetInnerHTML={{ __html: normalizeToHTML(viewingNote.content) }}

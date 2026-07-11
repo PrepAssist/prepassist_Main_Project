@@ -10,14 +10,46 @@ import rehypeRaw from 'rehype-raw';
 import { normalizeToHTML } from '@/lib/normalize-content';
 
 import { getCurrentUser } from "@/lib/auth";
+import { uploadDocumentAPI } from "@/lib/api";
 import { 
   CloudNote, fetchCloudNotes, subscribeCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
 import { deductCredit, fetchUserProfile } from "@/lib/credits";
 import { db } from "@/lib/firebase";
-import { doc, getDoc, onSnapshot, setDoc, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
+
+const ExtractionProgress = ({ jobId }: { jobId: string }) => {
+   const [progress, setProgress] = useState(0);
+   const [status, setStatus] = useState("Initializing...");
+   
+   useEffect(() => {
+      if (!jobId) return;
+      const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+         if (docSnap.exists()) {
+            const data = docSnap.data();
+            if (data.progress !== undefined) setProgress(data.progress);
+            if (data.status) setStatus(data.status);
+         }
+      });
+      return () => unsubscribe();
+   }, [jobId]);
+   
+   return (
+      <div className="w-full mt-4 bg-[#f9f7f4] p-4 rounded-xl border border-[#e5e0d8]">
+         <div className="flex justify-between items-center mb-2">
+            <span className="text-xs font-bold text-[#f97316] uppercase flex items-center gap-2">
+               <Loader2 className="w-3 h-3 animate-spin" /> {status}
+            </span>
+            <span className="text-xs font-bold text-[#8b5a2b]">{progress}%</span>
+         </div>
+         <div className="w-full bg-[#e5e0d8] rounded-full h-1.5 overflow-hidden">
+            <div className="bg-[#f97316] h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${progress}%` }} />
+         </div>
+      </div>
+   );
+};
 
 const RichTextEditor = ({ value, onChange, placeholder, className }: { value: string, onChange: (v: string) => void, placeholder: string, className: string }) => {
     const ref = useRef<HTMLDivElement>(null);
@@ -204,6 +236,7 @@ export default function NotesTracker() {
   const [sourceUrl, setSourceUrl] = useState("");
   const [activeFile, setActiveFile] = useState<File | null>(null);
   const [cameraImage, setCameraImage] = useState<string | null>(null);
+  const [extractionProgress, setExtractionProgress] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [savingStatus, setSavingStatus] = useState("");
   const [isMerging, setIsMerging] = useState(false);
@@ -219,12 +252,12 @@ export default function NotesTracker() {
   const [customOptional, setCustomOptional] = useState("");
   
   const [customCoreSubjects, setCustomCoreSubjects] = useState<string[]>([]);
-   const [isAddCoreModalOpen, setIsAddCoreModalOpen] = useState(false);
-   const [newCoreSubject, setNewCoreSubject] = useState("");
-   const [isAuthLoading, setIsAuthLoading] = useState(true);
-   const [hasAccess, setHasAccess] = useState<boolean>(true);
+  const [isAddCoreModalOpen, setIsAddCoreModalOpen] = useState(false);
+  const [newCoreSubject, setNewCoreSubject] = useState("");
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [hasAccess, setHasAccess] = useState<boolean>(true);
 
-   // New States for AI PDF Split
+  // New States for AI PDF Split
   const [isPdfExtractSplitModalOpen, setIsPdfExtractSplitModalOpen] = useState(false);
   const [extractedSubjectsAlert, setExtractedSubjectsAlert] = useState<string[] | null>(null);
   const [pdfSplitFile, setPdfSplitFile] = useState<File | null>(null);
@@ -267,7 +300,9 @@ export default function NotesTracker() {
     let unsubscribe: (() => void) | undefined;
     if (userId) {
        setIsLoading(true);
+       const loadingTimeout = setTimeout(() => setIsLoading(false), 8000);
        unsubscribe = subscribeCloudNotes(userId, (dbNotes) => {
+          clearTimeout(loadingTimeout);
           setNotes(dbNotes.filter(n => !n.isStaged));
           setIsLoading(false);
        });
@@ -321,22 +356,38 @@ export default function NotesTracker() {
   };
 
   const executeExtractionCall = async (endpoint: string, payload: any) => {
-     setIsProcessing(true);
+     if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+     const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+     const tempNoteId = `temp_${Date.now()}`;
+     
+     const title = activeMode === 'url' ? sourceUrl.split('/').pop() || sourceUrl : 'OCR Extraction';
+     
+     const notePayload: CloudNote = {
+        id: tempNoteId,
+        userId: userId,
+        title: `[Extracting] ${title}`,
+        subject: activeSubject || "Processing",
+        categoryType: "core",
+        type: activeMode,
+        content: "AI is analyzing this document...",
+        isExtracting: true,
+        jobId: jobId,
+        createdAt: Date.now()
+     };
+
      try {
-        const res = await fetch(endpoint, {
+        await saveCloudNote(notePayload);
+        setIsEditorOpen(false);
+        setNoteTitle(""); setNoteContent(""); setActiveFile(null); setCameraImage(null); setSourceUrl(""); setNoteTags("");
+
+        fetch(endpoint, {
            method: 'POST',
            headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+           body: JSON.stringify({ ...payload, jobId, noteId: tempNoteId })
+        }).catch(err => console.error("Background extraction failed:", err));
         
-        setNoteContent(data.text);
-        if (data.pageTitle && !noteTitle) setNoteTitle(data.pageTitle);
      } catch (err: any) {
-        alert(err.message);
-     } finally {
-        setIsProcessing(false);
+        alert("Failed to initialize background extraction.");
      }
   };
 
@@ -542,62 +593,49 @@ export default function NotesTracker() {
         return;
      }
 
-     let jobId = "";
      try {
-        jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        const storage = getStorage();
-        const storageRef = ref(storage, `extract-single/${userId}/${jobId}.pdf`);
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
         
-        setSavingStatus("Uploading to AI Engine...");
-        const uploadTask = uploadBytesResumable(storageRef, activeFile);
-
-        await new Promise((resolve, reject) => {
-           uploadTask.on('state_changed', 
-              null, 
-              (error) => reject(error), 
-              () => resolve(true)
-           );
-        });
-
-        setSavingStatus("Extracting Content (This might take a minute)...");
+        // 1. Upload to Firebase Storage
+        const { documentId } = await uploadDocumentAPI(activeFile);
         
-        await new Promise<void>((resolve, reject) => {
-           abortControllerRef.current = new AbortController();
-           const unsubscribe = onSnapshot(doc(db, 'pdf_jobs', jobId), (docSnap) => {
-              if (abortControllerRef.current?.signal.aborted) {
-                 unsubscribe();
-                 reject(new Error("AbortError"));
-              }
-              if (docSnap.exists()) {
-                 const jobData = docSnap.data();
-                 if (jobData.status === 'COMPLETE') {
-                    setNoteContent(jobData.text);
+        // 2. Start Background Job
+        const formData = new FormData();
+        formData.append("pdf", activeFile);
+        formData.append("job_id", jobId);
+        formData.append("note_id", "");
+        
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL ;
+        fetch(`${apiUrl}/api/extract/advanced/pdf`, {
+            method: "POST",
+            body: formData,
+        }).catch(err => console.error("Background extraction failed:", err));
+        
+        // Wait for extraction to complete via Firestore snapshot
+        const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+            if (docSnap.exists()) {
+                const data = docSnap.data();
+                setSavingStatus(data.status || "Extracting...");
+                setExtractionProgress(data.progress || 0);
+                if (data.state === "Completed") {
+                    if (data.extracted_text) {
+                        setNoteContent(data.extracted_text);
+                    }
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
                     unsubscribe();
-                    resolve();
-                 } else if (jobData.status === 'FAILED') {
+                } else if (data.state === "Failed") {
+                    alert("Extraction Failed: " + data.status);
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
                     unsubscribe();
-                    reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
-                 }
-              }
-           });
+                }
+            }
         });
      } catch (err: any) {
-        if (err.name === 'AbortError') {
-           console.log("Extraction aborted safely by user.");
-           if (jobId) {
-               try {
-                   setDoc(doc(db, 'extraction_jobs', jobId), {
-                       clientDisconnected: true,
-                       updatedAt: serverTimestamp()
-                   }, { merge: true });
-               } catch(e) {}
-           }
-        } else {
-           alert("PDF Extraction Failed: " + err.message);
-        }
-     } finally {
+        alert("PDF Extraction Failed: " + err.message);
         setIsProcessing(false);
-        setSavingStatus("");
+        setExtractionProgress(0);
      }
   };
 
@@ -622,62 +660,49 @@ export default function NotesTracker() {
         return;
      }
 
-     let jobId = "";
      try {
-        jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
         
-        setSavingStatus("Extracting DOCX Content via API...");
+        // 1. Upload to Firebase Storage
+        const { documentId } = await uploadDocumentAPI(activeFile);
         
-        const unsubscribe = onSnapshot(doc(db, 'extraction_jobs', jobId), (docSnap) => {
-            if (abortControllerRef.current?.signal.aborted) {
-                unsubscribe();
-            } else if (docSnap.exists()) {
-                const jobData = docSnap.data();
-                if (jobData.status) {
-                    setSavingStatus(jobData.status);
-                }
-            }
-        });
-
+        // 2. Start Background Job
         const formData = new FormData();
         formData.append("document", activeFile);
         formData.append("job_id", jobId);
+        formData.append("note_id", "");
         
         const apiUrl = process.env.NEXT_PUBLIC_API_URL ;
-        
-        abortControllerRef.current = new AbortController();
-        const res = await fetch(`${apiUrl}/api/extract/advanced/docx`, {
+        fetch(`${apiUrl}/api/extract/advanced/docx`, {
             method: "POST",
             body: formData,
-            signal: abortControllerRef.current.signal
+        }).catch(err => console.error("Background extraction failed:", err));
+        
+        // Wait for extraction to complete via Firestore snapshot
+        const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+            if (docSnap.exists()) {
+                const data = docSnap.data();
+                setSavingStatus(data.status || "Extracting...");
+                setExtractionProgress(data.progress || 0);
+                if (data.state === "Completed") {
+                    if (data.extracted_text) {
+                        setNoteContent(data.extracted_text);
+                    }
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
+                    unsubscribe();
+                } else if (data.state === "Failed") {
+                    alert("Extraction Failed: " + data.status);
+                    setIsProcessing(false);
+                    setExtractionProgress(0);
+                    unsubscribe();
+                }
+            }
         });
-        
-        if (!res.ok) {
-            const errorData = await res.json().catch(() => ({}));
-            throw new Error(errorData.detail || "DOCX extraction failed");
-        }
-        
-        const data = await res.json();
-        setNoteContent(data.text);
-        unsubscribe();
-        
      } catch (err: any) {
-        if (err.name === 'AbortError') {
-           console.log("Extraction aborted safely by user.");
-           if (jobId) {
-               try {
-                   setDoc(doc(db, 'extraction_jobs', jobId), {
-                       clientDisconnected: true,
-                       updatedAt: serverTimestamp()
-                   }, { merge: true });
-               } catch(e) {}
-           }
-        } else {
-           alert("DOCX Extraction Failed: " + err.message);
-        }
-     } finally {
+        alert("DOCX Extraction Failed: " + err.message);
         setIsProcessing(false);
-        setSavingStatus("");
+        setExtractionProgress(0);
      }
   };
 
@@ -715,44 +740,45 @@ export default function NotesTracker() {
         return;
      }
 
-     let jobId = "";
      try {
-        jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        const storage = getStorage();
-        const storageRef = ref(storage, `extract-split/${userId}/${jobId}.pdf`);
-        
+        // Generate a job_id so backend can push real progress to Firestore
+        const splitJobId = `split_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
         setSavingStatus("Uploading to AI Engine...");
-        const uploadTask = uploadBytesResumable(storageRef, pdfSplitFile);
 
-        await new Promise((resolve, reject) => {
-           uploadTask.on('state_changed', 
-              null, 
-              (error) => reject(error), 
-              () => resolve(true)
-           );
+        // Subscribe to real backend progress via Firestore
+        const { doc: fsDoc, onSnapshot: fsOnSnapshot } = await import("firebase/firestore");
+        const { db: fsDb } = await import("@/lib/firebase");
+        const jobRef = fsDoc(fsDb, "extraction_jobs", splitJobId);
+        let unsubSplitProgress = fsOnSnapshot(jobRef, (snap) => {
+           if (!snap.exists()) return;
+           const d = snap.data();
+           if (d?.status) setSavingStatus(`${d.status}${typeof d.progress === 'number' ? ` (${d.progress}%)` : ''}`);
         });
 
-        setSavingStatus("Analyzing & Chunking PDF by Subject (This might take a few minutes)...");
-        
-        const chunks = await new Promise<Record<string, string>>((resolve, reject) => {
-           abortControllerRef.current = new AbortController();
-           const unsubscribe = onSnapshot(doc(db, 'pdf_jobs', jobId), (docSnap) => {
-              if (abortControllerRef.current?.signal.aborted) {
-                 unsubscribe();
-                 reject(new Error("AbortError"));
-              }
-              if (docSnap.exists()) {
-                 const jobData = docSnap.data();
-                 if (jobData.status === 'COMPLETE') {
-                    unsubscribe();
-                    resolve(jobData.chunks || {});
-                 } else if (jobData.status === 'FAILED') {
-                    unsubscribe();
-                    reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
-                 }
-              }
+        const formData = new FormData();
+        formData.append("pdf", pdfSplitFile);
+        formData.append("job_id", splitJobId);
+
+        abortControllerRef.current = new AbortController();
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+        let response: Response;
+        try {
+           response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
+              method: "POST",
+              body: formData,
+              signal: abortControllerRef.current.signal
            });
-        });
+        } finally {
+           unsubSplitProgress();
+        }
+
+        if (!response.ok) {
+           const errData = await response.json().catch(() => ({}));
+           throw new Error(errData.detail || "AI PDF Extraction failed.");
+        }
+
+        const data = await response.json();
+        const chunks = data.chunks || {};
 
         if (!chunks || Object.keys(chunks).length === 0) {
            throw new Error("AI could not extract any Core Subject information from this document.");
@@ -768,6 +794,7 @@ export default function NotesTracker() {
            console.warn("Failed to upload physical file, proceeding without it.");
         }
 
+        const newNotes: CloudNote[] = [];
         for (const subject of Object.keys(chunks)) {
            const content = chunks[subject];
            const title = `[Extracted] ${pdfSplitFile.name.split('.')[0]} - ${subject}`;
@@ -785,7 +812,9 @@ export default function NotesTracker() {
               tags: []
            };
            await saveCloudNote(notePayload);
+           newNotes.push(notePayload);
         }
+        setNotes(prev => [...newNotes, ...prev]);
         
         await loadVault();
         setIsPdfExtractSplitModalOpen(false);
@@ -831,6 +860,7 @@ export default function NotesTracker() {
          };
 
          await saveCloudNote(notePayload);
+         setNotes(prev => [notePayload, ...prev]);
          
          setSavingStatus("Finalizing Vault Arrays...");
          await loadVault();
@@ -1010,8 +1040,14 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '')}
+                                  {note.type === 'file' && !note.isExtracting ? (note.content && note.content.length > 5 ? note.content.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim() : "Native file payload attached safely retaining original bytes entirely.") : note.content?.replace(/<[^>]*>?/gm, '')}
                                </p>
+                               
+                               {note.isExtracting && note.jobId && (
+                                  <div className="mb-4 w-full">
+                                     <ExtractionProgress jobId={note.jobId} />
+                                  </div>
+                               )}
 
                                <div className="flex items-center justify-between border-t border-[#e5e0d8] pt-4 mt-auto">
                                   <span className="flex items-center gap-2 text-xs font-bold text-[#8b5a2b] bg-[#f3efe9] px-3 py-1.5 rounded-md">
@@ -1211,14 +1247,29 @@ export default function NotesTracker() {
                                         <button onClick={()=>fileInputRef.current?.click()} className="text-[#8b5a2b] font-bold text-sm hover:text-[#f97316] transition-colors"><UploadCloud className="w-8 h-8 mx-auto mb-2"/> Upload Local PDF/Document</button>
                                      )}
                                   </div>
-                                  <button onClick={extractDocument} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
-                                       {isProcessing && savingStatus.includes("Structural Analysis") ? (
-                                           <><Loader2 className="animate-spin w-6 h-6"/> Extracting...</>
+                                  {activeFile?.name.toLowerCase().endsWith('.docx') || activeFile?.name.toLowerCase().endsWith('.doc') ? (
+                                    <button onClick={extractDOCXContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                       {isProcessing ? (
+                                           <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
                                        ) : (
-                                           <><Wand2 className="w-6 h-6"/> {activeFile?.name.toLowerCase().match(/\.docx?$/) ? "Extract DOCX" : "Extract PDF"}</>
+                                           <><Wand2 className="w-6 h-6"/> Extract DOCX</>
                                        )}
                                     </button>
+                                  ) : (
+                                    <button onClick={extractPDFContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                       {isProcessing ? (
+                                           <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
+                                       ) : (
+                                           <><FileText className="w-6 h-6 text-[#2e4a35]"/> Extract Content</>
+                                       )}
+                                    </button>
+                                  )}
                                </div>
+                               {isProcessing && (
+                                   <div className="w-full bg-[#f3efe9] rounded-full h-1.5 overflow-hidden mb-4">
+                                       <div className="bg-[#f97316] h-1.5 rounded-full transition-all duration-300 ease-out" style={{ width: `${extractionProgress}%` }} />
+                                   </div>
+                               )}
                                <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#fdfcfb] border border-[#e5e0d8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#f97316]/50" />
                             </div>
                          )}
@@ -1301,7 +1352,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? "Native file payload attached safely retaining original bytes entirely." : note.content?.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim()}
+                                  {note.type === 'file' ? (note.content && note.content.length > 5 ? note.content.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim() : "Native file payload attached safely retaining original bytes entirely.") : note.content?.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim()}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#e5e0d8] pt-4 mt-auto">
@@ -1540,6 +1591,12 @@ export default function NotesTracker() {
                    </div>
 
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#fdfcfb]">
+                      {viewingNote.isExtracting && viewingNote.jobId && (
+                         <div className="mb-8 w-full">
+                            <ExtractionProgress jobId={viewingNote.jobId} />
+                         </div>
+                      )}
+                      
                       <div
                          className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2a2a2a] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2a2a2a] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2a2a2a] [&_h4]:text-lg [&_h4]:font-black [&_h4]:mb-3 [&_h4]:text-[#2a2a2a] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2a2a2a] [&_hr]:my-6 [&_hr]:border-orange-200"
                          dangerouslySetInnerHTML={{ __html: normalizeToHTML(viewingNote.content) }}
