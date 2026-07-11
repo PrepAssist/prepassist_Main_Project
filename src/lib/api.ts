@@ -1,7 +1,13 @@
 import { getAuth } from "firebase/auth";
 import { app } from "./firebase";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://").replace(/\/+$/, "");
+export function getApiUrl(path: string) {
+    let base = (process.env.NEXT_PUBLIC_API_URL || "").trim();
+    base = base.replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://");
+    base = base.replace(/\/+$/, "");
+    let cleanPath = path.replace(/^\/+/, "");
+    return `${base}/${cleanPath}`;
+}
 
 export async function uploadDocumentAPI(file: File) {
     const auth = getAuth(app);
@@ -14,7 +20,7 @@ export async function uploadDocumentAPI(file: File) {
     const formData = new FormData();
     formData.append("file", file);
 
-    const response = await fetch(`${API_BASE_URL}/api/upload/`, {
+    const response = await fetch(getApiUrl("/api/upload/"), {
         method: "POST",
         headers: {
             "Authorization": `Bearer ${token}`
@@ -79,10 +85,10 @@ export async function extractQuizAPI(file: File, language: string = "English", j
         formData.append("job_id", jobId);
     }
 
-    console.log(`[extractQuizAPI] Sending request to ${API_BASE_URL}/quiz/process-pdf...`);
+    console.log(`[extractQuizAPI] Sending request to ${getApiUrl("/quiz/process-pdf")}...`);
     
     try {
-        const response = await fetch(`${API_BASE_URL}/quiz/process-pdf`, {
+        const response = await fetch(getApiUrl("/quiz/process-pdf"), {
             method: "POST",
             headers: {
                 "Authorization": `Bearer ${token}`
