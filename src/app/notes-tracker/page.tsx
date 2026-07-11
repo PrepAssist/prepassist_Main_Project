@@ -239,6 +239,7 @@ export default function NotesTracker() {
   const [extractionProgress, setExtractionProgress] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [savingStatus, setSavingStatus] = useState("");
+  const [extractionError, setExtractionError] = useState("");
   const [isMerging, setIsMerging] = useState(false);
   const [mergeSuccessData, setMergeSuccessData] = useState<{ noteTitle: string; mergedItems: { title: string; source: string; date: string }[] } | null>(null);
   const [noteTags, setNoteTags] = useState("");
@@ -575,8 +576,12 @@ export default function NotesTracker() {
 
   const extractPDFContent = async () => {
      console.log("extractPDFContent triggered with file:", activeFile?.name);
+     setExtractionError("");
      if (!activeFile) return alert("Select a PDF first.");
-     if (userId === "local_guest_tracker") return alert("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
+     if (userId === "local_guest_tracker") {
+        setExtractionError("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
+        return;
+     }
 
      setIsProcessing(true);
      setSavingStatus("Initializing Structural Analysis...");
@@ -589,7 +594,7 @@ export default function NotesTracker() {
         if (creditErr.message === "INSUFFICIENT_CREDITS") {
            setInsufficientCredits(true);
         } else {
-           alert("Ledger validation failed: " + creditErr.message);
+           setExtractionError("Ledger validation failed: " + creditErr.message);
         }
         return;
      }
@@ -632,7 +637,7 @@ export default function NotesTracker() {
                     setExtractionProgress(0);
                     unsubscribe();
                 } else if (data.state === "Failed") {
-                    alert("Extraction Failed: " + data.status);
+                    setExtractionError("Extraction Failed: " + data.status);
                     setIsProcessing(false);
                     setExtractionProgress(0);
                     unsubscribe();
@@ -640,7 +645,7 @@ export default function NotesTracker() {
             }
         });
      } catch (err: any) {
-        alert("PDF Extraction Failed: " + err.message);
+        setExtractionError("PDF Extraction Failed: " + (err.message || String(err)));
         setIsProcessing(false);
         setExtractionProgress(0);
      }
@@ -649,8 +654,12 @@ export default function NotesTracker() {
   
   const extractDOCXContent = async () => {
      console.log("extractDOCXContent triggered with file:", activeFile?.name);
+     setExtractionError("");
      if (!activeFile) return alert("Select a DOCX first.");
-     if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+     if (userId === "local_guest_tracker") {
+        setExtractionError("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
+        return;
+     }
 
      setIsProcessing(true);
      setSavingStatus("Initializing Structural Analysis...");
@@ -663,7 +672,7 @@ export default function NotesTracker() {
         if (creditErr.message === "INSUFFICIENT_CREDITS") {
            setInsufficientCredits(true);
         } else {
-           alert("Ledger validation failed: " + creditErr.message);
+           setExtractionError("Ledger validation failed: " + creditErr.message);
         }
         return;
      }
@@ -706,7 +715,7 @@ export default function NotesTracker() {
                     setExtractionProgress(0);
                     unsubscribe();
                 } else if (data.state === "Failed") {
-                    alert("Extraction Failed: " + data.status);
+                    setExtractionError("Extraction Failed: " + data.status);
                     setIsProcessing(false);
                     setExtractionProgress(0);
                     unsubscribe();
@@ -714,7 +723,7 @@ export default function NotesTracker() {
             }
         });
      } catch (err: any) {
-        alert("DOCX Extraction Failed: " + err.message);
+        setExtractionError("DOCX Extraction Failed: " + (err.message || String(err)));
         setIsProcessing(false);
         setExtractionProgress(0);
      }
@@ -1283,6 +1292,11 @@ export default function NotesTracker() {
                                     </button>
                                   )}
                                </div>
+                               {extractionError && (
+                                   <div className="w-full bg-red-50 text-red-600 p-4 rounded-xl text-sm font-bold border border-red-200 mb-4 animate-in fade-in duration-200">
+                                       {extractionError}
+                                   </div>
+                               )}
                                {isProcessing && (
                                    <div className="w-full bg-[#f3efe9] rounded-full h-1.5 overflow-hidden mb-4">
                                        <div className="bg-[#f97316] h-1.5 rounded-full transition-all duration-300 ease-out" style={{ width: `${extractionProgress}%` }} />
