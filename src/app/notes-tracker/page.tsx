@@ -606,11 +606,16 @@ export default function NotesTracker() {
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        fetch(getApiUrl("/api/extract/advanced/pdf"), {
+        const response = await fetch(getApiUrl("/api/extract/advanced/pdf"), {
             method: "POST",
             headers: token ? { "Authorization": `Bearer ${token}` } : {},
             body: formData,
-        }).catch(err => console.error("Background extraction failed:", err));
+        });
+
+        if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.detail || "Backend extraction failed");
+        }
         
         // Wait for extraction to complete via Firestore snapshot
         const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
@@ -674,11 +679,16 @@ export default function NotesTracker() {
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        fetch(getApiUrl("/api/extract/advanced/docx"), {
+        const response = await fetch(getApiUrl("/api/extract/advanced/docx"), {
             method: "POST",
             headers: token ? { "Authorization": `Bearer ${token}` } : {},
             body: formData,
-        }).catch(err => console.error("Background extraction failed:", err));
+        });
+
+        if (!response.ok) {
+            const errData = await response.json().catch(() => ({}));
+            throw new Error(errData.detail || "Backend extraction failed");
+        }
         
         // Wait for extraction to complete via Firestore snapshot
         const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
