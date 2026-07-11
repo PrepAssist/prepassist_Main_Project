@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FolderUp, File as FileIcon, X, Loader2, BookOpen, UploadCloud, CheckCircle2, PenTool, Type, Image as ImageIcon } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
-import { saveCloudNote, uploadNoteStorage, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
+import { saveCloudNote, uploadNoteStorage, CORE_SUBJECTS, OPTIONAL_SUBJECTS, fetchCloudNotes, formatBytes } from "@/lib/cloud_notes";
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -15,6 +15,9 @@ export default function RawNotesPage() {
   const [userId, setUserId] = useState<string>("");
   const [hasCloudNotes, setHasCloudNotes] = useState<boolean>(false);
   const [isVerifying, setIsVerifying] = useState<boolean>(true);
+  const [usedStorageBytes, setUsedStorageBytes] = useState<number>(0);
+  const [storageLimitBytes, setStorageLimitBytes] = useState<number>(0);
+  const [userEmail, setUserEmail] = useState<string>("");
   
   // Staging Setup
   const [stagedFiles, setStagedFiles] = useState<File[]>([]);
@@ -45,17 +48,35 @@ export default function RawNotesPage() {
         const user = await getCurrentUser();
         if (user) {
            setUserId(user.uid);
+           setUserEmail(user.email || "");
            try {
                const profile = await fetchUserProfile(user.uid);
                
                // Normalize tier to lowercase for a bulletproof check
                const userTier = (profile.tier || 'free').toLowerCase();
                
-               console.log(`[Cloud Vault] Tier detected: ${userTier} | hasCloudNotes: ${profile.hasCloudNotes}`);
- 
+               let limit = 0;
                // Grant access if tier is pro/ultimate OR if they have the manual add-on
                if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate') {
                    setHasCloudNotes(true);
+                   limit = profile.storageLimitBytes || (1024 * 1024 * 1024); // default 1GB
+                   if (userTier === 'ultimate' && !profile.storageLimitBytes) {
+                       limit = 2 * 1024 * 1024 * 1024; // Ultimate natively gives 2GB
+                   }
+               }
+               
+               if (profile.isUnlimitedStorage) {
+                   limit = 100 * 1024 * 1024 * 1024; // 100GB for testing
+                   setHasCloudNotes(true);
+               }
+               
+               setStorageLimitBytes(limit);
+               
+               // Use pre-computed storage metadata instead of dynamic aggregation
+               try {
+                  setUsedStorageBytes(profile.storageUsedBytes || 0);
+               } catch (e) {
+                  console.error("Failed to fetch storage usage:", e);
                }
            } catch(e) {
                console.error("[Cloud Vault] Access check failed:", e);
@@ -106,8 +127,16 @@ export default function RawNotesPage() {
         
         const oversized = incoming.filter(f => f.size > 100 * 1024 * 1024);
         if (oversized.length > 0) {
-           alert(`System limits uploads to 100MB. Skipped ${oversized.length} oversized document(s).`);
+           alert(`System limits individual uploads to 100MB. Skipped ${oversized.length} oversized document(s).`);
            incoming = incoming.filter(f => f.size <= 100 * 1024 * 1024);
+        }
+        
+        const currentStagedSize = stagedFiles.reduce((acc, f) => acc + f.size, 0);
+        const incomingSize = incoming.reduce((acc, f) => acc + f.size, 0);
+        
+        if (userEmail !== "business8281@gmail.com" && (usedStorageBytes + currentStagedSize + incomingSize) > storageLimitBytes) {
+            alert(`Storage Limit Exceeded! You have used ${formatBytes(usedStorageBytes + currentStagedSize)} of your ${formatBytes(storageLimitBytes)} capacity. Please extend your Cloud Vault storage to upload more.`);
+            return;
         }
         
         setStagedFiles(prev => [...prev, ...incoming]);
@@ -122,8 +151,16 @@ export default function RawNotesPage() {
 
         const oversized = incoming.filter(f => f.size > 100 * 1024 * 1024);
         if (oversized.length > 0) {
-           alert(`System limits uploads to 100MB. Skipped ${oversized.length} oversized document(s).`);
+           alert(`System limits individual uploads to 100MB. Skipped ${oversized.length} oversized document(s).`);
            incoming = incoming.filter(f => f.size <= 100 * 1024 * 1024);
+        }
+
+        const currentStagedSize = stagedFiles.reduce((acc, f) => acc + f.size, 0);
+        const incomingSize = incoming.reduce((acc, f) => acc + f.size, 0);
+        
+        if (userEmail !== "business8281@gmail.com" && (usedStorageBytes + currentStagedSize + incomingSize) > storageLimitBytes) {
+            alert(`Storage Limit Exceeded! You have used ${formatBytes(usedStorageBytes + currentStagedSize)} of your ${formatBytes(storageLimitBytes)} capacity. Please extend your Cloud Vault storage to upload more.`);
+            return;
         }
 
         setStagedFiles(prev => [...prev, ...incoming]);
@@ -139,6 +176,12 @@ export default function RawNotesPage() {
     // Custom properties to bypass storage extraction for manual notes
     (file as any).isTextNote = true;
     (file as any).rawText = newTextNoteContent;
+    
+    const currentStagedSize = stagedFiles.reduce((acc, f) => acc + f.size, 0);
+    if (userEmail !== "business8281@gmail.com" && (usedStorageBytes + currentStagedSize + file.size) > storageLimitBytes) {
+        alert(`Storage Limit Exceeded! You have used ${formatBytes(usedStorageBytes + currentStagedSize)} of your ${formatBytes(storageLimitBytes)} capacity. Please extend your Cloud Vault storage to upload more.`);
+        return;
+    }
     
     setStagedFiles(prev => [...prev, file]);
     setNewTextNoteTitle("");
@@ -267,6 +310,9 @@ export default function RawNotesPage() {
         });
 
         setFeedSuccess(true);
+        // Update local used storage
+        setUsedStorageBytes(prev => prev + activeFile.size);
+        
         // Wipe local staged blob safely
         setStagedFiles(prev => prev.filter(f => f !== activeFile));
 

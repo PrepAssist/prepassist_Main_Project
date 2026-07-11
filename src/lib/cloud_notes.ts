@@ -1,5 +1,6 @@
-import { storage } from "./firebase";
+import { storage, db } from "./firebase";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
+import { collection, query, where, getDocs, onSnapshot, doc, getDoc, updateDoc } from "firebase/firestore";
 import { getAuthToken } from "@/lib/auth";
 
 // Foundational UPSC Classification Nodes
@@ -96,36 +97,45 @@ export const formatBytes = (bytes: number, decimals = 2) => {
 
 export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
   try {
-    const res = await fetchWithAuth(`${getApiUrl()}/api/notes/?user_id=${userId}`);
-    if (!res.ok) throw new Error("Failed to fetch notes via API");
-    return await res.json();
+    const q = query(collection(db, "cloud_notes"), where("userId", "==", userId));
+    const snap = await getDocs(q);
+    const existing: CloudNote[] = [];
+    snap.forEach(doc => {
+        existing.push({ id: doc.id, ...doc.data() } as CloudNote);
+    });
+    
+    // Natively sort desc by createdAt
+    return existing.sort((a, b) => {
+       const timeA = typeof a.createdAt === 'number' ? a.createdAt : 0;
+       const timeB = typeof b.createdAt === 'number' ? b.createdAt : 0;
+       return timeB - timeA;
+    });
   } catch (error) {
     console.error("Cloud Vault Fetch Error:", error);
     throw error;
   }
 };
 
-// Polling alternative to onSnapshot
 export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[]) => void): (() => void) => {
-  let isSubscribed = true;
-  
-  const poll = async () => {
-    if (!isSubscribed) return;
-    try {
-      const notes = await fetchCloudNotes(userId);
-      if (isSubscribed) callback(notes);
-    } catch(e) {
-      console.error(e);
+  const q = query(collection(db, "cloud_notes"), where("userId", "==", userId));
+  const unsubscribe = onSnapshot(q, (snap: any) => {
+    // Prevent rendering "Silo is Empty" if we only have an empty local cache
+    if (snap.metadata.fromCache && snap.empty) {
+       return;
     }
-    if (isSubscribed) {
-      setTimeout(poll, 10000); // poll every 10 seconds
-    }
-  };
-  
-  // Initial fetch immediately
-  poll();
-  
-  return () => { isSubscribed = false; };
+
+    const existing: CloudNote[] = [];
+    snap.forEach((doc: any) => {
+      existing.push({ id: doc.id, ...doc.data() } as CloudNote);
+    });
+    const sorted = existing.sort((a, b) => {
+      const timeA = typeof a.createdAt === 'number' ? a.createdAt : 0;
+      const timeB = typeof b.createdAt === 'number' ? b.createdAt : 0;
+      return timeB - timeA;
+    });
+    callback(sorted);
+  });
+  return unsubscribe;
 };
 
 export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string, ignoredUpdateIds: string[] = []): Promise<UpdatePayload[]> => {

@@ -7,9 +7,14 @@ import { storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
 import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive, Eye, X } from "lucide-react";
 import ReactMarkdown from 'react-markdown';
+import { db } from "@/lib/firebase";
+import { doc, onSnapshot } from "firebase/firestore";
+import { normalizeToHTML } from '@/lib/normalize-content';
+import { fetchUserProfile } from "@/lib/credits";
+import Link from 'next/link';
+import { UploadCloud } from "lucide-react";
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
-import { normalizeToHTML } from '@/lib/normalize-content';
 
 export const formatNoteTitle = (title: string) => {
    if (!title) return "Untitled";
@@ -60,6 +65,7 @@ export default function CloudVaultManager() {
    const [sortBy, setSortBy] = useState<"date" | "size">("date");
    const [categoryFilter, setCategoryFilter] = useState<"all" | "raw" | "tracker">("all");
    const [selectedNote, setSelectedNote] = useState<CloudNote | null>(null);
+   const [hasAccess, setHasAccess] = useState<boolean>(true);
 
    useEffect(() => {
       const initVault = async () => {
@@ -72,6 +78,29 @@ export default function CloudVaultManager() {
          
          const uid = user.uid;
          setUserId(uid);
+         setIsLoading(true);
+
+         // Validation for Free Users
+         try {
+             const profile = await fetchUserProfile(uid);
+             const userTier = (profile.tier || 'free').toLowerCase();
+             
+             let granted = false;
+             if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate' || profile.isUnlimitedStorage) {
+                 granted = true;
+             }
+             
+             setHasAccess(granted);
+             if (!granted) {
+                 setIsLoading(false);
+                 return;
+             }
+         } catch (e) {
+             console.error("Failed to check user access.", e);
+         }
+         
+         // Safety timeout — stop spinner after 8s even if backend is slow
+         const loadingTimeout = setTimeout(() => setIsLoading(false), 8000);
          
          try {
             const data = await fetchCloudNotes(uid);
@@ -255,6 +284,18 @@ export default function CloudVaultManager() {
                <div className="flex flex-col items-center justify-center h-[40vh]">
                   <Loader2 className="w-10 h-10 text-indigo-500 animate-spin mb-4" />
                   <p className="text-xs font-black tracking-widest text-slate-400 uppercase">Synchronizing with Firebase Vault...</p>
+               </div>
+            ) : !hasAccess ? (
+               <div className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-16 flex flex-col items-center justify-center text-center mt-6 relative overflow-hidden">
+                  <div className="absolute top-0 w-full h-1 bg-gradient-to-r from-red-500 to-orange-400"></div>
+                  <div className="p-4 bg-white rounded-full mb-4 shadow-sm border border-slate-200">
+                     <UploadCloud className="w-8 h-8 text-slate-400" />
+                  </div>
+                  <h3 className="text-2xl font-bold text-slate-900 mb-2">Cloud Vault Locked</h3>
+                  <p className="text-slate-500 font-medium mb-6 max-w-md">Free tier accounts do not receive Cloud Vault storage. Unlock the Vault to strictly store your documents, PDFs, and notes natively in Firebase.</p>
+                  <Link href="/pricing" className="px-8 py-3 bg-indigo-600 border border-indigo-700 text-white font-bold text-sm rounded-xl hover:bg-indigo-700 transition-all shadow-sm">
+                     Unlock 1GB Storage Vault for ₹199
+                  </Link>
                </div>
             ) : displayedNotes.length === 0 ? (
                <div className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-16 flex flex-col items-center justify-center text-center mt-6">

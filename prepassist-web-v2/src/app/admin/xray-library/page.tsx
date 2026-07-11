@@ -3,6 +3,9 @@
 import { useState, useRef } from "react";
 import { Database, UploadCloud, Loader2, BookOpen, AlertCircle, CheckCircle2, FileText, Zap, MousePointerClick } from "lucide-react";
 import { getAdminUser as getCurrentUser } from "@/lib/admin-auth";
+import { db, storage } from "@/lib/firebase";
+import { doc, setDoc, getDoc } from "firebase/firestore";
+import { ref, uploadBytesResumable } from "firebase/storage";
 
 export default function XRayLibraryCommander() {
    const [subject, setSubject] = useState("polity");
@@ -77,7 +80,7 @@ export default function XRayLibraryCommander() {
  
        setIsInjecting(true);
        setUploadProgress(5); 
-       setResponseMessage({ text: "Routing massive matrix through Gemini Deep Parser... Please wait.", type: 'success' });
+       setResponseMessage({ text: "Uploading secure document to Firebase Storage...", type: 'success' });
  
        try {
           const user = await getCurrentUser();
@@ -85,57 +88,89 @@ export default function XRayLibraryCommander() {
 
           const token = await user.getIdToken();
  
-          const formData = new FormData();
-          formData.append("file", pdfFile);
+          const jobId = crypto.randomUUID();
+          const storageRef = ref(storage, `admin_jobs/${jobId}.pdf`);
           
-          const parseRes = await fetch("/api/admin/xray-pdf-parse", { 
-             method: "POST", 
-             headers: { "Authorization": `Bearer ${token}` },
-             body: formData 
-          });
-          const parseData = await parseRes.json();
+          // Start Storage Upload
+          const uploadTask = uploadBytesResumable(storageRef, pdfFile);
           
-          if (!parseRes.ok) throw new Error(parseData.error || "Flash Document Processor natively collapsed.");
- 
-          const fullText = parseData.text as string;
-          setUploadProgress(20);
- 
-          // Dynamic Chunk Calculation
-          const rawChunks = chunkString(fullText, 800); 
-          // Generating 100+ requests blocks native browser threading unless mapped asynchronously tracking sequences gracefully
-          setResponseMessage({ text: `PDF Structural Matrix Isolated cleanly. Processing ${rawChunks.length} vector embeddings sequentially to circumvent engine timeouts. DO NOT CLOSE BROWSER TAB.`, type: 'success' });
- 
-          for (let i = 0; i < rawChunks.length; i++) {
-              const cx = rawChunks[i].trim();
-              if (cx.length < 50) continue; 
- 
-              const vectorRes = await fetch("/api/admin/xray-ingest", {
-                 method: "POST",
-                 headers: { 
-                     "Content-Type": "application/json",
-                     "Authorization": `Bearer ${token}`
-                 },
-                 body: JSON.stringify({ text: cx, subject })
-              });
- 
-              if (!vectorRes.ok) {
-                  const err = await vectorRes.json();
-                  throw new Error(`Execution Block ${i+1} collapsed: ${err.error}`);
-              }
-              
-              // Mathematically scale progress cleanly across UI bounds
-              const progress = Math.floor(20 + ((i + 1) / rawChunks.length) * 80);
-              setUploadProgress(progress);
-          }
- 
-          setResponseMessage({ text: "Automated Core Verification Complete! 100% Sequence Vectorized into Cloud Node Array.", type: 'success' });
-          setPdfFile(null); 
-          if (fileInputRef.current) fileInputRef.current.value = "";
-          setUploadProgress(100);
- 
+          uploadTask.on('state_changed', 
+             (snapshot) => {
+                 const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 20; // 0-20% for upload
+                 setUploadProgress(progress);
+             },
+             (error) => {
+                 setResponseMessage({ text: "Storage Upload Failed: " + error.message, type: 'error' });
+                 setIsInjecting(false);
+             },
+             async () => {
+                 // Upload Complete, create Firestore Tracker
+                 setResponseMessage({ text: "File uploaded. Provisioning remote worker...", type: 'success' });
+                 
+                 const jobDocRef = doc(db, "admin_jobs", jobId);
+                 await setDoc(jobDocRef, {
+                    jobId: jobId,
+                    status: 'uploading',
+                    progress: 20,
+                    subject: subject,
+                    timestamp: new Date().toISOString()
+                 });
+
+                 // Set up realtime polling instead of onSnapshot
+                 const pollInterval = setInterval(async () => {
+                     const docSnap = await getDoc(jobDocRef);
+                     if (docSnap.exists()) {
+                         const data = docSnap.data();
+                         setUploadProgress(data.progress || 20);
+                         
+                         let msg = "Processing...";
+                         if (data.status === 'extracting') msg = "Extracting raw OCR structural matrix natively...";
+                         if (data.status === 'chunking') msg = "Mechanically fracturing document into vector blocks...";
+                         if (data.status === 'embedding') msg = "Routing vectors through Gemini Semantic Layer...";
+                         if (data.status === 'pinecone_upsert') msg = "Uploading identity signatures to Pinecone Global Memory Array...";
+                         if (data.status === 'completed') {
+                             msg = "Automated Core Verification Complete! 100% Sequence Vectorized.";
+                             setIsInjecting(false);
+                             setPdfFile(null);
+                             if (fileInputRef.current) fileInputRef.current.value = "";
+                             clearInterval(pollInterval);
+                         }
+                         if (data.status === 'error') {
+                             setResponseMessage({ text: "Worker Error: " + data.error, type: 'error' });
+                             setIsInjecting(false);
+                             clearInterval(pollInterval);
+                             return;
+                         }
+                         
+                         setResponseMessage({ text: msg, type: 'success' });
+                     }
+                 }, 3000); // Poll every 3 seconds
+
+                 // Trigger Python Backend Worker
+                 try {
+                     const triggerRes = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/admin/xray-ingest-job`, {
+                         method: "POST",
+                         headers: {
+                             "Content-Type": "application/json",
+                             "Authorization": `Bearer ${token}`
+                         },
+                         body: JSON.stringify({ jobId, subject })
+                     });
+
+                     if (!triggerRes.ok) {
+                         const errorData = await triggerRes.json();
+                         throw new Error(errorData.error || "Failed to engage Python Background Worker.");
+                     }
+                 } catch (triggerError: any) {
+                     clearInterval(pollInterval);
+                     setResponseMessage({ text: triggerError.message, type: 'error' });
+                     setIsInjecting(false);
+                 }
+             }
+          );
+
        } catch (err: any) {
           setResponseMessage({ text: err.message, type: 'error' });
-       } finally {
           setIsInjecting(false);
        }
     };
