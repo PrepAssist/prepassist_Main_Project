@@ -595,19 +595,20 @@ export default function NotesTracker() {
 
      try {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        
-        // 1. Upload to Firebase Storage
-        const { documentId } = await uploadDocumentAPI(activeFile);
-        
-        // 2. Start Background Job
+
+        // Start Background Extraction Job directly (no Firebase upload needed)
+        const { getAuth } = await import("firebase/auth");
+        const { app: fbApp } = await import("@/lib/firebase");
+        const token = await getAuth(fbApp).currentUser?.getIdToken();
+
         const formData = new FormData();
         formData.append("pdf", activeFile);
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        const apiUrl = getApiUrl("");
-        fetch(`${apiUrl}/api/extract/advanced/pdf`, {
+        fetch(getApiUrl("/api/extract/advanced/pdf"), {
             method: "POST",
+            headers: token ? { "Authorization": `Bearer ${token}` } : {},
             body: formData,
         }).catch(err => console.error("Background extraction failed:", err));
         
@@ -662,19 +663,20 @@ export default function NotesTracker() {
 
      try {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        
-        // 1. Upload to Firebase Storage
-        const { documentId } = await uploadDocumentAPI(activeFile);
-        
-        // 2. Start Background Job
+
+        // Start Background Extraction Job directly (no Firebase upload needed)
+        const { getAuth } = await import("firebase/auth");
+        const { app: fbApp } = await import("@/lib/firebase");
+        const token = await getAuth(fbApp).currentUser?.getIdToken();
+
         const formData = new FormData();
         formData.append("document", activeFile);
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        const apiUrl = getApiUrl("");
-        fetch(`${apiUrl}/api/extract/advanced/docx`, {
+        fetch(getApiUrl("/api/extract/advanced/docx"), {
             method: "POST",
+            headers: token ? { "Authorization": `Bearer ${token}` } : {},
             body: formData,
         }).catch(err => console.error("Background extraction failed:", err));
         
