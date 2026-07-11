@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
-import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle, CheckCircle2, Wand2 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -638,6 +638,89 @@ export default function NotesTracker() {
      }
   };
 
+  
+  const extractDOCXContent = async () => {
+     if (!activeFile) return alert("Select a DOCX first.");
+     if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+
+     setIsProcessing(true);
+     setSavingStatus("Initializing Structural Analysis...");
+
+     try {
+        await deductCredit(userId, 3, "CloudVault Insight Extract");
+     } catch (creditErr: any) {
+        setIsProcessing(false);
+        setSavingStatus("");
+        if (creditErr.message === "INSUFFICIENT_CREDITS") {
+           setInsufficientCredits(true);
+        } else {
+           alert("Ledger validation failed natively.");
+        }
+        return;
+     }
+
+     try {
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+        const tempNoteId = `temp_${Date.now()}`;
+        
+        const notePayload = {
+           id: tempNoteId,
+           userId: userId,
+           title: `[Extracting] ${activeFile.name}`,
+           subject: activeSubject || "Processing",
+           categoryType: "core",
+           type: 'file',
+           content: "AI is analyzing this document...",
+           isExtracting: true,
+           jobId: jobId,
+           createdAt: Date.now()
+        };
+        await saveCloudNote(notePayload);
+        setNotes(prev => [notePayload, ...prev]);
+        
+        setIsEditorOpen(false);
+        setNoteTitle(""); setNoteContent(""); setSourceUrl(""); setNoteTags("");
+        
+        // 1. Upload to Firebase Storage
+        const { documentId } = await uploadDocumentAPI(activeFile);
+        
+        // 2. Trigger Backend Extraction (without waiting)
+        const formData = new FormData();
+        formData.append("document", activeFile);
+        formData.append("job_id", jobId);
+        formData.append("note_id", tempNoteId);
+        
+        const apiUrl = process.env.NEXT_PUBLIC_API_URL ;
+        fetch(`${apiUrl}/api/extract/advanced/docx`, {
+            method: "POST",
+            body: formData,
+        }).catch(err => console.error("Background extraction failed:", err));
+        
+        setActiveFile(null);
+     } catch (err: any) {
+        alert("DOCX Extraction Failed: " + err.message);
+     } finally {
+        setIsProcessing(false);
+     }
+  };
+
+
+  
+  const extractDocument = async () => {
+     if (!activeFile) return alert("Select a document first.");
+     const ext = activeFile.name.toLowerCase().split('.').pop();
+     switch(ext) {
+         case 'pdf':
+             return await extractPDFContent();
+         case 'docx':
+         case 'doc':
+             return await extractDOCXContent();
+         default:
+             alert(`Unsupported file type: ${ext}`);
+     }
+  };
+
+
   const executePdfMultiExtract = async () => {
      if (!pdfSplitFile) return alert("Select a PDF first.");
      if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
@@ -1162,13 +1245,23 @@ export default function NotesTracker() {
                                         <button onClick={()=>fileInputRef.current?.click()} className="text-[#8b5a2b] font-bold text-sm hover:text-[#f97316] transition-colors"><UploadCloud className="w-8 h-8 mx-auto mb-2"/> Upload Local PDF/Document</button>
                                      )}
                                   </div>
-                                  <button onClick={extractPDFContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
-                                     {isProcessing && savingStatus.includes("Structural Analysis") ? (
-                                         <><Loader2 className="animate-spin w-6 h-6"/> Extracting...</>
-                                     ) : (
-                                         <><FileText className="w-6 h-6 text-[#2e4a35]"/> Extract Content</>
-                                     )}
-                                  </button>
+                                  {activeFile?.name.toLowerCase().endsWith('.docx') || activeFile?.name.toLowerCase().endsWith('.doc') ? (
+                                    <button onClick={extractDOCXContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                       {isProcessing && savingStatus.includes("Structural Analysis") ? (
+                                           <><Loader2 className="animate-spin w-6 h-6"/> Extracting...</>
+                                       ) : (
+                                           <><Wand2 className="w-6 h-6"/> Extract DOCX</>
+                                       )}
+                                    </button>
+                                  ) : (
+                                    <button onClick={extractPDFContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                       {isProcessing && savingStatus.includes("Structural Analysis") ? (
+                                           <><Loader2 className="animate-spin w-6 h-6"/> Extracting...</>
+                                       ) : (
+                                           <><FileText className="w-6 h-6 text-[#2e4a35]"/> Extract Content</>
+                                       )}
+                                    </button>
+                                  )}
                                </div>
                                <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Extracted AI PDF text will map here for your explicit review and modification before syncing..." className="w-full h-40 bg-[#fdfcfb] border border-[#e5e0d8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#f97316]/50" />
                             </div>
