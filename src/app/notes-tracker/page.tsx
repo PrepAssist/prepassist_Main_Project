@@ -762,11 +762,15 @@ export default function NotesTracker() {
         formData.append("job_id", splitJobId);
 
         abortControllerRef.current = new AbortController();
-        const apiUrl = getApiUrl("");
+        const { getAuth } = await import("firebase/auth");
+        const { app: fbApp } = await import("@/lib/firebase");
+        const token = await getAuth(fbApp).currentUser?.getIdToken();
+
         let response: Response;
         try {
-           response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
+           response = await fetch(getApiUrl("/api/extract/advanced/pdf-split"), {
               method: "POST",
+              headers: token ? { "Authorization": `Bearer ${token}` } : {},
               body: formData,
               signal: abortControllerRef.current.signal
            });
