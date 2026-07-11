@@ -46,7 +46,7 @@ export interface CloudNote {
   jobId?: string;
 }
 
-const getApiUrl = () => process.env.NEXT_PUBLIC_API_URL || "https://extractor-api-r928.onrender.com";
+const getApiUrl = () => (process.env.NEXT_PUBLIC_API_URL || "https://extractor-api-r928.onrender.com").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://");
 
 const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
   const token = await getAuthToken();
