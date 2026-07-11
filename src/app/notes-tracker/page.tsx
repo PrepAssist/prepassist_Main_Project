@@ -598,8 +598,8 @@ export default function NotesTracker() {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
         // Get Auth Token directly
-        const { getAuth } = require("firebase/auth");
-        const { app: fbApp } = require("@/lib/firebase");
+        const { getAuth } = await import("firebase/auth");
+        const { app: fbApp } = await import("@/lib/firebase");
         const token = await getAuth(fbApp).currentUser?.getIdToken();
 
         const formData = new FormData();
