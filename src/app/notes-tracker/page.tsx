@@ -574,6 +574,7 @@ export default function NotesTracker() {
    };
 
   const extractPDFContent = async () => {
+     console.log("extractPDFContent triggered with file:", activeFile?.name);
      if (!activeFile) return alert("Select a PDF first.");
      if (userId === "local_guest_tracker") return alert("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
 
@@ -588,7 +589,7 @@ export default function NotesTracker() {
         if (creditErr.message === "INSUFFICIENT_CREDITS") {
            setInsufficientCredits(true);
         } else {
-           alert("Ledger validation failed natively.");
+           alert("Ledger validation failed: " + creditErr.message);
         }
         return;
      }
@@ -596,9 +597,9 @@ export default function NotesTracker() {
      try {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
 
-        // Start Background Extraction Job directly (no Firebase upload needed)
-        const { getAuth } = await import("firebase/auth");
-        const { app: fbApp } = await import("@/lib/firebase");
+        // Get Auth Token directly
+        const { getAuth } = require("firebase/auth");
+        const { app: fbApp } = require("@/lib/firebase");
         const token = await getAuth(fbApp).currentUser?.getIdToken();
 
         const formData = new FormData();
@@ -647,6 +648,7 @@ export default function NotesTracker() {
 
   
   const extractDOCXContent = async () => {
+     console.log("extractDOCXContent triggered with file:", activeFile?.name);
      if (!activeFile) return alert("Select a DOCX first.");
      if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
 
@@ -661,7 +663,7 @@ export default function NotesTracker() {
         if (creditErr.message === "INSUFFICIENT_CREDITS") {
            setInsufficientCredits(true);
         } else {
-           alert("Ledger validation failed natively.");
+           alert("Ledger validation failed: " + creditErr.message);
         }
         return;
      }
@@ -1264,7 +1266,7 @@ export default function NotesTracker() {
                                      )}
                                   </div>
                                   {activeFile?.name.toLowerCase().endsWith('.docx') || activeFile?.name.toLowerCase().endsWith('.doc') ? (
-                                    <button onClick={extractDOCXContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                    <button type="button" onClick={(e) => { e.preventDefault(); extractDOCXContent(); }} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
                                        {isProcessing ? (
                                            <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
                                        ) : (
@@ -1272,7 +1274,7 @@ export default function NotesTracker() {
                                        )}
                                     </button>
                                   ) : (
-                                    <button onClick={extractPDFContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                    <button type="button" onClick={(e) => { e.preventDefault(); extractPDFContent(); }} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
                                        {isProcessing ? (
                                            <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
                                        ) : (
