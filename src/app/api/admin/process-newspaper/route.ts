@@ -116,7 +116,7 @@ export async function POST(req: Request) {
 
     const prompt = `You are a top-tier UPSC Civil Services Examiner analyzing today's ${newspaperType}. 
     Extract the MOST EXHAUSTIVE, critical high-yield topics from this newspaper's text.
-    You MUST extract a MINIMUM of 6 to 8 completely distinct, highly important articles. 
+    You MUST extract a MINIMUM of 10 to 12 completely distinct, highly important articles. 
 
     You MUST output your ENTIRE response as a RAW JSON array of objects.
     Each object MUST have:
@@ -128,17 +128,16 @@ export async function POST(req: Request) {
 
     let resultText = "";
 
-    // STRIP OPENROUTER COMPLETELY (Credits Exhausted)
-    // EXCLUSIVE GEMINI 2.5 FLASH INFERENCE
-    if (!googleApiKey) {
-       throw new Error("CRITICAL: Both GOOGLE_API_KEY and GOOGLE_GENERATIVE_AI_API_KEY are missing from environment keys.");
+    if (!googleApiKey && !openRouterKey) {
+       throw new Error("CRITICAL: Both Google API and OpenRouter API keys are missing. Extraction cannot proceed.");
     }
 
     console.log("Engaging Gemini 2.5 Flash for Newspaper Synthesis...");
     try {
+        if (!googleApiKey) throw new Error("Google API Key missing, jumping to OpenRouter fallback.");
         const genAI = new GoogleGenerativeAI(googleApiKey);
         const model = genAI.getGenerativeModel({ 
-            model: "gemini-1.5-flash", 
+            model: "gemini-2.5-flash", 
             generationConfig: {
                 responseMimeType: "application/json",
             }
@@ -146,26 +145,95 @@ export async function POST(req: Request) {
         const genResult = await model.generateContent([prompt, extractedText]);
         resultText = genResult.response.text().trim();
     } catch (gError: any) {
-        throw new Error(`Gemini Validation Crash: ${gError.message}`);
+        console.warn(`Gemini Processing Failed: ${gError.message}. Initiating OpenRouter Fallback...`);
+        if (!openRouterKey) {
+            throw new Error(`Gemini Validation Crash: ${gError.message}. No OpenRouter fallback key available.`);
+        }
+        
+        try {
+            const orResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${openRouterKey}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-4o-mini",
+                    messages: [
+                        { role: "system", content: "You are a top-tier UPSC Civil Services Examiner." },
+                        { role: "user", content: prompt + "\n\nTEXT:\n" + extractedText }
+                    ]
+                })
+            });
+            
+            if (!orResponse.ok) {
+                const orErrorData = await orResponse.json();
+                throw new Error(`OpenRouter returned status ${orResponse.status}: ${JSON.stringify(orErrorData)}`);
+            }
+            
+            const orData = await orResponse.json();
+            resultText = orData.choices[0].message.content.trim();
+            console.log("Successfully processed via OpenRouter Fallback.");
+        } catch (orError: any) {
+            throw new Error(`CRITICAL: Both primary Gemini API and OpenRouter fallback failed! Gemini Error: ${gError.message} | OpenRouter Error: ${orError.message}`);
+        }
     }
     
     if (!resultText) {
        throw new Error(`The AI successfully read the document but output 0 items! Ensure the document isn't purely custom fonts.`);
     }
     
-    // Attempt parsing directly (responseMimeType guarantees JSON array)
+    // Robust JSON Sanitization & Repair Engine
+    const sanitizeAndParseJson = (text: string) => {
+        try {
+            // 1. Clean Markdown wrappers
+            let cleanText = text.replace(/```json/g, '').replace(/```/g, '').trim();
+            
+            // 2. Extract the actual JSON block if there's surrounding text
+            const firstBracket = cleanText.indexOf('[');
+            const lastBracket = cleanText.lastIndexOf(']');
+            if (firstBracket !== -1 && lastBracket !== -1) {
+                cleanText = cleanText.substring(firstBracket, lastBracket + 1);
+            }
+
+            // 3. Attempt direct parse
+            return JSON.parse(cleanText);
+        } catch (initialError) {
+            console.warn("Initial JSON parse failed, attempting auto-repair...");
+            
+            // 4. Truncation Repair: If it looks like it was cut off, try adding closing brackets
+            try {
+                let repairedText = text.trim();
+                if (!repairedText.endsWith(']')) {
+                    // Primitive but effective bracket balancing for truncated arrays
+                    if (repairedText.includes('{') && !repairedText.endsWith('}')) {
+                        repairedText += '"}'; // Close any open string/object
+                    }
+                    if (!repairedText.endsWith(']')) {
+                        repairedText += ' ]'; // Close the array
+                    }
+                }
+                return JSON.parse(repairedText);
+            } catch (repairError) {
+                // 5. Final Regex Extract Fallback
+                const match = text.match(/\[[\s\S]*\]/);
+                if (match) return JSON.parse(match[0]);
+                throw initialError;
+            }
+        }
+    };
+
     try {
-       const parsedResults = JSON.parse(resultText);
-       // Check if response is raw dict or array
-       if (Array.isArray(parsedResults)) {
-           return NextResponse.json({ results: parsedResults });
-       } else if (parsedResults && Array.isArray(parsedResults.results)) {
-           return NextResponse.json({ results: parsedResults.results });
+        const parsedResults = sanitizeAndParseJson(resultText);
+        if (Array.isArray(parsedResults)) {
+            return NextResponse.json({ results: parsedResults });
+        } else if (parsedResults && Array.isArray(parsedResults.results)) {
+            return NextResponse.json({ results: parsedResults.results });
         } else {
-           throw new Error("Invalid output format schema natively.");
-       }
+            throw new Error("AI returned malformed data structure.");
+        }
     } catch (parseError: any) {
-        throw new Error(`Gemini generated structured JSON incorrectly. Error: ${parseError.message} || RAW TEXT: ${resultText}`);
+        throw new Error(`Gemini generated malformed JSON. Error: ${parseError.message}. We attempted to repair it but failed. Try processing a smaller file.`);
     }
       
   } catch (err: any) {
