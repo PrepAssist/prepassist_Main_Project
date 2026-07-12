@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect } from "react";
-import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays } from "lucide-react";
+import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap } from "lucide-react";
 import { db, auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -112,9 +112,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      router.push("/");
   };
 
-  const publicRoutes = ["/", "/login", "/pricing", "/privacy", "/terms", "/support", "/services", "/services/aiforupscpreparation", "/services/upscaiapp", "/services/aiupscpreparationplatform", "/services/upscmainanswerevaluationai", "/services/pdftoquizgeneratorupsc", "/services/upscnotesmakerai", "/services/aiupsctestseries", "/services/upscaianswerwritingpractice", "/services/upsccurrentaffairsaitool", "/services/prepassistupscapp", "/services/upscmainsanswercheckeronline", "/services/aistudyappforupscaspirants", "/services/bestaiappforupsc2025", "/services/bestaitoolforupscpreparation", "/services/upscpreparationappwithai", "/services/aivstraditionalupsccoaching", "/services/freeaitoolforupscnotes", "/services/upscaimocktestplatform", "/services/bestappforupscmainswritingpractice", "/services/upscstudyappwithcurrentaffairs", "/services/aipoweredupsccoachingalternative", "/services/upscappwithpdfquizmaker", "/services/prepassistvsunacademyai"];
+  const publicRoutes = ["/", "/login", "/pricing", "/privacy", "/terms", "/support"];
   const normalizedPathname = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
-  if (publicRoutes.includes(normalizedPathname) || normalizedPathname.startsWith("/blog") || normalizedPathname.startsWith("/404") || normalizedPathname.startsWith("/not-found") || pathname.startsWith("/admin")) {
+  if (publicRoutes.includes(normalizedPathname) || pathname.startsWith("/admin")) {
      return <>{children}</>;
   }
 
@@ -182,6 +182,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="flex-1 overflow-y-auto py-8 px-4 space-y-2">
            <div className="text-xs font-black uppercase tracking-widest text-white/30 px-4 mb-4 mt-2">Core Ecosystem</div>
            <NavLink href="/dashboard" icon={LayoutDashboard} label="Dashboard Hub" />
+           <NavLink href="/courses" icon={GraduationCap} label="Courses" />
            <NavLink href="/calendar" icon={CalendarDays} label="Study Calendar" />
            <NavLink href="/ai-mentor" icon={Bot} label="AI Mentor" />
            <NavLink href="/account/billing" icon={CreditCard} label="Billing & Plans" />
@@ -276,26 +277,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                </button>
 
                {/* Cloud Vault Volume Tracking Link */}
-               {(() => {
-                  const limitBytes = userTier === "ultimate" ? 2147483648 : 1073741824;
-                  const usageRatio = dataVolumeBytes / limitBytes;
-
-                  let themeColor = { bg: "from-emerald-500/10 to-teal-500/10", border: "border-emerald-500/20", icon: "text-emerald-400", hover: "hover:bg-emerald-500/20", text: "text-emerald-300" };
-                  if (usageRatio >= 1.0) {
-                    themeColor = { bg: "from-red-500/10 to-rose-500/10", border: "border-red-500/20", icon: "text-red-400", hover: "hover:bg-red-500/20", text: "text-red-300" };
-                  } else if (usageRatio >= 0.75) {
-                    themeColor = { bg: "from-orange-500/10 to-amber-500/10", border: "border-orange-500/20", icon: "text-orange-400", hover: "hover:bg-orange-500/20", text: "text-orange-300" };
-                  }
-
-                  return (
-                     <Link href="/cloud-vault" className={`flex items-center gap-1.5 bg-gradient-to-r ${themeColor.bg} border ${themeColor.border} px-3 py-1.5 rounded-full ${themeColor.hover} transition-all group shrink-0`}>
-                        <HardDrive className={`w-3.5 h-3.5 ${themeColor.icon} group-hover:scale-110`} />
-                        <span className={`text-[10px] md:text-sm font-black ${themeColor.text}`}>
-                           {dataVolumeBytes === 0 ? "0 KB" : formatBytes(dataVolumeBytes).replace(" Bytes", " KB")} / {userTier === 'ultimate' ? '2 GB' : '1 GB'}
-                        </span>
-                     </Link>
-                  );
-               })()}
+               <Link href="/cloud-vault" className="flex items-center gap-1.5 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-full hover:bg-emerald-500/20 transition-all group shrink-0">
+                  <HardDrive className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110" />
+                  <span className="text-[10px] md:text-sm font-black text-emerald-300">
+                     {formatBytes(dataVolumeBytes)}
+                  </span>
+               </Link>
 
                {/* Account Management Dropdown */}
                <div className="relative shrink-0">
