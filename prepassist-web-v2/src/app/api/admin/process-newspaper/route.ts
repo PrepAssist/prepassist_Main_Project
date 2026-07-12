@@ -116,7 +116,7 @@ export async function POST(req: Request) {
 
     const prompt = `You are a top-tier UPSC Civil Services Examiner analyzing today's ${newspaperType}. 
     Extract the MOST EXHAUSTIVE, critical high-yield topics from this newspaper's text.
-    You MUST extract a MINIMUM of 6 to 8 completely distinct, highly important articles. 
+    You MUST extract a MINIMUM of 10 to 12 completely distinct, highly important articles. 
 
     You MUST output your ENTIRE response as a RAW JSON array of objects.
     Each object MUST have:
@@ -183,58 +183,241 @@ export async function POST(req: Request) {
        throw new Error(`The AI successfully read the document but output 0 items! Ensure the document isn't purely custom fonts.`);
     }
     
-    // Robust JSON Sanitization & Repair Engine
-    const sanitizeAndParseJson = (text: string) => {
-        try {
-            // 1. Clean Markdown wrappers
-            let cleanText = text.replace(/```json/g, '').replace(/```/g, '').trim();
-            
-            // 2. Extract the actual JSON block if there's surrounding text
-            const firstBracket = cleanText.indexOf('[');
-            const lastBracket = cleanText.lastIndexOf(']');
-            if (firstBracket !== -1 && lastBracket !== -1) {
-                cleanText = cleanText.substring(firstBracket, lastBracket + 1);
-            }
+    // ===== ROBUST JSON SANITIZATION & REPAIR ENGINE v2 =====
 
-            // 3. Attempt direct parse
-            return JSON.parse(cleanText);
-        } catch (initialError) {
-            console.warn("Initial JSON parse failed, attempting auto-repair...");
-            
-            // 4. Truncation Repair: If it looks like it was cut off, try adding closing brackets
-            try {
-                let repairedText = text.trim();
-                if (!repairedText.endsWith(']')) {
-                    // Primitive but effective bracket balancing for truncated arrays
-                    if (repairedText.includes('{') && !repairedText.endsWith('}')) {
-                        repairedText += '"}'; // Close any open string/object
+    /**
+     * Deep-cleans a raw AI text response into valid JSON.
+     * Handles: markdown wrappers, unescaped newlines/tabs/control chars
+     * inside string values, unescaped internal quotes, truncated output,
+     * and bracket imbalance.
+     */
+    const sanitizeAndParseJson = (raw: string): any[] => {
+        // Phase 1: Strip markdown fences and extract the JSON array region
+        let text = raw.replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+        const firstBracket = text.indexOf('[');
+        const lastBracket = text.lastIndexOf(']');
+        if (firstBracket !== -1 && lastBracket > firstBracket) {
+            text = text.substring(firstBracket, lastBracket + 1);
+        } else if (firstBracket !== -1) {
+            // Truncated — no closing bracket
+            text = text.substring(firstBracket);
+        }
+
+        // Phase 2: Character-level walk to escape illegal chars inside JSON string values
+        const fixStringEscapes = (src: string): string => {
+            const out: string[] = [];
+            let inString = false;
+            let i = 0;
+            while (i < src.length) {
+                const ch = src[i];
+                if (inString) {
+                    if (ch === '\\') {
+                        // Keep valid escape sequences; fix invalid ones
+                        const next = src[i + 1];
+                        if (next && '"\\/bfnrtu'.includes(next)) {
+                            out.push(ch, next);
+                            i += 2;
+                        } else {
+                            // Orphan backslash — escape it
+                            out.push('\\\\');
+                            i++;
+                        }
+                    } else if (ch === '"') {
+                        // Could be end-of-string or unescaped interior quote.
+                        // Heuristic: if followed by , : ] } or whitespace then those,
+                        // it's likely the real closing quote.
+                        const after = src.substring(i + 1).trimStart();
+                        if (
+                            after.length === 0 ||
+                            after[0] === ',' || after[0] === ':' ||
+                            after[0] === '}' || after[0] === ']'
+                        ) {
+                            out.push('"');
+                            inString = false;
+                            i++;
+                        } else {
+                            // Interior unescaped quote — escape it
+                            out.push('\\"');
+                            i++;
+                        }
+                    } else if (ch === '\n') {
+                        out.push('\\n');
+                        i++;
+                    } else if (ch === '\r') {
+                        out.push('\\r');
+                        i++;
+                    } else if (ch === '\t') {
+                        out.push('\\t');
+                        i++;
+                    } else if (ch.charCodeAt(0) < 0x20) {
+                        // Other control characters — strip them
+                        i++;
+                    } else {
+                        out.push(ch);
+                        i++;
                     }
-                    if (!repairedText.endsWith(']')) {
-                        repairedText += ' ]'; // Close the array
+                } else {
+                    if (ch === '"') {
+                        inString = true;
                     }
+                    out.push(ch);
+                    i++;
                 }
-                return JSON.parse(repairedText);
-            } catch (repairError) {
-                // 5. Final Regex Extract Fallback
-                const match = text.match(/\[[\s\S]*\]/);
-                if (match) return JSON.parse(match[0]);
-                throw initialError;
+            }
+            return out.join('');
+        };
+
+        const fixed = fixStringEscapes(text);
+
+        // Phase 3: Bracket balancing for truncated output
+        const balance = (s: string): string => {
+            let opens = 0, openArr = 0;
+            let inStr = false;
+            for (let i = 0; i < s.length; i++) {
+                const c = s[i];
+                if (c === '\\' && inStr) { i++; continue; }
+                if (c === '"') { inStr = !inStr; continue; }
+                if (inStr) continue;
+                if (c === '{') opens++;
+                if (c === '}') opens--;
+                if (c === '[') openArr++;
+                if (c === ']') openArr--;
+            }
+            // If we're inside an unclosed string, close it
+            if (inStr) s += '"';
+            while (opens > 0) { s += '}'; opens--; }
+            while (openArr > 0) { s += ']'; openArr--; }
+
+            // Remove any trailing comma before closing bracket
+            s = s.replace(/,\s*([\]}])/g, '$1');
+            return s;
+        };
+
+        // Phase 4: Try parsing with escalating repair
+        // Attempt 1: Direct parse of escape-fixed text
+        try { return JSON.parse(fixed); } catch (_e1) { /* continue */ }
+
+        // Attempt 2: Balance brackets and retry
+        try { return JSON.parse(balance(fixed)); } catch (_e2) { /* continue */ }
+
+        // Attempt 3: Extract individual JSON objects with regex and assemble array
+        console.warn("Standard JSON repair failed. Attempting individual object extraction...");
+        const objects: any[] = [];
+        // Match top-level {...} blocks greedily
+        const objRegex = /\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/g;
+        let match;
+        while ((match = objRegex.exec(fixed)) !== null) {
+            try {
+                const obj = JSON.parse(match[0]);
+                if (obj.title && obj.content) {
+                    objects.push(obj);
+                }
+            } catch {
+                // Try fixing this individual object
+                try {
+                    const obj = JSON.parse(balance(fixStringEscapes(match[0])));
+                    if (obj.title && obj.content) {
+                        objects.push(obj);
+                    }
+                } catch { /* skip this object */ }
             }
         }
+        if (objects.length > 0) {
+            console.log(`Object extraction recovered ${objects.length} valid articles.`);
+            return objects;
+        }
+
+        // All attempts failed
+        throw new Error("All JSON repair strategies exhausted.");
     };
 
+    // ===== PARSE WITH AUTOMATIC RETRY =====
+    let parsedResults: any[] | null = null;
+    let lastParseError = "";
+
+    // Attempt 1: Parse the original result
     try {
-        const parsedResults = sanitizeAndParseJson(resultText);
-        if (Array.isArray(parsedResults)) {
-            return NextResponse.json({ results: parsedResults });
-        } else if (parsedResults && Array.isArray(parsedResults.results)) {
-            return NextResponse.json({ results: parsedResults.results });
-        } else {
-            throw new Error("AI returned malformed data structure.");
+        const parsed: any = sanitizeAndParseJson(resultText);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+            parsedResults = parsed;
+        } else if (parsed && Array.isArray(parsed.results) && parsed.results.length > 0) {
+            parsedResults = parsed.results;
         }
-    } catch (parseError: any) {
-        throw new Error(`Gemini generated malformed JSON. Error: ${parseError.message}. We attempted to repair it but failed. Try processing a smaller file.`);
+    } catch (e: any) {
+        lastParseError = e.message;
+        console.warn(`First parse attempt failed: ${lastParseError}`);
     }
+
+    // Attempt 2: If first parse failed, retry Gemini with a stricter, simpler prompt
+    if (!parsedResults && googleApiKey) {
+        console.log("Retrying Gemini with simplified JSON-strict prompt...");
+        try {
+            const genAI = new GoogleGenerativeAI(googleApiKey);
+            const retryModel = genAI.getGenerativeModel({
+                model: "gemini-2.5-flash",
+                generationConfig: {
+                    responseMimeType: "application/json",
+                    temperature: 0.1,
+                }
+            });
+            const retryPrompt = `Analyze this ${newspaperType} newspaper text and extract 8-10 important UPSC topics.
+Return ONLY a JSON array. Each element must have exactly these keys:
+- "title": string (topic name)
+- "tags": string array (e.g. ["GS2","Polity"])
+- "content": string (analysis, use \\n for newlines, do NOT use literal line breaks inside strings)
+
+CRITICAL: Ensure all strings are properly escaped. Do not use literal newlines inside JSON strings. Use \\n instead.`;
+
+            const retryResult = await retryModel.generateContent([retryPrompt, extractedText.substring(0, 60000)]);
+            const retryText = retryResult.response.text().trim();
+            const retryParsed = sanitizeAndParseJson(retryText);
+            if (Array.isArray(retryParsed) && retryParsed.length > 0) {
+                parsedResults = retryParsed;
+                console.log(`Retry succeeded with ${parsedResults.length} articles.`);
+            }
+        } catch (retryError: any) {
+            console.warn(`Retry also failed: ${retryError.message}`);
+        }
+    }
+
+    // Attempt 3: If both Gemini attempts failed, try OpenRouter as final fallback
+    if (!parsedResults && openRouterKey) {
+        console.log("Final fallback: trying OpenRouter for clean JSON...");
+        try {
+            const orFallback = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "Authorization": `Bearer ${openRouterKey}`,
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    model: "openai/gpt-4o-mini",
+                    response_format: { type: "json_object" },
+                    messages: [
+                        { role: "system", content: "Return a JSON object with a 'results' array." },
+                        { role: "user", content: `Extract 8 important UPSC topics from this ${newspaperType} text. Return {"results": [{"title":"...","tags":["..."],"content":"..."}]}.\n\nTEXT:\n${extractedText.substring(0, 50000)}` }
+                    ]
+                })
+            });
+            if (orFallback.ok) {
+                const orData = await orFallback.json();
+                const orContent = orData.choices?.[0]?.message?.content?.trim();
+                if (orContent) {
+                    const orParsed = JSON.parse(orContent);
+                    parsedResults = orParsed.results || orParsed;
+                    console.log("OpenRouter JSON fallback succeeded.");
+                }
+            }
+        } catch (orErr: any) {
+            console.warn(`OpenRouter JSON fallback failed: ${orErr.message}`);
+        }
+    }
+
+    if (parsedResults && parsedResults.length > 0) {
+        return NextResponse.json({ results: parsedResults });
+    }
+
+    throw new Error(`All extraction attempts failed. Last error: ${lastParseError || "Unknown"}. The newspaper PDF may contain unreadable content.`);
       
   } catch (err: any) {
     console.error("Newspaper Extraction Error:", err);
