@@ -338,6 +338,14 @@ function PricingContent() {
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Trial Pipeline Execution</li>
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Entry-level Analytics</li>
             </ul>
+            <div className="text-[10px] text-slate-500 text-center mb-3">
+               Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
+               <div className="mt-1 flex items-center justify-center gap-2">
+                  <a href="https://www.prepassist.in/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Privacy Policy</a>
+                  <span>•</span>
+                  <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Terms of Use</a>
+               </div>
+            </div>
             <button 
                onClick={() => handlePaymentLink('starter')} 
                disabled={isProcessing} 
@@ -362,6 +370,14 @@ function PricingContent() {
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Vision AI Mains Evaluator Access</li>
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Priority Pipeline Extraction</li>
             </ul>
+            <div className="text-[10px] text-slate-500 text-center mb-3">
+               Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
+               <div className="mt-1 flex items-center justify-center gap-2">
+                  <a href="https://www.prepassist.in/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-indigo-400 hover:underline">Privacy Policy</a>
+                  <span>•</span>
+                  <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener noreferrer" className="text-indigo-400 hover:underline">Terms of Use</a>
+               </div>
+            </div>
             <button 
                onClick={() => handlePaymentLink('pro')} 
                disabled={isProcessing} 
@@ -385,6 +401,14 @@ function PricingContent() {
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Dedicated Mentorship Dashboard</li>
                <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Early Access LLM Testing</li>
             </ul>
+            <div className="text-[10px] text-slate-500 text-center mb-3">
+               Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
+               <div className="mt-1 flex items-center justify-center gap-2">
+                  <a href="https://www.prepassist.in/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-indigo-400 hover:underline">Privacy Policy</a>
+                  <span>•</span>
+                  <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener noreferrer" className="text-indigo-400 hover:underline">Terms of Use</a>
+               </div>
+            </div>
             <button 
                onClick={() => handlePaymentLink('ultimate')} 
                disabled={isProcessing} 
@@ -417,6 +441,14 @@ function PricingContent() {
                <div className="text-slate-500 text-sm font-black uppercase tracking-widest mb-2">Monthly Fee</div>
                <div className="flex items-baseline gap-1 mb-6">
                   <span className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-br from-sky-400 to-indigo-400">₹199</span>
+               </div>
+               <div className="text-[10px] text-slate-500 text-center mb-4">
+                  Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
+                  <div className="mt-1 flex items-center justify-center gap-2">
+                     <a href="https://www.prepassist.in/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Privacy Policy</a>
+                     <span>•</span>
+                     <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Terms of Use</a>
+                  </div>
                </div>
                <button onClick={handleBuyCloudNotes} disabled={isProcessing} className="w-full py-4 bg-sky-600 hover:bg-sky-500 text-white font-black rounded-xl shadow-lg transition-all disabled:opacity-50">
                   {isProcessing ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : (userHasCloudVault ? 'Extend Cloud Vault (+1GB)' : 'Unlock Cloud Vault')}
