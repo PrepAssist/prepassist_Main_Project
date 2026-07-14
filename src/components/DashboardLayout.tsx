@@ -182,7 +182,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="flex-1 overflow-y-auto py-8 px-4 space-y-2">
            <div className="text-xs font-black uppercase tracking-widest text-white/30 px-4 mb-4 mt-2">Core Ecosystem</div>
            <NavLink href="/dashboard" icon={LayoutDashboard} label="Dashboard Hub" />
-           <NavLink href="/courses" icon={GraduationCap} label="Courses" />
+           <a href="/courses" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all text-white/50 hover:text-white hover:bg-white/5">
+             <GraduationCap className="w-5 h-5" /> Courses
+           </a>
            <NavLink href="/calendar" icon={CalendarDays} label="Study Calendar" />
            <NavLink href="/ai-mentor" icon={Bot} label="AI Mentor" />
            <NavLink href="/account/billing" icon={CreditCard} label="Billing & Plans" />
