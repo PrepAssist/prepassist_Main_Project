@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, BrainCircuit, Activity, Globe } from "lucide-react";
-import { extractQuizAPI } from "@/lib/api";
 import { saveQuizResult } from "@/lib/quiz";
 import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
@@ -11,6 +10,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { extractQuizAPI } from "@/lib/api";
 
 interface QuizOption {
   id: string;
@@ -180,18 +180,47 @@ export default function InteractiveQuizEngine() {
        if (!userId) throw new Error("Authentication required to utilize premium PDF Extraction.");
        await deductCredit(userId, 5, "PDF Data Extraction");
 
-       setSimulatedProgress(0);
-       const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
-       const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
-          if (docSnap.exists()) {
-             const data = docSnap.data();
-             if (data.progress !== undefined) setSimulatedProgress(data.progress);
-          }
-       });
+       let fileToSend: File | Blob = file;
 
-       const response = await extractQuizAPI(file, selectedLanguage, jobId);
-       unsubscribe();
-       const results = response.results;
+       // Safety Check for Gateway Payload Limit
+       if (file.size > 100 * 1024 * 1024) {
+         console.log(`Large PDF detected (${file.size} bytes). Slicing to 10 pages for stable uplink...`);
+         try {
+            const { PDFDocument } = await import("pdf-lib");
+            const arrayBuffer = await file.arrayBuffer();
+            const pdfDoc = await PDFDocument.load(arrayBuffer);
+            const totalPages = pdfDoc.getPageCount();
+            
+            if (totalPages > 10) {
+               const newPdf = await PDFDocument.create();
+               const copiedPages = await newPdf.copyPages(pdfDoc, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+               copiedPages.forEach(p => newPdf.addPage(p));
+               const slicedPdfBytes = await newPdf.save();
+               fileToSend = new Blob([slicedPdfBytes], { type: 'application/pdf' });
+            }
+         } catch (sliceErr) {
+            console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
+         }
+       }
+
+        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+        setSimulatedProgress(0);
+
+        const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+           if (docSnap.exists()) {
+              const data = docSnap.data();
+              if (data.progress !== undefined) setSimulatedProgress(data.progress);
+           }
+        });
+
+        let response;
+        try {
+           response = await extractQuizAPI(file, selectedLanguage, jobId);
+        } finally {
+           unsubscribe();
+        }
+
+        const results = response.results;
 
        if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
        
@@ -207,23 +236,19 @@ export default function InteractiveQuizEngine() {
        const t1 = performance.now();
        const timeTaken = ((t1 - t0) / 1000).toFixed(1);
        setSuccessMessage(`Extraction Complete: ${results.length} questions parsed natively in ${timeTaken} seconds.`);
-       setSimulatedProgress(100);
+       setTimeout(() => setSuccessMessage(null), 5000);
        
-       setTimeout(() => {
-         setIsProcessing(false);
-         setSuccessMessage("");
-       }, 2000);
      } catch (err: any) {
-       console.error("PDF Processing Error:", err);
-       setSimulatedProgress(100);
-       if (err.message === "INSUFFICIENT_CREDITS") {
-         setInsufficientCredits(true);
+       if (err.name === 'AbortError') {
+          console.log("User violently terminated the Extraction Loop.");
+       } else if (err.message === "INSUFFICIENT_CREDITS") {
+          setInsufficientCredits(true);
        } else {
-         alert(err.message || "Failed to process PDF.");
+          alert("CRASH LOG: " + err.message);
        }
-       setIsProcessing(false);
      } finally {
-       controller.abort();
+       setIsProcessing(false);
+       setAbortController(null);
      }
   };
 
@@ -422,7 +447,7 @@ export default function InteractiveQuizEngine() {
                 <Loader2 className="w-16 h-16 text-indigo-400 animate-spin relative z-10" />
               </div>
               <h3 className="text-2xl font-black text-slate-800">Deep Decoding Exam Buffer...</h3>
-              <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-4 mb-8">Simultaneously solving up to 100 UPSC logic pathways.</p>
+              <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-4 mb-10">Simultaneously solving up to 100 UPSC logic pathways.</p>
               
               <div className="w-full max-w-md bg-slate-200 rounded-full h-2 mb-2 overflow-hidden shadow-inner">
                 <div 
@@ -431,7 +456,7 @@ export default function InteractiveQuizEngine() {
                 ></div>
               </div>
               <p className="text-indigo-500 font-black mb-10 text-lg">{Math.round(simulatedProgress)}%</p>
-
+              
               <AnimatePresence mode="wait">
                  <motion.div 
                     key={tipIndex}
@@ -523,9 +548,9 @@ export default function InteractiveQuizEngine() {
                            disabled={isRevealed}
                            className={`w-full text-left p-4 md:p-5 rounded-xl border-2 transition-all flex items-center justify-between font-medium text-sm md:text-base ${boxStyle}`}
                          >
-                           <div className="flex gap-4 items-start flex-1">
-                             <span className="font-black opacity-50 uppercase shrink-0 min-w-[2rem] pt-0.5">[{opt.id}]</span>
-                             <span className="flex-1">{opt.text}</span>
+                           <div className="flex gap-4 items-start">
+                             <span className="font-black opacity-50 uppercase">[{opt.id}]</span>
+                             {opt.text}
                            </div>
                            {icon}
                          </button>
@@ -533,23 +558,45 @@ export default function InteractiveQuizEngine() {
                    })}
                 </div>
 
-                {/* Explanation Reveal */}
-                <AnimatePresence>
-                   {isRevealed && (
-                      <motion.div 
-                        initial={{opacity:0, height:0, marginTop:0}} 
-                        animate={{opacity:1, height:'auto', marginTop:40}} 
-                        className="overflow-hidden"
-                      >
-                         <div className="bg-white border border-slate-300 p-6 md:p-8 rounded-2xl relative shadow-inner">
-                            <h4 className="text-xs uppercase tracking-widest text-sky-400 font-black mb-3">AI Deep Explanation</h4>
-                            <p className="text-slate-600 leading-relaxed prose ">
-                               {questions[currentIndex].explanation}
-                            </p>
-                         </div>
-                      </motion.div>
-                   )}
-                </AnimatePresence>
+                 {/* Explanation Reveal */}
+                 <AnimatePresence>
+                    {isRevealed && (() => {
+                       const isCorrect = selectedOptionId === questions[currentIndex].correctOptionId;
+                       const correctOption = questions[currentIndex].options.find(o => o.id === questions[currentIndex].correctOptionId);
+                       
+                       return (
+                       <motion.div 
+                         initial={{opacity:0, height:0, marginTop:0}} 
+                         animate={{opacity:1, height:'auto', marginTop:40}} 
+                         className="overflow-hidden"
+                       >
+                          <div className={`p-6 md:p-8 rounded-2xl relative shadow-inner border ${isCorrect ? 'bg-green-500/5 border-green-500/30' : 'bg-rose-500/5 border-rose-500/30'}`}>
+                             <div className="flex items-center gap-2 mb-4">
+                                {isCorrect ? <CheckCircle2 className="w-5 h-5 text-green-500" /> : <XCircle className="w-5 h-5 text-rose-500" />}
+                                <h4 className={`text-sm uppercase tracking-widest font-black ${isCorrect ? 'text-green-500' : 'text-rose-500'}`}>
+                                   {isCorrect ? "Correct!" : "Incorrect"}
+                                </h4>
+                             </div>
+
+                             {!isCorrect && correctOption && (
+                                <div className="mb-4 pb-4 border-b border-rose-500/20">
+                                   <p className="text-xs uppercase tracking-widest text-rose-400/80 font-bold mb-1">The correct answer is:</p>
+                                   <p className="text-slate-700 font-medium">
+                                      <span className="font-black uppercase mr-2">[{correctOption.id}]</span>
+                                      {correctOption.text}
+                                   </p>
+                                </div>
+                             )}
+
+                             <h4 className="text-xs uppercase tracking-widest text-sky-400 font-black mb-2 mt-4">AI Deep Explanation</h4>
+                             <p className="text-slate-600 leading-relaxed prose ">
+                                {questions[currentIndex].explanation}
+                             </p>
+                          </div>
+                       </motion.div>
+                       );
+                    })()}
+                 </AnimatePresence>
              </div>
 
              {/* Footer Controls */}

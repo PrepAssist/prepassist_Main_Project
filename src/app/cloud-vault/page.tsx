@@ -2,50 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, CloudNote, formatBytes, subscribeCloudNotes } from "@/lib/cloud_notes";
+import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, CloudNote, formatBytes } from "@/lib/cloud_notes";
 import { storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
 import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive, Eye, X } from "lucide-react";
 import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
-import rehypeRaw from 'rehype-raw';
 import { db } from "@/lib/firebase";
 import { doc, onSnapshot } from "firebase/firestore";
 import { normalizeToHTML } from '@/lib/normalize-content';
 import { fetchUserProfile } from "@/lib/credits";
 import Link from 'next/link';
 import { UploadCloud } from "lucide-react";
-
-const ExtractionProgress = ({ jobId }: { jobId: string }) => {
-   const [progress, setProgress] = useState(0);
-   const [status, setStatus] = useState("Initializing...");
-   
-   useEffect(() => {
-      if (!jobId) return;
-      const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
-         if (docSnap.exists()) {
-            const data = docSnap.data();
-            if (data.progress !== undefined) setProgress(data.progress);
-            if (data.status) setStatus(data.status);
-         }
-      });
-      return () => unsubscribe();
-   }, [jobId]);
-   
-   return (
-      <div className="w-full mt-4 bg-[#f9f7f4] p-4 rounded-xl border border-[#e5e0d8]">
-         <div className="flex justify-between items-center mb-2">
-            <span className="text-xs font-bold text-[#f97316] uppercase flex items-center gap-2">
-               <Loader2 className="w-3 h-3 animate-spin" /> {status}
-            </span>
-            <span className="text-xs font-bold text-[#8b5a2b]">{progress}%</span>
-         </div>
-         <div className="w-full bg-[#e5e0d8] rounded-full h-1.5 overflow-hidden">
-            <div className="bg-[#f97316] h-1.5 rounded-full transition-all duration-500 ease-out" style={{ width: `${progress}%` }} />
-         </div>
-      </div>
-   );
-};
+import remarkGfm from 'remark-gfm';
+import rehypeRaw from 'rehype-raw';
 
 export const formatNoteTitle = (title: string) => {
    if (!title) return "Untitled";
@@ -99,7 +68,6 @@ export default function CloudVaultManager() {
    const [hasAccess, setHasAccess] = useState<boolean>(true);
 
    useEffect(() => {
-      let unsubscribe: (() => void) | undefined;
       const initVault = async () => {
          const { auth } = await import("@/lib/firebase");
          const user = auth.currentUser;
@@ -135,23 +103,15 @@ export default function CloudVaultManager() {
          const loadingTimeout = setTimeout(() => setIsLoading(false), 8000);
          
          try {
-            unsubscribe = subscribeCloudNotes(uid, (dbNotes) => {
-               clearTimeout(loadingTimeout);
-               setNotes(dbNotes);
-               setIsLoading(false);
-            });
+            const data = await fetchCloudNotes(uid);
+            setNotes(data);
          } catch (e) {
-            clearTimeout(loadingTimeout);
-            console.error("Failed to subscribe to Vault Data.");
-            setIsLoading(false);
+            console.error("Failed to hydrate Vault Data.");
          }
+         setIsLoading(false);
       };
       
       initVault();
-
-      return () => {
-         if (unsubscribe) unsubscribe();
-      };
    }, []);
 
    const getWeight = (n: CloudNote) => n.fileSizeBytes || 102400;
@@ -381,10 +341,6 @@ export default function CloudVaultManager() {
                                        <Hash className="w-3 h-3"/> {note.subject}
                                     </span>
                                  </div>
-                                 
-                                 {note.isExtracting && note.jobId && (
-                                    <ExtractionProgress jobId={note.jobId} />
-                                 )}
                               </div>
 
                               {/* Format Typology */}

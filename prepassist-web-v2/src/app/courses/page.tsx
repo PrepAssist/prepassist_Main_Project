@@ -1,22 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { auth } from "@/lib/firebase";
-import { onAuthStateChanged, User } from "firebase/auth";
+import { useEffect } from "react";
+import { useAuth } from "@/lib/useAuth";
 import { motion } from "framer-motion";
 import { GraduationCap, Loader2, ShieldCheck } from "lucide-react";
 
 export default function CoursesRedirect() {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      setLoading(false);
-    });
-    return () => unsubscribe();
-  }, []);
+  const { user, loading } = useAuth();
 
   useEffect(() => {
     if (!loading) {

@@ -19,11 +19,11 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
     const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
 
     // We use direct REST fetch for maximum reliability and to force 3072 dimensions
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent?key=${apiKey}`, {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent?key=${apiKey}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "models/gemini-embedding-2-preview",
+        model: "models/gemini-embedding-2",
         content: { parts: [{ text: taskText }] },
         outputDimensionality: 3072
       })
