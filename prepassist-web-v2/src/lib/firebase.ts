@@ -12,16 +12,13 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID
 };
 
-const isConfigValid = !!firebaseConfig.apiKey;
-const activeConfig = isConfigValid ? firebaseConfig : { ...firebaseConfig, apiKey: "mock-api-key-for-build-safety" };
-
-export const app = !getApps().length ? initializeApp(activeConfig) : getApp();
+export const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 let adminAppInstance;
 try {
   adminAppInstance = getApp("admin");
 } catch {
-  adminAppInstance = initializeApp(activeConfig, "admin");
+  adminAppInstance = initializeApp(firebaseConfig, "admin");
 }
 export const adminApp = adminAppInstance;
 

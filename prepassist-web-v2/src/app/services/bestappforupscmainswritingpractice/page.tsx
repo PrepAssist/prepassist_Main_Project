@@ -281,7 +281,7 @@ export default function BestAppForUPSCMainsWritingPracticePage() {
               </div>
               <div className="border-t border-slate-200 pt-6">
                 <h4 className="font-bold text-slate-900 mb-2">How many apps do I actually need for UPSC mains preparation?</h4>
-                <p className="text-sm">The most effective strategies involve two to three apps used for distinct purposes. Going beyond three apps creates monitoring noise than value.</p>
+                <p className="text-sm">The most effective strategies involve two to three apps used for distinct purposes. Going beyond three apps creates more noise than value.</p>
               </div>
               <div className="border-t border-slate-200 pt-6">
                 <h4 className="font-bold text-slate-900 mb-2">Should I start mains answer writing before clearing prelims?</h4>

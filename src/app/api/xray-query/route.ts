@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
+import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
+import { GoogleGenerativeAI } from '@google/generative-ai';
 
-export const dynamic = 'force-dynamic';
-export const revalidate = 0;
+// Native Fallback Engine Initialization
+const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
+const genAI = new GoogleGenerativeAI(apiKey);
 
 export async function POST(req: Request) {
   try {
@@ -11,36 +14,78 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Sentence not provided.' }, { status: 400 });
     }
 
-    // Forward the request to the new Python API Workflow Architecture
-    const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ;
-    
-    // Extract the authorization header to pass the Firebase token downstream
-    const authHeader = req.headers.get('authorization') || req.headers.get('Authorization');
+    // Phase 1: Native Pinecone Vector Searching globally against pre-seeded exact matrices.
+    try {
+      const targetVector = await generateUPSCIdentity(sentence);
+      const { pinecone } = await import('@/lib/pinecone');
+      const index = pinecone.index('reference-materials');
 
-    const response = await fetch(`${API_BASE_URL}/xray/query`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "Authorization": authHeader || ""
-        },
-        body: JSON.stringify({ sentence }),
-        cache: "no-store"
-    });
+      const searchResults = await index.query({
+         vector: targetVector,
+         topK: 1,
+         includeMetadata: true
+      });
+      const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.80);
 
-    if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        console.error("Python X-Ray API Failed:", errorData);
-        return NextResponse.json(
-            { error: errorData.detail || 'Python X-Ray Engine Failure' }, 
-            { status: response.status }
-        );
+      if (matches && matches.length > 0) {
+        const match: any = matches[0].metadata;
+        return NextResponse.json({
+          match: true,
+          similarity: matches[0].score,
+          deep_dive: match.deep_dive || match.content || "N/A",
+          current_affairs: match.current_affairs || "N/A",
+          prelims_practice: match.prelims_practice || "N/A",
+          history: match.history || "Pre-seeded historical data unavailable.",
+          references: match.references || "Refer to core UPSC textbooks or official Constitutional provisions."
+        });
+      }
+    } catch (e) {
+      console.log("Pinecone Search Miss/Error. Triggering Generative AI Fallback Engine.", e);
     }
 
-    const data = await response.json();
-    return NextResponse.json(data);
+    // Phase 2: Generative AI Dynamic Synthesis (If Pinecone misses or errors out)
+    if (!apiKey) {
+      return NextResponse.json({ error: 'Native Google API Credentials missing for fallback generator.' }, { status: 500 });
+    }
+
+    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+    const extractionPrompt = `
+      You are a strict UPSC Professor. I have a sentence extracted from a document. 
+      Analyze this sentence strictly from the UPSC Civil Services perspective: "${sentence}"
+      
+      Generate a perfect JSON object exactly containing these 5 string keys:
+      1. "deep_dive": Explain the absolute core administrative or conceptual depth of this topic.
+      2. "current_affairs": Provide recent real-world current events or context linked to this.
+      3. "prelims_practice": Create one tricky UPSC Prelims-style multiple choice question and provide the answer.
+      4. "history": Provide the historical background or evolution of this subject if applicable.
+      5. "references": List standard UPSC books (e.g., Laxmikanth, spectrum) or reports (ARC) relevant here.
+      
+      Output ONLY raw parseable JSON without any markdown formatting or codeblocks.
+    `;
+
+    const result = await model.generateContent(extractionPrompt);
+    const responseText = result.response.text().trim().replace(/^```json\s*/, '').replace(/```\s*$/, '');
+    
+    let generatedPackage;
+    try {
+       generatedPackage = JSON.parse(responseText);
+    } catch(e) {
+       console.error("AI JSON Parse Error:", e, responseText);
+       throw new Error("Generative engine failed to structure UPSC arrays.");
+    }
+
+    return NextResponse.json({
+      match: false, // Flagging false means it was synthetically generated, not pre-seeded natively.
+      similarity: 0,
+      deep_dive: generatedPackage.deep_dive || "Synthesis Failed.",
+      current_affairs: generatedPackage.current_affairs || "Synthesis Failed.",
+      prelims_practice: generatedPackage.prelims_practice || "Synthesis Failed.",
+      history: generatedPackage.history || "Synthesis Failed.",
+      references: generatedPackage.references || "Synthesis Failed."
+    });
 
   } catch (error: any) {
     console.error('X-Ray API Error:', error);
-    return NextResponse.json({ error: 'Internal X-Ray Engine Proxy Failure' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal X-Ray Engine Failure' }, { status: 500 });
   }
 }

@@ -14,20 +14,20 @@ const StructuralContentElement = ({ content }: { content: string }) => {
    return (
       <div className="w-full">
          {paragraphs.map((para, i) => {
-            if (para.startsWith('### ')) return <h3 key={i} className="text-2xl font-black text-slate-900 mt-8 mb-3">{para.replace('### ', '')}</h3>;
-            if (para.startsWith('## ')) return <h2 key={i} className="text-3xl font-black text-slate-900 mt-10 mb-4">{para.replace('## ', '')}</h2>;
-            if (para.startsWith('# ')) return <h1 key={i} className="text-4xl font-black text-slate-900 mt-12 mb-5">{para.replace('# ', '')}</h1>;
+            if (para.startsWith('### ')) return <h3 key={i} className="text-base md:text-lg font-bold text-slate-900 mt-5 mb-2">{para.replace('### ', '')}</h3>;
+            if (para.startsWith('## ')) return <h2 key={i} className="text-lg md:text-xl font-bold text-slate-900 mt-6 mb-2.5">{para.replace('## ', '')}</h2>;
+            if (para.startsWith('# ')) return <h1 key={i} className="text-xl md:text-2xl font-bold text-slate-900 mt-8 mb-3">{para.replace('# ', '')}</h1>;
             
             // Empty returns trigger breaks naturally
-            if (para.trim().length === 0) return <div key={i} className="h-4" />;
+            if (para.trim().length === 0) return <div key={i} className="h-3" />;
 
             // Process inline bolding triggers via **Text** mappings
             const parts = para.split(/(\*\*.*?\*\*)/g);
             return (
-               <p key={i} className="text-slate-700 text-lg md:text-[21px] leading-[1.85] font-medium mb-5">
+               <p key={i} className="text-slate-700 text-sm md:text-base leading-[1.6] font-normal mb-4">
                   {parts.map((p, j) => {
                      if (p.startsWith('**') && p.endsWith('**')) {
-                        return <strong key={j} className="font-black text-slate-900">{p.slice(2, -2)}</strong>;
+                        return <strong key={j} className="font-bold text-slate-900">{p.slice(2, -2)}</strong>;
                      }
                      return p;
                   })}
@@ -261,7 +261,7 @@ export default function DailyNewsUserPanel() {
                className="relative w-full h-full md:w-[96vw] md:h-[96vh] max-w-[1600px] bg-white border border-slate-200 shadow-2xl md:rounded-[2.5rem] flex flex-col overflow-hidden"
              >
                 {/* Massive Header Engine */}
-                <div className="p-6 md:px-12 md:py-8 border-b border-slate-100 flex items-center justify-between bg-white z-10 shrink-0">
+                <div className="p-4 md:px-8 md:py-5 border-b border-slate-100 flex items-center justify-between bg-white z-10 shrink-0">
                    <div className="flex flex-wrap items-center gap-3">
                      <span className="bg-indigo-50 text-indigo-600 px-4 py-2 rounded-xl text-[10px] md:text-xs font-black uppercase tracking-widest border border-indigo-100 shadow-sm">
                        {filteredArticles[activeArticleIndex].source}
@@ -279,14 +279,14 @@ export default function DailyNewsUserPanel() {
                 </div>
 
                 {/* Immense Reading Scroll Envelope */}
-                <div className="p-6 md:p-16 lg:px-32 overflow-y-auto custom-scrollbar flex-1 bg-white relative">
+                <div className="p-5 md:p-8 lg:px-16 overflow-y-auto custom-scrollbar flex-1 bg-white relative">
                    <div className="max-w-[1000px] mx-auto">
                      
-                     <h2 className="text-3xl md:text-5xl lg:text-[64px] font-black text-slate-900 leading-[1.1] mb-10 tracking-tight">
+                     <h2 className="text-xl md:text-2xl lg:text-3xl font-extrabold text-slate-900 leading-snug mb-4 tracking-tight">
                         {filteredArticles[activeArticleIndex].title}
                      </h2>
                      
-                     <div className="flex flex-wrap items-center gap-2 mb-16 pb-8 border-b-2 border-slate-100">
+                     <div className="flex flex-wrap items-center gap-2 mb-6 pb-4 border-b border-slate-100">
                        {filteredArticles[activeArticleIndex].tags?.map((tag, i) => (
                          <span key={i} className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest bg-slate-50 text-slate-600 px-4 py-2 rounded-lg border border-slate-200">
                             <Hash className="w-4 h-4 text-slate-400"/> {tag}
@@ -294,7 +294,7 @@ export default function DailyNewsUserPanel() {
                        ))}
                      </div>
 
-                     <div className="prose-none max-w-none pb-20">
+                     <div className="prose-none max-w-none pb-10">
                         {/* Dynamic Render Mapping for bolding and structure */}
                         <StructuralContentElement content={filteredArticles[activeArticleIndex].content} />
                      </div>

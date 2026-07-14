@@ -1,13 +1,16 @@
-import { storage, db } from "./firebase";
+import { db, storage } from "./firebase";
+import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch, onSnapshot } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
-import { collection, query, where, getDocs, onSnapshot, doc, getDoc, updateDoc } from "firebase/firestore";
 import { getAuthToken } from "@/lib/auth";
 
 // Foundational UPSC Classification Nodes
 export const CORE_SUBJECTS = ["Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology"];
+
 export const OPTIONAL_SUBJECTS = ["Geography", "History", "Public Administration", "Political Science & IR", "Sociology", "Psychology", "Philosophy", "Economics", "Anthropology"];
+
 export const OTHER_SUBJECTS = ["Physics", "Chemistry", "Mathematics", "Statistics", "Botany", "Zoology", "Geology", "Agriculture", "Animal Husbandry", "Civil Engineering", "Electrical Engineering", "Mechanical Engineering"];
 
+// Strict Typings ensuring polymorphic Note bounds
 export type NoteType = 'text' | 'file' | 'camera' | 'url';
 
 export interface UpdatePayload {
@@ -27,59 +30,87 @@ export interface CloudNote {
   subject: string;
   categoryType: 'core' | 'optional' | 'other';
   type: NoteType;
-  content: string;
-  fileUrl?: string;
-  sourceUrl?: string;
-  tags?: string[];
-  hasUpdates?: boolean;
-  updatesList?: UpdatePayload[];
-  fileSizeBytes?: number;
+  content: string; // The extracted AI Text, manual text, or Web Scrape
+  fileUrl?: string; // For physical PDFs or Images
+  sourceUrl?: string; // For Web scrapes
+  tags?: string[]; // Native explicitly defined global Hashtag array
+  hasUpdates?: boolean; // Evaluates dynamically against Current Affairs DB
+  updatesList?: UpdatePayload[]; // Explicit structural data of matched nodes
+  fileSizeBytes?: number; // Physical footprint calculation stored securely
   createdAt?: number;
-  disableUpdates?: boolean;
-  ignoredUpdateIds?: string[];
-  isStarred?: boolean;
-  lastSyncDate?: number;
-  lastRAGSyncDate?: number;
-  isStaged?: boolean;
-  mergedSources?: { title: string; source: string; date: string; excerpt?: string; content?: string; imageUrl?: string }[];
-  isExtracting?: boolean;
-  jobId?: string;
+  disableUpdates?: boolean; // If true, the RAG background task skips this note permanently
+  ignoredUpdateIds?: string[]; // Tracks specific news/vault IDs the student already ignored/merged
+  isStarred?: boolean; // Starred or favorite note
+  lastSyncDate?: number; // Epoch tracking when last synced against DB
+  lastRAGSyncDate?: number; // Epoch tracking when the note was last checked/matched in RAG pipeline
+  isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
+  mergedSources?: { title: string; source: string; date: string; excerpt?: string; content?: string; imageUrl?: string }[]; // Permanent record of all articles/data merged into this note
 }
-
-const getApiUrl = () => (process.env.NEXT_PUBLIC_API_URL || "https://extractor-api-r928.onrender.com").replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://");
-
-const fetchWithAuth = async (url: string, options: RequestInit = {}) => {
-  const token = await getAuthToken();
-  const headers = new Headers(options.headers || {});
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
-  // Only set Content-Type for methods that send a body — setting it on GET
-  // causes a CORS preflight that Chrome blocks for cross-origin requests.
-  const method = (options.method || 'GET').toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD') {
-    headers.set('Content-Type', 'application/json');
-  }
-  return fetch(url, { ...options, headers });
-};
 
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
    const ext = file.name.split('.').pop();
    const cleanName = `${userId}/${Date.now()}_${Math.random().toString(36).substring(7)}.${ext}`;
    const storageRef = ref(storage, `cloud_vault/${cleanName}`);
+   
    await uploadBytes(storageRef, file);
-   return await getDownloadURL(storageRef);
+   const publicUrl = await getDownloadURL(storageRef);
+   
+   return publicUrl;
 };
 
 export const saveCloudNote = async (note: CloudNote): Promise<string> => {
   try {
-    const res = await fetchWithAuth(`${getApiUrl()}/api/notes/`, {
-      method: "POST",
-      body: JSON.stringify(note)
-    });
-    if (!res.ok) throw new Error("Failed to save note via API");
-    const data = await res.json();
-    return data.id;
+    const noteId = note.id || "local_" + Date.now().toString(36);
+    
+    const normalizedTags = (note.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+    
+    // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
+    let activeUpdates: UpdatePayload[] = [];
+    if (normalizedTags.length > 0 && !note.disableUpdates) {
+       activeUpdates = await checkTopicUpdates(normalizedTags, noteId, note.content, note.ignoredUpdateIds || []);
+    }
+
+    const finalNote = {
+      ...note,
+      id: noteId,
+      updatesList: activeUpdates,
+      hasUpdates: activeUpdates.length > 0,
+      tags: normalizedTags,
+      isStaged: note.isStaged !== undefined ? note.isStaged : false, // Fix: Ensure it is explicitly false
+      lastSyncDate: note.lastSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined),
+      lastRAGSyncDate: note.lastRAGSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined),
+      createdAt: note.createdAt || Date.now(),
+    };
+    
+    // Clean payload of all explicit undefined values to natively prevent Firebase crashing
+    const cleanData = JSON.parse(JSON.stringify(finalNote));
+    const firestorePayload = {
+       ...cleanData,
+       isVerified: false
+    };
+
+    // Make it fully sync to Firestore
+    await setDoc(doc(db, "cloud_notes", noteId), firestorePayload);
+
+    // Asynchronously trigger server-side Pinecone vectorization and sync in the background
+    try {
+      getAuthToken().then((token) => {
+        if (token) {
+          fetch('/api/notes/vectorize', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({ noteId })
+          }).catch(err => console.error("Async Pinecone sync fetch failed:", err));
+        }
+      });
+    } catch (e) {
+      console.warn("Async Pinecone sync initialization failed:", e);
+    }
+
+    return noteId;
   } catch (error) {
     console.error("Cloud Vault Save Error:", error);
     throw error;
@@ -101,7 +132,7 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
     const snap = await getDocs(q);
     const existing: CloudNote[] = [];
     snap.forEach(doc => {
-        existing.push({ id: doc.id, ...doc.data() } as CloudNote);
+        existing.push(doc.data() as CloudNote);
     });
     
     // Natively sort desc by createdAt
@@ -126,7 +157,7 @@ export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[
 
     const existing: CloudNote[] = [];
     snap.forEach((doc: any) => {
-      existing.push({ id: doc.id, ...doc.data() } as CloudNote);
+      existing.push(doc.data() as CloudNote);
     });
     const sorted = existing.sort((a, b) => {
       const timeA = typeof a.createdAt === 'number' ? a.createdAt : 0;
@@ -140,28 +171,104 @@ export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[
 
 export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string, ignoredUpdateIds: string[] = []): Promise<UpdatePayload[]> => {
    try {
-      const res = await fetchWithAuth(`${getApiUrl()}/api/notes/check-updates`, {
-        method: "POST",
-        body: JSON.stringify({
-          tags,
-          currentNoteId,
-          currentContent,
-          ignoredUpdateIds
-        })
+      if (!tags || tags.length === 0) return [];
+
+      let lowerTags = tags.map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+      // array-contains-any forces a hard structural limit of exactly 10 parameters natively 
+      if (lowerTags.length > 10) lowerTags = lowerTags.slice(0, 10);
+      
+      const qAffairs = query(
+         collection(db, "current_affairs"),
+         where("tags", "array-contains-any", lowerTags)
+      );
+
+      const qGlobalNotes = query(
+         collection(db, "cloud_notes"),
+         where("tags", "array-contains-any", lowerTags)
+      );
+
+      // Execute both hashtag pipelines concurrently for zero latency natively
+      const [affairsSnap, notesSnap] = await Promise.all([
+          getDocs(qAffairs),
+          getDocs(qGlobalNotes)
+      ]);
+
+      const updates: UpdatePayload[] = [];
+      const MATCH_THRESHOLD = 0.50; // Require 50% tag match
+      
+      affairsSnap.forEach(doc => {
+         if (ignoredUpdateIds.includes(doc.id)) return;
+         const data = doc.data();
+         const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+         
+         // Calculate structural metadata match percentage
+         let matchCount = 0;
+         lowerTags.forEach(tag => {
+            if (docTags.includes(tag)) matchCount++;
+         });
+         
+         // We calculate percentage against the search query's length. 
+         // If they searched 2 tags, 2 must match to pass 85% (100%).
+         const matchPercentage = matchCount / lowerTags.length;
+
+         if (matchPercentage >= MATCH_THRESHOLD) {
+            updates.push({
+               title: data.title || "Target Synchronization Node",
+               source: data.source || data.sourceType || "Daily Global DB",
+               date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
+               excerpt: data.content ? data.content.substring(0, 300) + "..." : "Additional synchronization parameters mapped securely.",
+               imageUrl: data.imageUrl || data.fileUrl,
+               id: doc.id
+            });
+         }
       });
-      if (!res.ok) return [];
-      const data = await res.json();
-      return data.updates || [];
+
+      notesSnap.forEach(doc => {
+         if (ignoredUpdateIds.includes(doc.id)) return;
+         const data = doc.data();
+         // Structural Security: ONLY match against raw uploads / raw notes (isStaged: true)
+         if (data.isStaged === true) {
+             const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+             
+             let matchCount = 0;
+             lowerTags.forEach(tag => {
+                if (docTags.includes(tag)) matchCount++;
+             });
+             
+             const matchPercentage = matchCount / lowerTags.length;
+
+             let isIdenticalContent = false;
+             if (currentContent && data.content) {
+                const cleanCurrent = currentContent.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                const cleanDoc = data.content.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                if (cleanCurrent === cleanDoc && cleanCurrent.length > 20) {
+                   isIdenticalContent = true;
+                }
+             }
+
+             if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId && !isIdenticalContent) {
+                 updates.push({
+                     title: data.title || "Raw Note",
+                     source: `Raw Notes - ${data.source || data.title || "User Upload"}`,
+                     date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                     excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
+                     imageUrl: data.fileUrl || data.imageUrl,
+                     id: doc.id
+                 });
+             }
+         }
+      });
+
+      return updates.slice(0, 50); // Hard limit to prevent 1MB Firestore document limit
    } catch(e) {
-      return [];
+      return []; // Fail silently preventing UI locking natively
    }
 };
 
 export const deleteCloudNote = async (note: CloudNote): Promise<void> => {
    try {
       if (note.id) {
-         const res = await fetchWithAuth(`${getApiUrl()}/api/notes/${note.id}`, { method: "DELETE" });
-         if (!res.ok) throw new Error("Deletion failed");
+         await deleteDoc(doc(db, "cloud_notes", note.id));
       }
    } catch(error) {
       console.error("Cloud Vault Deletion Error:", error);
@@ -171,12 +278,12 @@ export const deleteCloudNote = async (note: CloudNote): Promise<void> => {
 
 export const bulkUpdateCloudNotes = async (userId: string, noteIds: string[], updatePayload: Partial<CloudNote>): Promise<void> => {
    try {
-      for (const id of noteIds) {
-         await fetchWithAuth(`${getApiUrl()}/api/notes/${id}`, {
-            method: "PUT",
-            body: JSON.stringify(updatePayload)
-         });
-      }
+      const batch = writeBatch(db);
+      noteIds.forEach(id => {
+         const sfRef = doc(db, "cloud_notes", id);
+         batch.update(sfRef, updatePayload);
+      });
+      await batch.commit();
    } catch (error) {
       console.error("Cloud Vault Bulk Update Error:", error);
       throw error;
@@ -185,9 +292,12 @@ export const bulkUpdateCloudNotes = async (userId: string, noteIds: string[], up
 
 export const bulkDeleteCloudNotes = async (userId: string, noteIds: string[]): Promise<void> => {
    try {
-      for (const id of noteIds) {
-         await fetchWithAuth(`${getApiUrl()}/api/notes/${id}`, { method: "DELETE" });
-      }
+      const batch = writeBatch(db);
+      noteIds.forEach(id => {
+         const sfRef = doc(db, "cloud_notes", id);
+         batch.delete(sfRef);
+      });
+      await batch.commit();
    } catch (error) {
       console.error("Cloud Vault Bulk Deletion Error:", error);
       throw error;

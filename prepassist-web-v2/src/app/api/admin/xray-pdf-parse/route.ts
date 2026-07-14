@@ -1,17 +1,6 @@
 import { NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
-// Native aggressive timeout extension for heavy PDF document arrays.
 export const maxDuration = 60; 
-
-function bufferToGenerativePart(buffer: Buffer, mimeType: string) {
-    return {
-        inlineData: {
-            data: buffer.toString("base64"),
-            mimeType,
-        },
-    };
-}
 
 export async function POST(req: Request) {
     try {
@@ -36,9 +25,6 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Insufficient Matrix Clearance." }, { status: 403 });
         }
 
-        const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
-        if (!apiKey) return NextResponse.json({ error: "Fatal Error: Missing Native API Credentials." }, { status: 500 });
-        
         const formData = await req.formData();
         const file = formData.get("file") as File | null;
         
@@ -46,48 +32,46 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing Target PDF Documentation Matrix." }, { status: 400 });
         }
 
-        const arrayBuffer = await file.arrayBuffer();
-        const buffer = Buffer.from(arrayBuffer);
+        const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ;
+        
+        const pythonFormData = new FormData();
+        pythonFormData.append("file", file);
 
-        const { getPdfCache, setPdfCache } = await import('@/lib/pdf-cache');
-        const cachedRawText = await getPdfCache(buffer, 'raw_text');
-        if (cachedRawText && cachedRawText.trim().length > 50) {
-            return NextResponse.json({ success: true, text: cachedRawText });
+        const response = await fetch(`${API_BASE_URL}/xray/process-file`, {
+            method: "POST",
+            headers: {
+                "Authorization": authHeader || ""
+            },
+            body: pythonFormData,
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            const errorData = await response.json().catch(() => ({}));
+            console.error("Python X-Ray API Failed:", errorData);
+            return NextResponse.json(
+                { error: errorData.detail || 'Python X-Ray Engine Failure' }, 
+                { status: response.status }
+            );
         }
 
-        let extractedText = "";
+        const data = await response.json();
+        
+        // Cache it
         try {
-            const pdfParse = (await import('pdf-parse')).default;
-            const data = await pdfParse(buffer);
-            extractedText = data.text;
-        } catch (err) {
-            console.warn("Native pdf-parse extraction failed or unavailable, falling back to Deep Vision OCR...");
+            const arrayBuffer = await file.arrayBuffer();
+            const buffer = Buffer.from(arrayBuffer);
+            const { setPdfCache } = await import('@/lib/pdf-cache');
+            if (data.text) {
+                await setPdfCache(buffer, 'raw_text', data.text);
+            }
+        } catch(err) {
+            console.log("Caching failed, ignoring:", err);
         }
 
-        if (extractedText && extractedText.trim().length > 50) {
-            await setPdfCache(buffer, 'raw_text', extractedText);
-            return NextResponse.json({ success: true, text: extractedText });
-        }
-
-        // Deep Vision Fallback for scanned/raster PDFs
-        console.log("PDF appears to be rasterized or scanned. Routing to Gemini 2.5 Flash OCR...");
-        const pdfPart = bufferToGenerativePart(buffer, "application/pdf");
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-
-        const prompt = "Extract absolutely all text mechanically from this academic PDF document exactly matching its linear layout natively. Do not summarize, skip, or format using markdown. Process and extract raw content seamlessly across every page.";
-
-        const result = await model.generateContent([prompt, pdfPart]);
-        const responseText = result.response.text();
-
-        if (!responseText || responseText.length < 50) {
-            throw new Error("Extraction architecture yielded insufficient matrices. Document may be natively locked or purely blank.");
-        }
-
-        await setPdfCache(buffer, 'raw_text', responseText);
-        return NextResponse.json({ success: true, text: responseText });
+        return NextResponse.json({ success: true, text: data.text });
     } catch (e: any) {
-        console.error("PDF Flash Extractor Node Panic:", e);
+        console.error("X-Ray Proxy Node Panic:", e);
         return NextResponse.json({ error: e.message || "Hardware or Network execution layer dropped." }, { status: 500 });
     }
 }

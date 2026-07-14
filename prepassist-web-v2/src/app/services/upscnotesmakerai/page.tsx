@@ -1,5 +1,5 @@
 import { Metadata } from "next";
-import { CheckCircle2, Sparkles } from "lucide-react";
+import { CheckCircle2, Sparkles, BookOpen } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 

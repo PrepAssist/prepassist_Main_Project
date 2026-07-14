@@ -239,7 +239,6 @@ export default function NotesTracker() {
   const [extractionProgress, setExtractionProgress] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [savingStatus, setSavingStatus] = useState("");
-  const [extractionError, setExtractionError] = useState("");
   const [isMerging, setIsMerging] = useState(false);
   const [mergeSuccessData, setMergeSuccessData] = useState<{ noteTitle: string; mergedItems: { title: string; source: string; date: string }[] } | null>(null);
   const [noteTags, setNoteTags] = useState("");
@@ -575,13 +574,8 @@ export default function NotesTracker() {
    };
 
   const extractPDFContent = async () => {
-     console.log("extractPDFContent triggered with file:", activeFile?.name);
-     setExtractionError("");
      if (!activeFile) return alert("Select a PDF first.");
-     if (userId === "local_guest_tracker") {
-        setExtractionError("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
-        return;
-     }
+     if (userId === "local_guest_tracker") return alert("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
 
      setIsProcessing(true);
      setSavingStatus("Initializing Structural Analysis...");
@@ -594,34 +588,28 @@ export default function NotesTracker() {
         if (creditErr.message === "INSUFFICIENT_CREDITS") {
            setInsufficientCredits(true);
         } else {
-           setExtractionError("Ledger validation failed: " + creditErr.message);
+           alert("Ledger validation failed natively.");
         }
         return;
      }
 
      try {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-
-        // Get Auth Token directly
-        const { getAuth } = await import("firebase/auth");
-        const { app: fbApp } = await import("@/lib/firebase");
-        const token = await getAuth(fbApp).currentUser?.getIdToken();
-
+        
+        // 1. Upload to Firebase Storage
+        const { documentId } = await uploadDocumentAPI(activeFile);
+        
+        // 2. Start Background Job
         const formData = new FormData();
         formData.append("pdf", activeFile);
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        const response = await fetch(getApiUrl("/api/extract/advanced/pdf"), {
+        const apiUrl = getApiUrl("");
+        fetch(`${apiUrl}/api/extract/advanced/pdf`, {
             method: "POST",
-            headers: token ? { "Authorization": `Bearer ${token}` } : {},
             body: formData,
-        });
-
-        if (!response.ok) {
-            const errData = await response.json().catch(() => ({}));
-            throw new Error(errData.detail || "Backend extraction failed");
-        }
+        }).catch(err => console.error("Background extraction failed:", err));
         
         // Wait for extraction to complete via Firestore snapshot
         const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
@@ -637,7 +625,7 @@ export default function NotesTracker() {
                     setExtractionProgress(0);
                     unsubscribe();
                 } else if (data.state === "Failed") {
-                    setExtractionError("Extraction Failed: " + data.status);
+                    alert("Extraction Failed: " + data.status);
                     setIsProcessing(false);
                     setExtractionProgress(0);
                     unsubscribe();
@@ -645,7 +633,7 @@ export default function NotesTracker() {
             }
         });
      } catch (err: any) {
-        setExtractionError("PDF Extraction Failed: " + (err.message || String(err)));
+        alert("PDF Extraction Failed: " + err.message);
         setIsProcessing(false);
         setExtractionProgress(0);
      }
@@ -653,13 +641,8 @@ export default function NotesTracker() {
 
   
   const extractDOCXContent = async () => {
-     console.log("extractDOCXContent triggered with file:", activeFile?.name);
-     setExtractionError("");
      if (!activeFile) return alert("Select a DOCX first.");
-     if (userId === "local_guest_tracker") {
-        setExtractionError("Secure Authentication Required. Please login to use AI Evaluation Arrays.");
-        return;
-     }
+     if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
 
      setIsProcessing(true);
      setSavingStatus("Initializing Structural Analysis...");
@@ -672,34 +655,28 @@ export default function NotesTracker() {
         if (creditErr.message === "INSUFFICIENT_CREDITS") {
            setInsufficientCredits(true);
         } else {
-           setExtractionError("Ledger validation failed: " + creditErr.message);
+           alert("Ledger validation failed natively.");
         }
         return;
      }
 
      try {
         const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-
-        // Start Background Extraction Job directly (no Firebase upload needed)
-        const { getAuth } = await import("firebase/auth");
-        const { app: fbApp } = await import("@/lib/firebase");
-        const token = await getAuth(fbApp).currentUser?.getIdToken();
-
+        
+        // 1. Upload to Firebase Storage
+        const { documentId } = await uploadDocumentAPI(activeFile);
+        
+        // 2. Start Background Job
         const formData = new FormData();
         formData.append("document", activeFile);
         formData.append("job_id", jobId);
         formData.append("note_id", "");
         
-        const response = await fetch(getApiUrl("/api/extract/advanced/docx"), {
+        const apiUrl = getApiUrl("");
+        fetch(`${apiUrl}/api/extract/advanced/docx`, {
             method: "POST",
-            headers: token ? { "Authorization": `Bearer ${token}` } : {},
             body: formData,
-        });
-
-        if (!response.ok) {
-            const errData = await response.json().catch(() => ({}));
-            throw new Error(errData.detail || "Backend extraction failed");
-        }
+        }).catch(err => console.error("Background extraction failed:", err));
         
         // Wait for extraction to complete via Firestore snapshot
         const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
@@ -715,7 +692,7 @@ export default function NotesTracker() {
                     setExtractionProgress(0);
                     unsubscribe();
                 } else if (data.state === "Failed") {
-                    setExtractionError("Extraction Failed: " + data.status);
+                    alert("Extraction Failed: " + data.status);
                     setIsProcessing(false);
                     setExtractionProgress(0);
                     unsubscribe();
@@ -723,7 +700,7 @@ export default function NotesTracker() {
             }
         });
      } catch (err: any) {
-        setExtractionError("DOCX Extraction Failed: " + (err.message || String(err)));
+        alert("DOCX Extraction Failed: " + err.message);
         setIsProcessing(false);
         setExtractionProgress(0);
      }
@@ -783,15 +760,11 @@ export default function NotesTracker() {
         formData.append("job_id", splitJobId);
 
         abortControllerRef.current = new AbortController();
-        const { getAuth } = await import("firebase/auth");
-        const { app: fbApp } = await import("@/lib/firebase");
-        const token = await getAuth(fbApp).currentUser?.getIdToken();
-
+        const apiUrl = getApiUrl("");
         let response: Response;
         try {
-           response = await fetch(getApiUrl("/api/extract/advanced/pdf-split"), {
+           response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
               method: "POST",
-              headers: token ? { "Authorization": `Bearer ${token}` } : {},
               body: formData,
               signal: abortControllerRef.current.signal
            });
@@ -1275,7 +1248,7 @@ export default function NotesTracker() {
                                      )}
                                   </div>
                                   {activeFile?.name.toLowerCase().endsWith('.docx') || activeFile?.name.toLowerCase().endsWith('.doc') ? (
-                                    <button type="button" onClick={(e) => { e.preventDefault(); extractDOCXContent(); }} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                    <button onClick={extractDOCXContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
                                        {isProcessing ? (
                                            <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
                                        ) : (
@@ -1283,7 +1256,7 @@ export default function NotesTracker() {
                                        )}
                                     </button>
                                   ) : (
-                                    <button type="button" onClick={(e) => { e.preventDefault(); extractPDFContent(); }} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
+                                    <button onClick={extractPDFContent} disabled={!activeFile || isProcessing} className="px-6 py-4 bg-[#eef9f0] text-[#2e4a35] border border-[#d1e8d5] rounded-xl font-bold flex flex-col items-center justify-center gap-2 disabled:opacity-50 hover:bg-[#c6eccc] transition-colors min-w-[160px]">
                                        {isProcessing ? (
                                            <><Loader2 className="animate-spin w-6 h-6"/> {extractionProgress}%</>
                                        ) : (
@@ -1292,11 +1265,6 @@ export default function NotesTracker() {
                                     </button>
                                   )}
                                </div>
-                               {extractionError && (
-                                   <div className="w-full bg-red-50 text-red-600 p-4 rounded-xl text-sm font-bold border border-red-200 mb-4 animate-in fade-in duration-200">
-                                       {extractionError}
-                                   </div>
-                               )}
                                {isProcessing && (
                                    <div className="w-full bg-[#f3efe9] rounded-full h-1.5 overflow-hidden mb-4">
                                        <div className="bg-[#f97316] h-1.5 rounded-full transition-all duration-300 ease-out" style={{ width: `${extractionProgress}%` }} />
