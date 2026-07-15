@@ -14,6 +14,7 @@ export default function AdminPushNotificationsPage() {
    const [history, setHistory] = useState<any[]>([]);
    const [loadingHistory, setLoadingHistory] = useState(true);
    const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+   const [sentNotification, setSentNotification] = useState<{title: string, body: string} | null>(null);
 
    const fetchHistory = async () => {
       try {
@@ -46,7 +47,7 @@ export default function AdminPushNotificationsPage() {
             createdAt: serverTimestamp()
          });
          
-         alert("Global Core Transmission Successful. Broadcast is active to all active terminals.");
+         setSentNotification({ title, body });
          setTitle(""); setBody(""); setUrl("");
          fetchHistory();
       } catch (err: any) {
@@ -190,6 +191,50 @@ export default function AdminPushNotificationsPage() {
                            ))}
                         </div>
                      )}
+                  </div>
+               </div>
+            </div>
+         )}
+
+         {/* Success / Preview Modal */}
+         {sentNotification && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 lg:pl-72 pt-20 lg:pt-4">
+               <div className="absolute inset-0 bg-black/80 backdrop-blur-md" onClick={() => setSentNotification(null)}></div>
+               
+               <div className="relative w-full max-w-sm flex flex-col bg-slate-900 rounded-[2rem] border border-emerald-500/30 shadow-[0_0_80px_rgba(16,185,129,0.2)] overflow-hidden font-sans animate-in fade-in zoom-in duration-300">
+                  <div className="p-8 text-center border-b border-white/5 bg-gradient-to-b from-emerald-500/10 to-transparent">
+                     <div className="w-20 h-20 bg-emerald-500/20 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-500/50">
+                        <Send className="w-10 h-10 text-emerald-400 translate-x-1 -translate-y-1" />
+                     </div>
+                     <h2 className="text-2xl font-black text-white mb-2">Broadcast Deployed</h2>
+                     <p className="text-white/60 text-sm">Your push notification is now traversing the global network.</p>
+                  </div>
+                  
+                  <div className="p-6 bg-black/40">
+                     <p className="text-[10px] uppercase font-black tracking-widest text-white/30 mb-4 text-center">User Device Preview</p>
+                     
+                     {/* iOS Style Notification Mockup */}
+                     <div className="bg-[#1c1c1e]/90 backdrop-blur-xl border border-white/10 rounded-3xl p-4 shadow-2xl relative overflow-hidden">
+                        <div className="flex gap-3">
+                           <div className="w-12 h-12 rounded-[14px] bg-white shrink-0 overflow-hidden shadow-inner flex items-center justify-center">
+                              <img src="/brand-logo.jpeg" alt="Logo" className="w-full h-full object-contain scale-150 p-1" />
+                           </div>
+                           <div className="flex-1 min-w-0 flex flex-col justify-center">
+                              <div className="flex items-center justify-between mb-0.5">
+                                 <span className="font-semibold text-[13px] text-white/90">PrepAssist</span>
+                                 <span className="text-[11px] text-white/40">now</span>
+                              </div>
+                              <h4 className="font-bold text-[14px] text-white leading-tight mb-1">{sentNotification.title}</h4>
+                              <p className="text-[13px] text-white/70 leading-snug line-clamp-2">{sentNotification.body}</p>
+                           </div>
+                        </div>
+                     </div>
+                  </div>
+
+                  <div className="p-6">
+                     <button onClick={() => setSentNotification(null)} className="w-full py-4 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl transition-colors text-sm uppercase tracking-wider">
+                        Acknowledge & Close
+                     </button>
                   </div>
                </div>
             </div>
