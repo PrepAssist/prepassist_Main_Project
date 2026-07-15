@@ -660,3 +660,141 @@ exports.extractDocxWorker = onObjectFinalized({
 });
 
 exports.xrayAgentWorker = require('./xrayAgentWorker').xrayAgentWorker;
+
+const { onDocumentCreated } = require("firebase-functions/v2/firestore");
+
+exports.notifyOnCurrentAffairsAdded = onDocumentCreated("current_affairs/{docId}", async (event) => {
+    const snap = event.data;
+    if (!snap) {
+        console.log("No data associated with the event");
+        return;
+    }
+
+    const docData = snap.data();
+    const title = docData.title || "New Current Affairs Article";
+    
+    console.log(`[Push Notification] New current affairs added: ${title}`);
+
+    // Query all users to collect FCM push tokens
+    let fcmTokens = [];
+    try {
+        const usersSnap = await db.collection('users').select('fcmTokens').get();
+        usersSnap.forEach(doc => {
+            const data = doc.data();
+            if (data.fcmTokens && Array.isArray(data.fcmTokens) && data.fcmTokens.length > 0) {
+                fcmTokens.push(...data.fcmTokens);
+            }
+        });
+    } catch (error) {
+        console.error("Error fetching users for push notifications:", error);
+        return;
+    }
+
+    // Deduplicate tokens
+    fcmTokens = [...new Set(fcmTokens)];
+    
+    if (fcmTokens.length === 0) {
+        console.log("No valid FCM push tokens found among users. Skipping notifications.");
+        return;
+    }
+
+    console.log(`Sending push notification to ${fcmTokens.length} tokens.`);
+
+    const message = {
+        notification: {
+            title: "New Current Affairs 📚",
+            body: title
+        },
+        android: {
+            notification: {
+                channelId: 'default'
+            }
+        },
+        data: { route: "/advance/daily-news" },
+        tokens: fcmTokens
+    };
+
+    try {
+        const response = await admin.messaging().sendEachForMulticast(message);
+        console.log(`[FCM] Sent current affairs notification. Success: ${response.successCount}, Failed: ${response.failureCount}`);
+        
+        if (response.failureCount > 0) {
+            response.responses.forEach((resp, idx) => {
+                if (!resp.success) {
+                    console.error(`[FCM] Failed to send to token ${fcmTokens[idx]}:`, resp.error);
+                }
+            });
+        }
+    } catch (error) {
+        console.error("Error sending FCM push notification:", error);
+    }
+});
+
+const { onDocumentUpdated } = require("firebase-functions/v2/firestore");
+
+exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (event) => {
+    const snapBefore = event.data.before;
+    const snapAfter = event.data.after;
+
+    if (!snapBefore || !snapAfter) {
+        return;
+    }
+
+    const beforeData = snapBefore.data();
+    const afterData = snapAfter.data();
+
+    // Only trigger if hasUpdates went from false/undefined to true
+    if (!beforeData.hasUpdates && afterData.hasUpdates) {
+        const userId = afterData.userId;
+        const title = afterData.title || "your note";
+
+        if (!userId) {
+            console.log("No userId associated with this note. Skipping notification.");
+            return;
+        }
+
+        console.log(`[Push Notification] RAG updates found for user ${userId} on note: ${title}`);
+
+        try {
+            const userDoc = await db.collection('users').doc(userId).get();
+            if (!userDoc.exists) return;
+
+            const userData = userDoc.data();
+            const fcmTokens = userData.fcmTokens && Array.isArray(userData.fcmTokens) ? userData.fcmTokens : [];
+
+            if (fcmTokens.length === 0) {
+                console.log(`User ${userId} has no FCM push tokens. Cannot send notification.`);
+                return;
+            }
+
+            const uniqueTokens = [...new Set(fcmTokens)];
+            
+            const message = {
+                notification: {
+                    title: "Note Updates Available 📝",
+                    body: `New connections found for your note: ${title}. Tap to see updates.`
+                },
+                android: {
+                    notification: {
+                        channelId: 'default'
+                    }
+                },
+                data: { route: "/notes-tracker" },
+                tokens: uniqueTokens
+            };
+
+            const response = await admin.messaging().sendEachForMulticast(message);
+            console.log(`[FCM] Sent note updates notification. Success: ${response.successCount}, Failed: ${response.failureCount}`);
+            
+            if (response.failureCount > 0) {
+                response.responses.forEach((resp, idx) => {
+                    if (!resp.success) {
+                        console.error(`[FCM] Failed to send to token ${uniqueTokens[idx]}:`, resp.error);
+                    }
+                });
+            }
+        } catch (error) {
+            console.error(`Error processing note updates FCM push for user ${userId}:`, error);
+        }
+    }
+});

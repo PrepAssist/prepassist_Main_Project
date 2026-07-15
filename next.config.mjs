@@ -1,8 +1,3 @@
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -13,13 +8,11 @@ const nextConfig = {
     qualities: [100, 75],
   },
   /**
-   * Explicitly jailing Turbopack watcher to the project root.
-   * This silences the multiple-lockfile warning and prevents the server 
-   * from recursively watching the parent directory, which causes hangs.
+   * Empty turbopack config required by Next.js 16 (Turbopack is default).
+   * firebase-admin is aliased via npm package aliasing in package.json
+   * (firebase-admin-a14c8a5423a75469 → firebase-admin) to fix Cloud Function module resolution.
    */
-  turbopack: {
-    root: __dirname,
-  },
+  turbopack: {},
   experimental: {
     serverActions: {
       bodySizeLimit: '100mb',

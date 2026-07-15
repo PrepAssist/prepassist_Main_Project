@@ -3,27 +3,38 @@ import fs from 'fs';
 import path from 'path';
 
 if (!admin.apps.length) {
-  const serviceAccountPath = path.resolve(process.cwd(), 'gcp-key.json');
   let credential;
-
-  if (fs.existsSync(serviceAccountPath)) {
-    const fileContent = fs.readFileSync(serviceAccountPath, 'utf8');
-    credential = admin.credential.cert(JSON.parse(fileContent));
-  } else if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
-    credential = admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY));
-  } else if (process.env.GCP_PRIVATE_KEY && process.env.GCP_CLIENT_EMAIL && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) {
-    credential = admin.credential.cert({
-      projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-      clientEmail: process.env.GCP_CLIENT_EMAIL,
-      privateKey: process.env.GCP_PRIVATE_KEY.replace(/\\n/g, '\n'),
-    });
+  try {
+    const serviceAccountPath = path.resolve(process.cwd(), 'gcp-key.json');
+    if (fs.existsSync(serviceAccountPath)) {
+      const fileContent = fs.readFileSync(serviceAccountPath, 'utf8');
+      credential = admin.credential.cert(JSON.parse(fileContent));
+    } else if (process.env.FIREBASE_SERVICE_ACCOUNT_KEY) {
+      credential = admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_KEY));
+    } else if (process.env.GCP_PRIVATE_KEY && process.env.GCP_CLIENT_EMAIL && process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) {
+      credential = admin.credential.cert({
+        projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+        clientEmail: process.env.GCP_CLIENT_EMAIL,
+        privateKey: process.env.GCP_PRIVATE_KEY.replace(/\\n/g, '\n'),
+      });
+    }
+  } catch (err) {
+    console.warn("Failed to load Firebase credentials manually. Falling back to Application Default Credentials.", err);
   }
 
+  const config: admin.AppOptions = {
+    storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+    projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'prepassist-v2'
+  };
+  
   if (credential) {
-    admin.initializeApp({
-      credential,
-      storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET
-    });
+    config.credential = credential;
+  }
+  
+  try {
+      admin.initializeApp(config);
+  } catch (initErr) {
+      console.warn("Firebase app already initialized or failed:", initErr);
   }
 }
 

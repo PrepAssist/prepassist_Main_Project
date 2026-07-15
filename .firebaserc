@@ -1,5 +1,15 @@
 {
   "projects": {
     "default": "prepassist-v2"
-  }
+  },
+  "targets": {
+    "prepassist-v2": {
+      "hosting": {
+        "prepassist-website": [
+          "prepassist-website"
+        ]
+      }
+    }
+  },
+  "etags": {}
 }
