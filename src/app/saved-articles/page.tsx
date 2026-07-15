@@ -328,7 +328,7 @@ export default function SavedArticlesPage() {
                       ) : extractedContent ? (
                          <div className="prose prose-orange max-w-none prose-p:leading-relaxed prose-headings:text-[#2a2a2a] prose-headings:font-serif">
                              {/* Very minimal render array as pure text mapping */}
-                             <pre className="font-sans whitespace-pre-wrap text-[15px] text-[#333333] leading-7 font-medium">{extractedContent}</pre>
+                             <div className="font-sans whitespace-pre-wrap text-[15px] text-[#333333] leading-7 font-medium">{extractedContent}</div>
                          </div>
                       ) : null}
                    </div>
