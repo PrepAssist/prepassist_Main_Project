@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { db } from "@/lib/firebase";
 import { collection, addDoc, serverTimestamp, query, orderBy, limit, getDocs } from "firebase/firestore";
-import { Send, Bell, Loader2, Globe, Database, History, Clock } from "lucide-react";
+import { Send, Bell, Loader2, Globe, Database, History, Clock, X } from "lucide-react";
 
 export default function AdminPushNotificationsPage() {
    const [title, setTitle] = useState("");
@@ -13,6 +13,7 @@ export default function AdminPushNotificationsPage() {
    const [isPushing, setIsPushing] = useState(false);
    const [history, setHistory] = useState<any[]>([]);
    const [loadingHistory, setLoadingHistory] = useState(true);
+   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
    const fetchHistory = async () => {
       try {
@@ -66,8 +67,14 @@ export default function AdminPushNotificationsPage() {
                <h1 className="text-3xl font-black text-white tracking-tight mb-2">Push Transmission Engine</h1>
                <p className="text-white/50 text-sm font-medium">Bypass localized user arrays perfectly injecting raw systemic data blobs directly into the Firestore Universal 'Notifications' persistence layer.</p>
             </div>
-            <div className="w-16 h-16 bg-white/5 border border-white/10 rounded-2xl hidden md:flex items-center justify-center shrink-0 z-10 shadow-inner group-hover:scale-110 transition-transform">
-               <Bell className="w-8 h-8 text-amber-500" />
+            <div className="flex items-center gap-4 shrink-0 z-10">
+               <button onClick={() => setIsHistoryOpen(true)} className="flex items-center gap-2 bg-white/5 border border-white/10 hover:bg-white/10 px-4 py-3 md:px-5 md:py-4 rounded-2xl transition-all shadow-inner group text-white font-bold h-full">
+                  <History className="w-5 h-5 text-indigo-400 group-hover:scale-110 transition-transform" />
+                  <span className="hidden md:block">History</span>
+               </button>
+               <div className="w-12 h-12 md:w-16 md:h-16 bg-white/5 border border-white/10 rounded-2xl hidden md:flex items-center justify-center shadow-inner">
+                  <Bell className="w-6 h-6 md:w-8 md:h-8 text-amber-500 hover:scale-110 transition-transform" />
+               </div>
             </div>
          </header>
 
@@ -133,45 +140,60 @@ export default function AdminPushNotificationsPage() {
             </div>
          </div>
 
-         {/* History Section */}
-         <div className="bg-[#0a0f1c]/50 p-8 rounded-[2rem] border border-white/5 shadow-inner">
-            <h2 className="text-xl font-bold text-white flex items-center gap-3 mb-6 font-sans border-b border-white/5 pb-4">
-                <History className="w-5 h-5 text-indigo-400" /> Recent Transmissions
-            </h2>
-            
-            {loadingHistory ? (
-               <div className="flex items-center justify-center py-8 text-white/50">
-                  <Loader2 className="w-6 h-6 animate-spin" />
-               </div>
-            ) : history.length === 0 ? (
-               <div className="text-center py-8 text-white/40 font-medium font-sans bg-[#020617] rounded-xl border border-white/5">
-                  No previous transmissions found.
-               </div>
-            ) : (
-               <div className="space-y-4">
-                  {history.map((item) => (
-                     <div key={item.id} className="bg-[#020617] border border-white/5 rounded-xl p-5 flex flex-col gap-2 font-sans transition-all hover:border-indigo-500/30">
-                        <div className="flex items-start justify-between gap-4">
-                           <h3 className="font-bold text-white text-lg">{item.title}</h3>
-                           <span className="shrink-0 flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-white/30 bg-white/5 px-2 py-1 rounded-md">
-                              <Clock className="w-3 h-3" />
-                              {item.createdAt?.toDate ? new Intl.DateTimeFormat('en-IN', {
-                                 day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
-                              }).format(item.createdAt.toDate()) : 'Just now'}
-                           </span>
+         {/* History Modal */}
+         {isHistoryOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 lg:pl-72 pt-20 lg:pt-4">
+               {/* Backdrop */}
+               <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setIsHistoryOpen(false)}></div>
+               
+               {/* Modal Content */}
+               <div className="relative w-full max-w-2xl max-h-[85vh] flex flex-col bg-[#0a0f1c] rounded-[2rem] border border-white/10 shadow-2xl overflow-hidden font-serif">
+                  <div className="p-6 border-b border-white/5 flex items-center justify-between shrink-0 bg-[#020617]/50">
+                     <h2 className="text-xl font-bold text-white flex items-center gap-3 font-sans">
+                         <History className="w-5 h-5 text-indigo-400" /> Recent Transmissions
+                     </h2>
+                     <button onClick={() => setIsHistoryOpen(false)} className="p-2 text-white/50 hover:text-white hover:bg-white/5 rounded-xl transition-colors">
+                        <X className="w-5 h-5" />
+                     </button>
+                  </div>
+                  
+                  <div className="p-6 overflow-y-auto custom-scrollbar">
+                     {loadingHistory ? (
+                        <div className="flex items-center justify-center py-8 text-white/50">
+                           <Loader2 className="w-6 h-6 animate-spin" />
                         </div>
-                        <p className="text-white/70 text-sm">{item.body}</p>
-                        <div className="flex items-center gap-4 mt-2">
-                           <span className="text-[10px] uppercase font-bold tracking-widest text-indigo-400">Type: {item.type}</span>
-                           {item.contentUrl && (
-                              <span className="text-[10px] uppercase font-bold tracking-widest text-sky-400 truncate max-w-[200px]">Link: {item.contentUrl}</span>
-                           )}
+                     ) : history.length === 0 ? (
+                        <div className="text-center py-8 text-white/40 font-medium font-sans bg-[#020617] rounded-xl border border-white/5">
+                           No previous transmissions found.
                         </div>
-                     </div>
-                  ))}
+                     ) : (
+                        <div className="space-y-4">
+                           {history.map((item) => (
+                              <div key={item.id} className="bg-[#020617] border border-white/5 rounded-xl p-5 flex flex-col gap-2 font-sans transition-all hover:border-indigo-500/30">
+                                 <div className="flex items-start justify-between gap-4">
+                                    <h3 className="font-bold text-white text-lg">{item.title}</h3>
+                                    <span className="shrink-0 flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-bold text-white/30 bg-white/5 px-2 py-1 rounded-md">
+                                       <Clock className="w-3 h-3" />
+                                       {item.createdAt?.toDate ? new Intl.DateTimeFormat('en-IN', {
+                                          day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+                                       }).format(item.createdAt.toDate()) : 'Just now'}
+                                    </span>
+                                 </div>
+                                 <p className="text-white/70 text-sm">{item.body}</p>
+                                 <div className="flex items-center gap-4 mt-2">
+                                    <span className="text-[10px] uppercase font-bold tracking-widest text-indigo-400">Type: {item.type}</span>
+                                    {item.contentUrl && (
+                                       <span className="text-[10px] uppercase font-bold tracking-widest text-sky-400 truncate max-w-[200px]">Link: {item.contentUrl}</span>
+                                    )}
+                                 </div>
+                              </div>
+                           ))}
+                        </div>
+                     )}
+                  </div>
                </div>
-            )}
-         </div>
+            </div>
+         )}
       </div>
    );
 }
