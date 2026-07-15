@@ -231,10 +231,11 @@ export default function Home() {
          
          <div className="max-w-7xl mx-auto px-6 mt-32 flex flex-col md:flex-row items-center justify-between border-t border-slate-200 pt-8 text-sm font-semibold text-slate-500">
             <p>© {currentYear} PrepAssist Cloud. All architecture reserved.</p>
-            <div className="flex items-center gap-6 mt-4 md:mt-0">
-                <a href="/support" target="_blank" rel="noopener noreferrer" className="hover:text-slate-800 cursor-pointer transition-colors">Support</a>
+            <div className="flex flex-wrap items-center justify-center gap-6 mt-4 md:mt-0">
                 <Link href="/privacy-policy" className="hover:text-slate-800 cursor-pointer transition-colors">Privacy Policy</Link>
-                <Link href="/terms" className="hover:text-slate-800 cursor-pointer transition-colors">Terms of Service</Link>
+                <Link href="/terms" className="hover:text-slate-800 cursor-pointer transition-colors">Terms & Conditions</Link>
+                <Link href="/delete-account" className="hover:text-slate-800 cursor-pointer transition-colors">Delete Account</Link>
+                <a href="mailto:support@prepassist.in" className="hover:text-slate-800 cursor-pointer transition-colors">Contact Us</a>
                 <Link href="/admin/login" className="hover:text-indigo-600 transition-colors">Admin Gateway</Link>
             </div>
          </div>
