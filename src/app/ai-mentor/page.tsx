@@ -430,7 +430,8 @@ export default function AIMentorPage() {
                setMessages(messages);
                setInput(payloadText);
             } else {
-               throw new Error(data.error || "Network matrix failure.");
+               const errorMsg = data.details ? `${data.error} Details: ${data.details}` : (data.error || "Network matrix failure.");
+               throw new Error(errorMsg);
             }
          } else {
             setMessages([...currentHistory, { role: "model", parts: [{ text: data.text }] }]);

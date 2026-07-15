@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { adminAuth, deductCreditAdmin } from "@/lib/firebase-admin";
 
+
 export async function POST(req: Request) {
    try {
       const body = await req.json();
@@ -17,8 +18,15 @@ export async function POST(req: Request) {
       try {
           const decodedToken = await adminAuth.verifyIdToken(token);
           user = { id: decodedToken.uid };
-      } catch (e) {
-          return NextResponse.json({ error: "Identity Verification Failure." }, { status: 401 });
+      } catch (e: any) {
+          console.error("Auth Exception:", e);
+          const adminAuthStatus = adminAuth ? "Initialized" : "Null";
+          return NextResponse.json({ 
+              error: "Identity Verification Failure.", 
+              details: e.message, 
+              adminAuthStatus,
+              stack: e.stack 
+          }, { status: 401 });
       }
 
       const userId = user.id;

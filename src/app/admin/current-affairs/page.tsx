@@ -311,7 +311,7 @@ export default function CurrentAffairsAdmin() {
       let totalUpdated = 0;
       let totalEligible = 0;
       let batchNum = 0;
-      const sessionId = Date.now();
+      const sessionId = Date.now().toString();
 
       console.log(`%c[RAG Pipeline] ▶ STARTING`, 'color: #10b981; font-weight: bold; font-size: 14px;');
       console.log(`[RAG Pipeline] Admin clicked once — auto-looping batches of 5 until ALL notes are synced...`);
