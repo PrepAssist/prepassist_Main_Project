@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, Mail, AlertTriangle, ArrowLeft, Trash2, CheckCircle2 } from 'lucide-react';
+import { ShieldCheck, Mail, AlertTriangle, ArrowLeft, Trash2, CheckCircle2, Globe } from 'lucide-react';
 import Link from 'next/link';
 import { Metadata } from 'next';
 
