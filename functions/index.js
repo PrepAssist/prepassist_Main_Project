@@ -798,3 +798,72 @@ exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (ev
         }
     }
 });
+
+exports.notifyOnAdminBroadcast = onDocumentCreated("notifications/{docId}", async (event) => {
+    const snap = event.data;
+    if (!snap) {
+        console.log("No data associated with the event");
+        return;
+    }
+
+    const docData = snap.data();
+    const title = docData.title || "Admin Broadcast";
+    const body = docData.body || "New notification from Admin";
+    const route = docData.contentUrl || "/";
+    
+    console.log(`[Push Notification] New Admin Broadcast: ${title}`);
+
+    // Query all users to collect FCM push tokens
+    let fcmTokens = [];
+    try {
+        const usersSnap = await db.collection('users').select('fcmTokens').get();
+        usersSnap.forEach(doc => {
+            const data = doc.data();
+            if (data.fcmTokens && Array.isArray(data.fcmTokens) && data.fcmTokens.length > 0) {
+                fcmTokens.push(...data.fcmTokens);
+            }
+        });
+    } catch (error) {
+        console.error("Error fetching users for push notifications:", error);
+        return;
+    }
+
+    // Deduplicate tokens
+    fcmTokens = [...new Set(fcmTokens)];
+    
+    if (fcmTokens.length === 0) {
+        console.log("No valid FCM push tokens found among users. Skipping notifications.");
+        return;
+    }
+
+    console.log(`Sending Admin broadcast to ${fcmTokens.length} tokens.`);
+
+    const message = {
+        notification: {
+            title: title,
+            body: body
+        },
+        android: {
+            notification: {
+                channelId: 'default'
+            }
+        },
+        data: { route: route },
+        tokens: fcmTokens
+    };
+
+    try {
+        const response = await admin.messaging().sendEachForMulticast(message);
+        console.log(`[FCM] Sent Admin broadcast. Success: ${response.successCount}, Failed: ${response.failureCount}`);
+        
+        if (response.failureCount > 0) {
+            response.responses.forEach((resp, idx) => {
+                if (!resp.success) {
+                    console.error(`[FCM] Failed to send to token ${fcmTokens[idx]}:`, resp.error);
+                }
+            });
+        }
+    } catch (error) {
+        console.error("Error sending FCM Admin broadcast:", error);
+    }
+});

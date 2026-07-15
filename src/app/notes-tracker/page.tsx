@@ -16,8 +16,9 @@ import {
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
 import { deductCredit, fetchUserProfile } from "@/lib/credits";
-import { db } from "@/lib/firebase";
-import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { db, auth } from "@/lib/firebase";
+import { doc, getDoc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
 import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 
 const ExtractionProgress = ({ jobId }: { jobId: string }) => {
@@ -261,6 +262,7 @@ export default function NotesTracker() {
   const [isPdfExtractSplitModalOpen, setIsPdfExtractSplitModalOpen] = useState(false);
   const [extractedSubjectsAlert, setExtractedSubjectsAlert] = useState<string[] | null>(null);
   const [pdfSplitFile, setPdfSplitFile] = useState<File | null>(null);
+  const [subjectViewedAt, setSubjectViewedAt] = useState<Record<string, number>>({});
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -273,31 +275,43 @@ export default function NotesTracker() {
   ];
 
   useEffect(() => {
-     const initAuth = async () => {
-        const user = await getCurrentUser();
+     let unsubscribeUser: (() => void) | undefined;
+     const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
         if (user) {
            setUserId(user.uid);
            try {
-             const profile = await fetchUserProfile(user.uid);
-             const userTier = (profile.tier || 'free').toLowerCase();
-             let granted = false;
-             if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate' || profile.isUnlimitedStorage) {
-                 granted = true;
-             }
-             setHasAccess(granted);
+             unsubscribeUser = onSnapshot(doc(db, "users", user.uid), (docSnap) => {
+                 if (docSnap.exists()) {
+                     const profile = docSnap.data();
+                     const userTier = (profile.tier || 'free').toLowerCase();
+                     let granted = false;
+                     if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate' || profile.isUnlimitedStorage) {
+                         granted = true;
+                     }
+                     setHasAccess(granted);
+                     setSubjectViewedAt(profile.subjectViewedAt || {});
+                 }
+             });
            } catch (e) {
              console.error("Failed to fetch user access tier", e);
            }
         } else {
            setUserId("local_guest_tracker");
+           setHasAccess(false);
+           if (unsubscribeUser) unsubscribeUser();
         }
         setIsAuthLoading(false);
+     });
+     
+     return () => {
+         unsubscribeAuth();
+         if (unsubscribeUser) unsubscribeUser();
      };
-     initAuth();
   }, []);
 
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
+    let unsubscribeUser: (() => void) | undefined;
     if (userId) {
        setIsLoading(true);
        const loadingTimeout = setTimeout(() => setIsLoading(false), 8000);
@@ -491,8 +505,9 @@ export default function NotesTracker() {
            const previousSources = noteItem.mergedSources || [];
            const allMergedSources = [...previousSources, ...mergedItems];
 
-          await saveCloudNote({
-              ...noteItem,
+          // Use updateDoc directly to avoid saveCloudNote re-running the RAG pipeline,
+          // which would overwrite content/updatesList/hasUpdates with stale data.
+          await updateDoc(doc(db, "cloud_notes", noteItem.id!), {
               content: data.mergedText,
               hasUpdates: false,
               updatesList: [],
@@ -1098,7 +1113,10 @@ export default function NotesTracker() {
                          )}
                          {group.items.map(subject => {
                             const notesCount = getNotesForSubject(subject).length;
-                            const hUpdates = getNotesForSubject(subject).filter(n => n.hasUpdates).length;
+                            const hUpdates = getNotesForSubject(subject).reduce((acc, n) => {
+                               if (n.hasUpdates) return acc + 1;
+                               return acc;
+                            }, 0);
                             const isCustomCore = customCoreSubjects.includes(subject) && group.title === "Core Studies";
                             return (
                                <div 
@@ -1613,19 +1631,20 @@ export default function NotesTracker() {
                                 {viewingNote.mergedSources.map((src, i) => {
                                    const key = `merged-src-${i}`;
                                    const isOpen = !!expandedUpdates[key];
+                                   const isVault = (src.title || "").toLowerCase().includes("vault") || (src.source || "").toLowerCase().includes("vault") || (src.source || "").toLowerCase().includes("raw notes");
                                    return (
-                                      <div key={i} className="border border-emerald-100 rounded-xl overflow-hidden">
+                                      <div key={i} className={`border ${isVault ? 'border-violet-100' : 'border-emerald-100'} rounded-xl overflow-hidden`}>
                                          {/* Header row — always visible */}
                                          <button
                                             onClick={() => setExpandedUpdates(prev => ({ ...prev, [key]: !isOpen }))}
-                                            className="w-full flex items-center gap-3 bg-emerald-50 hover:bg-emerald-100 transition-colors px-4 py-3 text-left"
+                                            className={`w-full flex items-center gap-3 ${isVault ? 'bg-violet-50 hover:bg-violet-100' : 'bg-emerald-50 hover:bg-emerald-100'} transition-colors px-4 py-3 text-left`}
                                          >
-                                            <span className="w-5 h-5 rounded-full bg-emerald-200 text-emerald-700 text-[10px] font-black flex items-center justify-center shrink-0">{i + 1}</span>
+                                            <span className={`w-5 h-5 rounded-full ${isVault ? 'bg-violet-200 text-violet-700' : 'bg-emerald-200 text-emerald-700'} text-[10px] font-black flex items-center justify-center shrink-0`}>{i + 1}</span>
                                             <div className="flex-1 min-w-0">
                                                <p className="text-sm font-bold text-slate-800 leading-tight truncate">{formatUpdateTitle(src.title, src.source)}</p>
                                                <p className="text-[11px] text-slate-500 mt-0.5">{formatCleanSource(src.source)} · {src.date}</p>
                                             </div>
-                                            <svg className={`w-4 h-4 text-emerald-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
+                                            <svg className={`w-4 h-4 ${isVault ? 'text-violet-500' : 'text-emerald-500'} shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/></svg>
                                          </button>
                                           {/* Expandable content/excerpt */}
                                           {isOpen && (() => {
@@ -1634,14 +1653,14 @@ export default function NotesTracker() {
                                              const shortText = src.excerpt || src.content || "";
                                              const hasFullContent = fullText.length > 200;
                                              return (
-                                                <div className="px-5 py-4 bg-[#f9f7f4] border-t border-emerald-100 space-y-3">
+                                                <div className={`px-5 py-4 ${isVault ? 'bg-[#f8f5fa]' : 'bg-[#f9f7f4]'} border-t ${isVault ? 'border-violet-100' : 'border-emerald-100'} space-y-3`}>
                                                    <div className="flex items-center gap-2">
-                                                      {(src.title?.toLowerCase().includes("[personal vault]") || src.title?.toLowerCase().includes("[vault data]") || src.source?.toLowerCase().includes("my raw notes") || src.source?.toLowerCase().includes("personal vault")) ? (
-                                                         <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">CLOUD VAULT</span>
+                                                      {isVault ? (
+                                                         <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">RAW NOTES</span>
                                                       ) : (
                                                          <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
                                                       )}
-                                                      <span className="text-[10px] font-black text-[#a89f91] uppercase tracking-widest bg-white border border-emerald-100 px-2 py-0.5 rounded ml-auto">
+                                                      <span className={`text-[10px] font-black text-[#a89f91] uppercase tracking-widest bg-white border ${isVault ? 'border-violet-100' : 'border-emerald-100'} px-2 py-0.5 rounded ml-auto`}>
                                                          Date: {src.date}
                                                       </span>
                                                    </div>
@@ -1803,8 +1822,8 @@ export default function NotesTracker() {
                                          <span className="text-xs font-black text-white bg-[#2a2a2a] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                       </div>
                                       <div className="flex items-center gap-2 mb-3">
-                                         {(update.title?.toLowerCase().includes("[personal vault]") || update.title?.toLowerCase().includes("[vault data]") || update.source?.toLowerCase().includes("my raw notes") || update.source?.toLowerCase().includes("personal vault")) ? (
-                                            <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">CLOUD VAULT</span>
+                                         {((update.title || "").toLowerCase().includes("vault") || (update.source || "").toLowerCase().includes("raw notes")) ? (
+                                            <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">RAW NOTES</span>
                                          ) : (
                                             <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
                                          )}

@@ -7,7 +7,7 @@ import { useState, useEffect } from "react";
 import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap } from "lucide-react";
 import { db, auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, onSnapshot } from "firebase/firestore";
+import { doc, onSnapshot, query, collection, where } from "firebase/firestore";
 import { fetchUserProfile } from "@/lib/credits";
 import { fetchCloudNotes, formatBytes } from "@/lib/cloud_notes";
 import { Engagespot } from "@engagespot/react-component";
@@ -28,9 +28,32 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    const [userTier, setUserTier] = useState<string>("free");
    const [userId, setUserId] = useState<string | null>(null);
    const [isLedgerOpen, setIsLedgerOpen] = useState(false);
+   const [subjectViewedAt, setSubjectViewedAt] = useState<Record<string, number>>({});
+   const [unreadNotesMap, setUnreadNotesMap] = useState<any[]>([]);
+   const [notesTrackerBadge, setNotesTrackerBadge] = useState<number>(0);
+
+   useEffect(() => {
+       if (!userId) return;
+       const coreSubjects = ["Polity", "History", "Geography", "Economy", "Environment", "Art & Culture", "Science & Tech"];
+       const storedCustom = typeof window !== "undefined" ? localStorage.getItem(`local_custom_core_${userId}`) : null;
+       let custom = [];
+       if (storedCustom && storedCustom !== "undefined") {
+          try { custom = JSON.parse(storedCustom); } catch(e) {}
+       }
+       const optional = typeof window !== "undefined" ? localStorage.getItem(`local_optional_${userId}`) : null;
+       const validSubjects = [...coreSubjects, ...custom, optional].filter(Boolean);
+
+       let count = 0;
+       unreadNotesMap.forEach(n => {
+          if (!validSubjects.includes(n.subject)) return;
+          if (n.hasUpdates) count += 1;
+       });
+       setNotesTrackerBadge(count);
+   }, [unreadNotesMap, userId]);
 
    useEffect(() => {
      let unsub: (() => void) | undefined;
+     let unsubNotes: (() => void) | undefined;
 
      const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
         if (user) {
@@ -56,9 +79,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                  const data = docSnap.data();
                  setCreditBalance(data.credits);
                  if (data.tier) setUserTier(data.tier);
+                 setSubjectViewedAt(data.subjectViewedAt || {});
               }
            });
-        }
+           
+           const q = query(collection(db, "cloud_notes"), where("userId", "==", user.uid), where("isStaged", "==", false), where("hasUpdates", "==", true));
+           unsubNotes = onSnapshot(q, (snap) => {
+               const arr: any[] = [];
+               snap.forEach(d => arr.push(d.data()));
+               setUnreadNotesMap(arr);
+           });
+         } else {
+            setUnreadNotesMap([]);
+            if (unsubNotes) unsubNotes();
+         }
      });
 
      // Notification Global Synchronization Array
@@ -103,6 +137,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         window.removeEventListener('dashboard_notifs_read', syncNotifications);
         unsubscribeAuth();
         if (unsub) unsub();
+        if (unsubNotes) unsubNotes();
         clearInterval(studyInterval);
      };
   }, []); 
@@ -118,11 +153,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
      return <>{children}</>;
   }
 
-  const NavLink = ({ href, icon: Icon, label }: any) => {
+  const NavLink = ({ href, icon: Icon, label, badgeCount }: any) => {
      const isActive = pathname === href;
      return (
-       <Link href={href} className={`flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all ${isActive ? 'bg-indigo-500 text-white shadow-[0_0_20px_rgba(99,102,241,0.3)]' : 'text-white/50 hover:text-white hover:bg-white/5'}`}>
-         <Icon className="w-5 h-5" /> {label}
+       <Link href={href} className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all ${isActive ? 'bg-indigo-500 text-white shadow-[0_0_20px_rgba(99,102,241,0.3)]' : 'text-white/50 hover:text-white hover:bg-white/5'}`}>
+         <div className="flex items-center gap-3">
+            <Icon className="w-5 h-5" /> {label}
+         </div>
+         {badgeCount > 0 && (
+            <div className="bg-rose-500 text-white text-[10px] px-2 py-0.5 rounded-full font-black">
+               {badgeCount}
+            </div>
+         )}
        </Link>
      );
   };
@@ -214,7 +256,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
            <NavLink href="/raw-notes" icon={FolderUp} label="Raw Notes" />
            <NavLink href="/rag-notes" icon={Cloud} label="RAG Notes AI" />
            <NavLink href="/mindmaps" icon={Network} label="AI Mindmaps" />
-           <NavLink href="/notes-tracker" icon={BookOpen} label="Notes Tracker" />
+           <NavLink href="/notes-tracker" icon={BookOpen} label="Notes Tracker" badgeCount={notesTrackerBadge} />
            <NavLink href="/cloud-vault" icon={Database} label="Cloud Data Vault" />
         </div>
         
