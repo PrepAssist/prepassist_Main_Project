@@ -710,7 +710,15 @@ exports.notifyOnCurrentAffairsAdded = onDocumentCreated("current_affairs/{docId}
                 channelId: 'default'
             }
         },
-        data: { route: "/advance/daily-news" },
+        apns: {
+            payload: {
+                aps: {
+                    sound: 'default',
+                    badge: 1
+                }
+            }
+        },
+        data: { route: "/current-affairs" },
         tokens: fcmTokens
     };
 
@@ -779,7 +787,15 @@ exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (ev
                         channelId: 'default'
                     }
                 },
-                data: { route: "/notes-tracker" },
+                apns: {
+                    payload: {
+                        aps: {
+                            sound: 'default',
+                            badge: 1
+                        }
+                    }
+                },
+                data: { route: "/notes" },
                 tokens: uniqueTokens
             };
 
@@ -846,6 +862,14 @@ exports.notifyOnAdminBroadcast = onDocumentCreated("notifications/{docId}", asyn
         android: {
             notification: {
                 channelId: 'default'
+            }
+        },
+        apns: {
+            payload: {
+                aps: {
+                    sound: 'default',
+                    badge: 1
+                }
             }
         },
         data: { route: route },
