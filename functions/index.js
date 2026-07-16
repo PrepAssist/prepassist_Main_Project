@@ -673,6 +673,43 @@ exports.notifyOnCurrentAffairsAdded = onDocumentCreated("current_affairs/{docId}
     const docData = snap.data();
     const title = docData.title || "New Current Affairs Article";
     
+    // --- Debouncing Transaction ---
+    const notifRef = db.collection('system').doc('currentAffairsNotifications');
+    
+    let shouldSend = false;
+    try {
+        await db.runTransaction(async (transaction) => {
+            const docSnapshot = await transaction.get(notifRef);
+            if (!docSnapshot.exists) {
+                transaction.set(notifRef, { lastSentAt: admin.firestore.FieldValue.serverTimestamp() });
+                shouldSend = true;
+            } else {
+                const data = docSnapshot.data();
+                const lastSentAt = data.lastSentAt;
+                if (lastSentAt) {
+                    const lastTime = lastSentAt.toDate ? lastSentAt.toDate().getTime() : lastSentAt;
+                    const oneHourAgo = Date.now() - (60 * 60 * 1000); // 1 hour
+                    if (lastTime < oneHourAgo) {
+                        transaction.update(notifRef, { lastSentAt: admin.firestore.FieldValue.serverTimestamp() });
+                        shouldSend = true;
+                    }
+                } else {
+                    transaction.update(notifRef, { lastSentAt: admin.firestore.FieldValue.serverTimestamp() });
+                    shouldSend = true;
+                }
+            }
+        });
+    } catch (err) {
+        console.error("Debounce Transaction failed: ", err);
+        return;
+    }
+
+    if (!shouldSend) {
+        console.log(`[Push Notification] Debounced. Current Affairs notification was already sent recently.`);
+        return;
+    }
+    // --------------------------------
+
     console.log(`[Push Notification] New current affairs added: ${title}`);
 
     // Query all users to collect FCM push tokens
@@ -751,48 +788,104 @@ exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (ev
     const beforeData = snapBefore.data();
     const afterData = snapAfter.data();
 
-    // Only trigger if hasUpdates went from false/undefined to true
-    if (!beforeData.hasUpdates && afterData.hasUpdates) {
-        const userId = afterData.userId;
-        const title = afterData.title || "your note";
+    // Trigger if lastSyncDate changed OR hasUpdates changed
+    if (beforeData.lastSyncDate === afterData.lastSyncDate && beforeData.hasUpdates === afterData.hasUpdates) {
+        return;
+    }
 
-        if (!userId) {
-            console.log("No userId associated with this note. Skipping notification.");
-            return;
+    const userId = afterData.userId;
+    const title = afterData.title || "your note";
+
+    if (!userId) {
+        console.log("No userId associated with this note. Skipping notification.");
+        return;
+    }
+
+    try {
+        // 1. Check State Machine first
+        const allNotesSnapshot = await db.collection('cloud_notes').where('userId', '==', userId).get();
+        
+        let allScannedRecently = true;
+        let anyHasUpdates = false;
+        let maxSyncDate = 0;
+        let validNotesCount = 0;
+        
+        const ONE_HOUR = 60 * 60 * 1000;
+        const now = Date.now();
+
+        allNotesSnapshot.forEach(doc => {
+            const data = doc.data();
+            
+            // Critical Bug Fix: Ignore notes that fast_rag_sync.js also ignores
+            if (data.isStaged === true || data.disableUpdates === true) {
+                return; 
+            }
+            validNotesCount++;
+            
+            if (data.hasUpdates) {
+                anyHasUpdates = true;
+            }
+            const syncTime = data.lastSyncDate || 0;
+            if (syncTime > maxSyncDate) {
+                maxSyncDate = syncTime;
+            }
+            if (!syncTime || (now - syncTime > ONE_HOUR)) {
+                allScannedRecently = false;
+            }
+        });
+
+        if (validNotesCount === 0) {
+            return; // No valid notes to check
         }
 
-        try {
-            // Check if all notes for this user have finished updating
-            const allNotesSnapshot = await db.collection('cloud_notes').where('userId', '==', userId).get();
-            let allUpdated = true;
-            
-            allNotesSnapshot.forEach(doc => {
-                // If any note does not have hasUpdates = true, then the batch is not finished
-                if (!doc.data().hasUpdates) {
-                    allUpdated = false;
-                }
-            });
+        if (!allScannedRecently) {
+            console.log(`[Push Notification] User ${userId} RAG batch still in progress. Waiting.`);
+            return; 
+        }
 
-            if (!allUpdated) {
-                console.log(`[Push Notification] RAG updates found for user ${userId} on note: ${title}, but other notes are still processing. Skipping notification.`);
-                return;
-            }
+        if (!anyHasUpdates) {
+            console.log(`[Push Notification] User ${userId} RAG batch finished, but NO updates found.`);
+            return; 
+        }
 
-            console.log(`[Push Notification] RAG updates finished for ALL notes for user ${userId}`);
-            const userDoc = await db.collection('users').doc(userId).get();
+        // 2. State Machine Passed! Now grab the transaction lock using maxSyncDate (NO time-based cooldown!)
+        const userRef = db.collection('users').doc(userId);
+        let shouldSend = false;
+        let fcmTokens = [];
+
+        await db.runTransaction(async (transaction) => {
+            const userDoc = await transaction.get(userRef);
             if (!userDoc.exists) return;
 
             const userData = userDoc.data();
-            const fcmTokens = userData.fcmTokens && Array.isArray(userData.fcmTokens) ? userData.fcmTokens : [];
-
-            if (fcmTokens.length === 0) {
-                console.log(`User ${userId} has no FCM push tokens. Cannot send notification.`);
-                return;
+            const lastNotifiedBatchDate = userData.lastNotifiedBatchDate || 0;
+            
+            // If we already sent a notification for this exact RAG batch, abort the duplicate
+            if (lastNotifiedBatchDate === maxSyncDate) {
+                return; 
             }
 
-            const uniqueTokens = [...new Set(fcmTokens)];
+            // Update the batch signature IMMEDIATELY inside the transaction lock
+            transaction.update(userRef, { lastNotifiedBatchDate: maxSyncDate });
             
-            const message = {
+            shouldSend = true;
+            fcmTokens = userData.fcmTokens && Array.isArray(userData.fcmTokens) ? userData.fcmTokens : [];
+        });
+
+        if (!shouldSend) {
+            console.log(`[Push Notification] User ${userId} duplicate notification caught by transaction lock. Skipping.`);
+            return;
+        }
+
+        console.log(`[Push Notification] RAG batch completely finished for user ${userId}! Sending notification.`);
+        
+        if (fcmTokens.length === 0) {
+            console.log(`User ${userId} has no FCM push tokens. Cannot send notification.`);
+            return;
+        }
+        const uniqueTokens = [...new Set(fcmTokens)];
+            
+        const message = {
                 notification: {
                     title: "Note Updates Available 📝",
                     body: `Your notes have been updated! New connections found. Tap to see updates.`
@@ -824,10 +917,10 @@ exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (ev
                     }
                 });
             }
+
         } catch (error) {
             console.error(`Error processing note updates FCM push for user ${userId}:`, error);
         }
-    }
 });
 
 exports.notifyOnAdminBroadcast = onDocumentCreated("notifications/{docId}", async (event) => {
