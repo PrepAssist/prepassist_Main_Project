@@ -48,13 +48,13 @@ export async function fetchQuestions(maxResults = 50, language = 'English'): Pro
       q = query(
         collection(db, "question_bank"),
         where("language", "==", "Hindi"),
-        limit(maxResults)
+        limit(Math.min(maxResults, 10000))
       );
     } else {
       // For English, fetch a larger batch to filter legacy undefined docs client-side
       q = query(
         collection(db, "question_bank"),
-        limit(maxResults * 5)
+        limit(Math.min(maxResults * 5, 10000))
       );
     }
     
@@ -87,12 +87,12 @@ export function subscribeQuestions(maxResults = 50, language = 'English', callba
     q = query(
       collection(db, "question_bank"),
       where("language", "==", "Hindi"),
-      limit(maxResults)
+      limit(Math.min(maxResults, 10000))
     );
   } else {
     q = query(
       collection(db, "question_bank"),
-      limit(maxResults * 5)
+      limit(Math.min(maxResults * 5, 10000))
     );
   }
   

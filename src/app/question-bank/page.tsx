@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { fetchQuestions, Question } from "@/lib/questions";
 import { formatUPSC } from "@/lib/formatUPSC";
-import { Loader2, ListChecks, ChevronRight, ChevronLeft, CheckCircle2, XCircle, FileText, BrainCircuit, Lock } from "lucide-react";
+import { Loader2, ListChecks, ChevronRight, ChevronLeft, CheckCircle2, XCircle, FileText, BrainCircuit, Lock, X, Zap, History, BarChart2 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
@@ -22,49 +22,116 @@ export default function UserQuestionBank() {
   const [attemptCount, setAttemptCount] = useState<number>(0);
   const [isLockedOut, setIsLockedOut] = useState<boolean>(false);
   const [activeLanguage, setActiveLanguage] = useState<"English" | "Hindi">("English");
-
-  const initializeUser = async () => {
-     const user = await getCurrentUser();
-     if (user) {
-        setUserId(user.uid);
-        try {
-           const profile = await fetchUserProfile(user.uid);
-           setUserTier(profile.tier || 'free');
-
-           if (profile.tier === 'free') {
-              const dateKey = new Date().toISOString().split('T')[0];
-              const localKey = `qbank_attempts_${dateKey}_${user.uid}`;
-              const count = parseInt(localStorage.getItem(localKey) || '0');
-              setAttemptCount(count);
-              if (count >= 20) {
-                 setIsLockedOut(true);
-              }
-           }
-        } catch(e) {}
-     }
-  };
-
-  const loadLibrary = async (lang: string) => {
-    setIsLoading(true);
-    const data = await fetchQuestions(100, lang); 
-    setQuestions(data);
-    setIsLoading(false);
-    setCurrentIndex(0);
-    setSelectedOption(null);
-    setIsRevealed(false);
-  };
+  const [solvedTimestamps, setSolvedTimestamps] = useState<Record<string, number>>({});
+  const [showAnalytics, setShowAnalytics] = useState(false);
 
   useEffect(() => {
-    loadLibrary(activeLanguage);
-    initializeUser();
-  }, [activeLanguage]);
+    let mounted = true;
+    let unsubscribeProgress = () => {};
+
+    const init = async () => {
+      setIsLoading(true);
+
+      const user = await getCurrentUser();
+      let currentUid = "";
+      if (user) {
+         currentUid = user.uid;
+         if (mounted) setUserId(user.uid);
+         try {
+            const profile = await fetchUserProfile(user.uid);
+            if (mounted) setUserTier(profile.tier || 'free');
+
+            if (profile.tier === 'free') {
+               const dateKey = new Date().toISOString().split('T')[0];
+               const localKey = `qbank_attempts_${dateKey}_${user.uid}`;
+               const count = parseInt(localStorage.getItem(localKey) || '0');
+               if (mounted) {
+                  setAttemptCount(count);
+                  if (count >= 20) setIsLockedOut(true);
+               }
+            }
+         } catch(e) {}
+      }
+
+      let data = [];
+      const cacheKey = `qbank_cache_${activeLanguage}`;
+      
+      try {
+         const cached = sessionStorage.getItem(cacheKey);
+         if (cached) data = JSON.parse(cached);
+      } catch(e) {}
+      
+      if (!data.length) {
+         data = await fetchQuestions(10000, activeLanguage); 
+         try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(data));
+         } catch(e) {}
+      }
+      
+      let pastRevealed: Record<string, boolean> = {};
+      let pastTimestamps: Record<string, number> = {};
+      
+      if (currentUid) {
+         const { db } = await import("@/lib/firebase");
+         const { doc, getDoc, onSnapshot } = await import("firebase/firestore");
+         const progressRef = doc(db, "users", currentUid, "progress", "questionBank");
+         const progressSnap = await getDoc(progressRef);
+         if (progressSnap.exists()) {
+             const progressData = progressSnap.data();
+             if (progressData.revealedAnswers) pastRevealed = progressData.revealedAnswers;
+             if (progressData.solvedTimestamps) pastTimestamps = progressData.solvedTimestamps;
+             
+             // Fix legacy bug: missing timestamps for revealed answers
+             let patched = false;
+             for (const qid of Object.keys(pastRevealed)) {
+                 if (!pastTimestamps[qid]) {
+                     pastTimestamps[qid] = Date.now();
+                     patched = true;
+                 }
+             }
+             if (patched) {
+                 const { setDoc } = await import("firebase/firestore");
+                 await setDoc(progressRef, { solvedTimestamps: pastTimestamps }, { merge: true }).catch(() => {});
+             }
+         }
+
+         unsubscribeProgress = onSnapshot(progressRef, (snap) => {
+            if (snap.exists() && mounted) {
+                const progressData = snap.data();
+                setSolvedTimestamps(progressData.solvedTimestamps || {});
+            }
+         });
+      }
+
+      const solved = data.filter(q => pastRevealed[q.id!]);
+      let unsolved = data.filter(q => !pastRevealed[q.id!]);
+      unsolved = unsolved.sort(() => Math.random() - 0.5);
+      
+      const sortedData = [...solved, ...unsolved];
+
+      if (mounted) {
+         setQuestions(sortedData);
+         setSolvedTimestamps(pastTimestamps);
+         setCurrentIndex(solved.length < sortedData.length ? solved.length : 0);
+         setSelectedOption(null);
+         setIsRevealed(false);
+         setIsLoading(false);
+      }
+    }
+
+    init();
+    return () => {
+      mounted = false;
+      unsubscribeProgress();
+    };
+  }, [activeLanguage, userId]);
 
   const handleSelect = (option: string) => {
      if (isRevealed) return;
      setSelectedOption(option);
   };
 
-  const handleReveal = () => {
+  const handleReveal = async () => {
      if (!selectedOption) return;
 
      if (userTier === 'free') {
@@ -82,13 +149,53 @@ export default function UserQuestionBank() {
      }
 
      setIsRevealed(true);
+     const now = Date.now();
+     setSolvedTimestamps(prev => ({ ...prev, [questions[currentIndex].id!]: now }));
+     
+     const currentQ = questions[currentIndex];
+     if (userId && currentQ) {
+         try {
+             const { db } = await import("@/lib/firebase");
+             const { doc, setDoc } = await import("firebase/firestore");
+             const progressRef = doc(db, "users", userId, "progress", "questionBank");
+             await setDoc(progressRef, {
+                 revealedAnswers: { [currentQ.id!]: true },
+                 selectedOptions: { [currentQ.id!]: selectedOption },
+                 solvedTimestamps: { [currentQ.id!]: now }
+             }, { merge: true });
+         } catch(e) {
+             console.error("Failed to save progress", e);
+         }
+     }
   };
 
-  const handleNext = () => {
+  const handleNext = async () => {
      if (currentIndex < questions.length - 1) {
         setCurrentIndex(prev => prev + 1);
         setSelectedOption(null);
         setIsRevealed(false);
+     } else {
+        setIsLoading(true);
+        if (userId) {
+            try {
+                const { db } = await import("@/lib/firebase");
+                const { doc, updateDoc } = await import("firebase/firestore");
+                const progressRef = doc(db, "users", userId, "progress", "questionBank");
+                await updateDoc(progressRef, {
+                    revealedAnswers: {},
+                    selectedOptions: {}
+                });
+            } catch(e) {
+                console.error("Failed to reset progress", e);
+            }
+        }
+        
+        const shuffled = [...questions].sort(() => Math.random() - 0.5);
+        setQuestions(shuffled);
+        setCurrentIndex(0);
+        setSelectedOption(null);
+        setIsRevealed(false);
+        setIsLoading(false);
      }
   };
 
@@ -117,21 +224,26 @@ export default function UserQuestionBank() {
              <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-600 text-[10px] font-black uppercase tracking-widest rounded-full mb-4">
                 <BrainCircuit className="w-4 h-4" /> Adaptive Quiz Engine
              </div>
-             <h1 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight leading-tight">
-               Global Question <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-500 to-sky-500">Bank.</span>
+             <h1 className="text-4xl md:text-5xl font-black text-slate-900 tracking-tight leading-tight mb-4">
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-500 to-cyan-500">Prelims Unlimited</span> Question Bank
              </h1>
              <p className="text-slate-500 mt-2 text-base font-medium leading-relaxed max-w-xl">
                Sharpen your analytical execution against manually verified array datasets compiled strictly by PrepAssist Administrations.
              </p>
            </motion.div>
 
-           <motion.div initial={{opacity:0}} animate={{opacity:1}} transition={{delay: 0.1}} className="flex bg-white border border-slate-200 rounded-2xl p-1 shrink-0 shadow-sm backdrop-blur-xl h-12">
-              <button onClick={() => setActiveLanguage("English")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'English' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
-                 ENG Mode
+           <motion.div initial={{opacity:0}} animate={{opacity:1}} transition={{delay: 0.1}} className="flex items-center gap-3">
+              <button onClick={() => setShowAnalytics(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black bg-indigo-50 text-indigo-600 border border-indigo-100 hover:bg-indigo-100 transition-all h-12 shadow-sm">
+                 <History className="w-4 h-4" /> History
               </button>
-              <button onClick={() => setActiveLanguage("Hindi")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'Hindi' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
-                 HIN Mode
-              </button>
+              <div className="flex bg-white border border-slate-200 rounded-2xl p-1 shrink-0 shadow-sm backdrop-blur-xl h-12">
+                <button onClick={() => setActiveLanguage("English")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'English' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
+                   ENG Mode
+                </button>
+                <button onClick={() => setActiveLanguage("Hindi")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'Hindi' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
+                   HIN Mode
+                </button>
+              </div>
            </motion.div>
          </header>
 
@@ -260,7 +372,7 @@ export default function UserQuestionBank() {
                        {currentIndex < questions.length - 1 ? (
                           <>Load Next Target <ChevronRight className="w-6 h-6"/></>
                        ) : (
-                          <>Terminal Sequence Complete <CheckCircle2 className="w-6 h-6"/></>
+                          <>Restart Question Bank <History className="w-6 h-6"/></>
                        )}
                     </button>
                  </motion.div>
@@ -271,6 +383,67 @@ export default function UserQuestionBank() {
           </>
          )}
        </div>
+
+       <AnimatePresence>
+         {showAnalytics && (
+           <motion.div 
+             initial={{ opacity: 0 }} 
+             animate={{ opacity: 1 }} 
+             exit={{ opacity: 0 }}
+             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+           >
+             <motion.div
+               initial={{ scale: 0.95, y: 20 }}
+               animate={{ scale: 1, y: 0 }}
+               exit={{ scale: 0.95, y: 20 }}
+               className="bg-white rounded-3xl p-6 md:p-8 shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col"
+             >
+               <div className="flex items-center justify-between mb-6">
+                 <h2 className="text-2xl font-black text-slate-900 flex items-center gap-2"><BarChart2 className="w-6 h-6 text-indigo-500"/> Daily Analytics</h2>
+                 <div className="flex items-center gap-3">
+                   <span className="bg-indigo-100 text-indigo-600 px-3 py-1 rounded-full text-sm font-bold">Total {Object.keys(solvedTimestamps).length} Solved</span>
+                   <button onClick={() => setShowAnalytics(false)} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors">
+                     <X className="w-5 h-5 text-slate-500" />
+                   </button>
+                 </div>
+               </div>
+               
+               <div className="overflow-y-auto pr-2 space-y-4">
+                 {Object.keys(solvedTimestamps).length === 0 ? (
+                   <p className="text-slate-400 font-medium text-center py-8">No questions solved yet.</p>
+                 ) : (
+                   (() => {
+                     const timestamps = Object.values(solvedTimestamps).sort((a, b) => b - a);
+                     const blocks: Record<number, number> = {};
+                     timestamps.forEach(ts => {
+                       const date = new Date(ts);
+                       date.setHours(0, 0, 0, 0);
+                       const blockStart = date.getTime();
+                       blocks[blockStart] = (blocks[blockStart] || 0) + 1;
+                     });
+
+                     return Object.keys(blocks).sort((a, b) => Number(b) - Number(a)).map(blockTs => {
+                       const date = new Date(Number(blockTs));
+                       const dateStr = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+                       return (
+                         <div key={blockTs} className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-100">
+                           <div>
+                             <h4 className="font-bold text-slate-900 text-lg">{blocks[Number(blockTs)]} Questions Solved</h4>
+                             <p className="text-slate-500 text-sm font-medium">{dateStr}</p>
+                           </div>
+                           <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center">
+                             <CheckCircle2 className="w-5 h-5 text-indigo-500"/>
+                           </div>
+                         </div>
+                       );
+                     });
+                   })()
+                 )}
+               </div>
+             </motion.div>
+           </motion.div>
+         )}
+       </AnimatePresence>
     </div>
   );
 }

@@ -251,7 +251,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
            <NavLink href="/mains-bank" icon={PenTool} label="Mains Answer Bank" />
            <NavLink href="/evaluate" icon={PenTool} label="Mains Evaluation" />
            <NavLink href="/daily-news" icon={Globe} label="Current Affairs" />
-           <NavLink href="/question-bank" icon={ListChecks} label="Question Bank" />
+           <NavLink href="/question-bank" icon={ListChecks} label="Prelims Unlimited Question Bank" />
            <NavLink href="/saved-articles" icon={Globe} label="Saved Articles" />
            <NavLink href="/raw-notes" icon={FolderUp} label="Raw Notes" />
            <NavLink href="/rag-notes" icon={Cloud} label="RAG Notes AI" />
