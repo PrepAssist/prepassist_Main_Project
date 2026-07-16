@@ -761,9 +761,24 @@ exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (ev
             return;
         }
 
-        console.log(`[Push Notification] RAG updates found for user ${userId} on note: ${title}`);
-
         try {
+            // Check if all notes for this user have finished updating
+            const allNotesSnapshot = await db.collection('cloud_notes').where('userId', '==', userId).get();
+            let allUpdated = true;
+            
+            allNotesSnapshot.forEach(doc => {
+                // If any note does not have hasUpdates = true, then the batch is not finished
+                if (!doc.data().hasUpdates) {
+                    allUpdated = false;
+                }
+            });
+
+            if (!allUpdated) {
+                console.log(`[Push Notification] RAG updates found for user ${userId} on note: ${title}, but other notes are still processing. Skipping notification.`);
+                return;
+            }
+
+            console.log(`[Push Notification] RAG updates finished for ALL notes for user ${userId}`);
             const userDoc = await db.collection('users').doc(userId).get();
             if (!userDoc.exists) return;
 
@@ -780,7 +795,7 @@ exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (ev
             const message = {
                 notification: {
                     title: "Note Updates Available 📝",
-                    body: `New connections found for your note: ${title}. Tap to see updates.`
+                    body: `Your notes have been updated! New connections found. Tap to see updates.`
                 },
                 android: {
                     notification: {
