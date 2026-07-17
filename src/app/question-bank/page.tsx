@@ -23,7 +23,178 @@ export default function UserQuestionBank() {
   const [isLockedOut, setIsLockedOut] = useState<boolean>(false);
   const [activeLanguage, setActiveLanguage] = useState<"English" | "Hindi">("English");
   const [solvedTimestamps, setSolvedTimestamps] = useState<Record<string, number>>({});
+  const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({});
   const [showAnalytics, setShowAnalytics] = useState(false);
+
+  const [lastDocSnapshot, setLastDocSnapshot] = useState<any>(null);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingNext, setLoadingNext] = useState(false);
+
+  const [selectedDateQuestions, setSelectedDateQuestions] = useState<Question[] | null>(null);
+  const [loadingHistoryQuestions, setLoadingHistoryQuestions] = useState(false);
+  const [selectedDateStr, setSelectedDateStr] = useState<string | null>(null);
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
+  const [totalQuestionsCount, setTotalQuestionsCount] = useState<number | null>(null);
+
+  const fetchInitialQuestions = async (currentRevealed: Record<string, boolean>) => {
+    setIsLoading(true);
+    setCurrentIndex(0);
+    try {
+      const { db } = await import("@/lib/firebase");
+      const { collection, query, where, limit, getDocs, getCountFromServer } = await import("firebase/firestore");
+      
+      const countQuery = query(
+        collection(db, "question_bank"),
+        where("language", "==", activeLanguage)
+      );
+      getCountFromServer(countQuery).then(snap => {
+        setTotalQuestionsCount(snap.data().count);
+      }).catch(err => console.error("Failed to fetch count:", err));
+      
+      let loadedQuestions: Question[] = [];
+      let tempLastDocSnapshot: any = null;
+      let tempHasMore = true;
+
+      let currentQuery = query(
+        collection(db, "question_bank"),
+        where("language", "==", activeLanguage),
+        limit(50)
+      );
+
+      while (loadedQuestions.length < 15 && tempHasMore) {
+        const querySnapshot = await getDocs(currentQuery);
+        const fetched = querySnapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })) as Question[];
+
+        if (querySnapshot.docs.length > 0) {
+          tempLastDocSnapshot = querySnapshot.docs[querySnapshot.docs.length - 1];
+        } else {
+          tempLastDocSnapshot = null;
+        }
+        tempHasMore = querySnapshot.docs.length === 50;
+
+        const unsolved = fetched.filter(q => !currentRevealed[q.id!]);
+        loadedQuestions = [...loadedQuestions, ...unsolved];
+
+        if (tempHasMore && tempLastDocSnapshot) {
+          const { startAfter } = await import("firebase/firestore");
+          currentQuery = query(
+            collection(db, "question_bank"),
+            where("language", "==", activeLanguage),
+            startAfter(tempLastDocSnapshot),
+            limit(50)
+          );
+        } else {
+          break;
+        }
+      }
+
+      setQuestions(loadedQuestions);
+      setLastDocSnapshot(tempLastDocSnapshot);
+      setHasMore(tempHasMore);
+    } catch (err) {
+      console.error("Failed to fetch initial questions:", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const fetchNextPage = async () => {
+    if (!lastDocSnapshot || loadingNext || !hasMore) return;
+    setLoadingNext(true);
+    try {
+      const { db } = await import("@/lib/firebase");
+      const { collection, query, where, limit, getDocs, startAfter } = await import("firebase/firestore");
+
+      let loadedQuestions: Question[] = [];
+      let tempLastDocSnapshot = lastDocSnapshot;
+      let tempHasMore = hasMore;
+
+      let currentQuery = query(
+        collection(db, "question_bank"),
+        where("language", "==", activeLanguage),
+        startAfter(tempLastDocSnapshot),
+        limit(50)
+      );
+
+      while (loadedQuestions.length < 15 && tempHasMore) {
+        const querySnapshot = await getDocs(currentQuery);
+        const fetched = querySnapshot.docs.map((doc) => ({
+          id: doc.id,
+          ...doc.data(),
+        })) as Question[];
+
+        if (querySnapshot.docs.length > 0) {
+          tempLastDocSnapshot = querySnapshot.docs[querySnapshot.docs.length - 1];
+        }
+        tempHasMore = querySnapshot.docs.length === 50;
+
+        const unsolved = fetched.filter(q => !solvedTimestamps[q.id!]);
+        loadedQuestions = [...loadedQuestions, ...unsolved];
+
+        if (tempHasMore) {
+          currentQuery = query(
+            collection(db, "question_bank"),
+            where("language", "==", activeLanguage),
+            startAfter(tempLastDocSnapshot),
+            limit(50)
+          );
+        } else {
+          break;
+        }
+      }
+
+      if (loadedQuestions.length > 0) {
+        setQuestions(prev => [...prev, ...loadedQuestions]);
+        setLastDocSnapshot(tempLastDocSnapshot);
+        setCurrentIndex(prev => prev + 1);
+        setSelectedOption(null);
+        setIsRevealed(false);
+      } else {
+        alert("You have reached the end of the question bank.");
+      }
+      setHasMore(tempHasMore);
+    } catch (err) {
+      console.error("Failed to fetch next page:", err);
+    } finally {
+      setLoadingNext(false);
+    }
+  };
+
+  const handleViewDateQuestions = async (blockTs: number, dateStr: string) => {
+    setLoadingHistoryQuestions(true);
+    setSelectedDateStr(dateStr);
+    try {
+      const { db } = await import("@/lib/firebase");
+      const { doc, getDoc } = await import("firebase/firestore");
+
+      const ids = Object.keys(solvedTimestamps).filter(qid => {
+        const ts = solvedTimestamps[qid];
+        const date = new Date(ts);
+        date.setHours(0, 0, 0, 0);
+        return date.getTime() === blockTs;
+      });
+
+      const qList = await Promise.all(
+        ids.map(async (id) => {
+          const docRef = doc(db, "question_bank", id);
+          const docSnap = await getDoc(docRef);
+          if (docSnap.exists()) {
+            return { id: docSnap.id, ...docSnap.data() } as Question;
+          }
+          return null;
+        })
+      );
+      
+      setSelectedDateQuestions(qList.filter(q => q !== null) as Question[]);
+    } catch (err) {
+      console.error("Failed to fetch history questions:", err);
+    } finally {
+      setLoadingHistoryQuestions(false);
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -52,24 +223,10 @@ export default function UserQuestionBank() {
             }
          } catch(e) {}
       }
-
-      let data = [];
-      const cacheKey = `qbank_cache_${activeLanguage}`;
-      
-      try {
-         const cached = sessionStorage.getItem(cacheKey);
-         if (cached) data = JSON.parse(cached);
-      } catch(e) {}
-      
-      if (!data.length) {
-         data = await fetchQuestions(10000, activeLanguage); 
-         try {
-            sessionStorage.setItem(cacheKey, JSON.stringify(data));
-         } catch(e) {}
-      }
       
       let pastRevealed: Record<string, boolean> = {};
       let pastTimestamps: Record<string, number> = {};
+      let pastSelected: Record<string, string> = {};
       
       if (currentUid) {
          const { db } = await import("@/lib/firebase");
@@ -80,6 +237,7 @@ export default function UserQuestionBank() {
              const progressData = progressSnap.data();
              if (progressData.revealedAnswers) pastRevealed = progressData.revealedAnswers;
              if (progressData.solvedTimestamps) pastTimestamps = progressData.solvedTimestamps;
+             if (progressData.selectedOptions) pastSelected = progressData.selectedOptions;
              
              // Fix legacy bug: missing timestamps for revealed answers
              let patched = false;
@@ -99,25 +257,19 @@ export default function UserQuestionBank() {
             if (snap.exists() && mounted) {
                 const progressData = snap.data();
                 setSolvedTimestamps(progressData.solvedTimestamps || {});
+                setSelectedOptions(progressData.selectedOptions || {});
             }
          });
       }
 
-      const solved = data.filter(q => pastRevealed[q.id!]);
-      let unsolved = data.filter(q => !pastRevealed[q.id!]);
-      unsolved = unsolved.sort(() => Math.random() - 0.5);
-      
-      const sortedData = [...solved, ...unsolved];
-
       if (mounted) {
-         setQuestions(sortedData);
          setSolvedTimestamps(pastTimestamps);
-         setCurrentIndex(solved.length < sortedData.length ? solved.length : 0);
+         setSelectedOptions(pastSelected);
          setSelectedOption(null);
          setIsRevealed(false);
-         setIsLoading(false);
+         await fetchInitialQuestions(pastRevealed);
       }
-    }
+    };
 
     init();
     return () => {
@@ -175,27 +327,11 @@ export default function UserQuestionBank() {
         setSelectedOption(null);
         setIsRevealed(false);
      } else {
-        setIsLoading(true);
-        if (userId) {
-            try {
-                const { db } = await import("@/lib/firebase");
-                const { doc, updateDoc } = await import("firebase/firestore");
-                const progressRef = doc(db, "users", userId, "progress", "questionBank");
-                await updateDoc(progressRef, {
-                    revealedAnswers: {},
-                    selectedOptions: {}
-                });
-            } catch(e) {
-                console.error("Failed to reset progress", e);
-            }
+        if (hasMore) {
+           await fetchNextPage();
+        } else {
+           alert("You have reached the end of the question bank.");
         }
-        
-        const shuffled = [...questions].sort(() => Math.random() - 0.5);
-        setQuestions(shuffled);
-        setCurrentIndex(0);
-        setSelectedOption(null);
-        setIsRevealed(false);
-        setIsLoading(false);
      }
   };
 
@@ -232,19 +368,47 @@ export default function UserQuestionBank() {
              </p>
            </motion.div>
 
-           <motion.div initial={{opacity:0}} animate={{opacity:1}} transition={{delay: 0.1}} className="flex items-center gap-3">
-              <button onClick={() => setShowAnalytics(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black bg-indigo-50 text-indigo-600 border border-indigo-100 hover:bg-indigo-100 transition-all h-12 shadow-sm">
-                 <History className="w-4 h-4" /> History
-              </button>
-              <div className="flex bg-white border border-slate-200 rounded-2xl p-1 shrink-0 shadow-sm backdrop-blur-xl h-12">
-                <button onClick={() => setActiveLanguage("English")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'English' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
-                   ENG Mode
-                </button>
-                <button onClick={() => setActiveLanguage("Hindi")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'Hindi' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
-                   HIN Mode
-                </button>
-              </div>
-           </motion.div>
+            <motion.div initial={{opacity:0}} animate={{opacity:1}} transition={{delay: 0.1}} className="flex items-center gap-3">
+               <button 
+                  onClick={async () => {
+                     const ok = window.confirm("Are you sure you want to reset all question progress? This will clear your options and scores.");
+                     if (!ok) return;
+                     setIsLoading(true);
+                     if (userId) {
+                        try {
+                           const { db } = await import("@/lib/firebase");
+                           const { doc, updateDoc } = await import("firebase/firestore");
+                           const progressRef = doc(db, "users", userId, "progress", "questionBank");
+                           await updateDoc(progressRef, {
+                              revealedAnswers: {},
+                              selectedOptions: {},
+                              solvedTimestamps: {}
+                           });
+                        } catch(e) {}
+                     }
+                     setRevealedAnswers({});
+                     setSelectedOptions({});
+                     setSolvedTimestamps({});
+                     setCurrentIndex(0);
+                     setIsLoading(false);
+                     alert("Your question bank progress has been reset.");
+                  }} 
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black bg-rose-50 text-rose-600 border border-rose-100 hover:bg-rose-100 transition-all h-12 shadow-sm"
+               >
+                  <History className="w-4 h-4" /> Reset
+               </button>
+               <button onClick={() => setShowAnalytics(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-black bg-indigo-50 text-indigo-600 border border-indigo-100 hover:bg-indigo-100 transition-all h-12 shadow-sm">
+                  <History className="w-4 h-4" /> History
+               </button>
+               <div className="flex bg-white border border-slate-200 rounded-2xl p-1 shrink-0 shadow-sm backdrop-blur-xl h-12">
+                 <button onClick={() => setActiveLanguage("English")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'English' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
+                    ENG Mode
+                 </button>
+                 <button onClick={() => setActiveLanguage("Hindi")} className={`px-5 py-1.5 rounded-xl text-sm font-black transition-all ${activeLanguage === 'Hindi' ? 'bg-indigo-500 text-white shadow-lg' : 'text-slate-400 hover:text-slate-700'}`}>
+                    HIN Mode
+                 </button>
+               </div>
+            </motion.div>
          </header>
 
          {questions.length === 0 ? (
@@ -262,13 +426,13 @@ export default function UserQuestionBank() {
               <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                  <div className="flex flex-col">
                     <span className="text-slate-400 text-xs font-black uppercase tracking-widest mb-1">Completion Array</span>
-                    <span className="text-2xl font-black text-slate-900">{currentIndex + 1} <span className="text-slate-300 text-lg">/ {questions.length}</span></span>
+                    <span className="text-2xl font-black text-slate-900">{currentIndex + 1} <span className="text-slate-300 text-lg">/ {totalQuestionsCount !== null ? Math.max(questions.length, totalQuestionsCount - Object.keys(revealedAnswers).length) : questions.length}</span></span>
                  </div>
                  
                  <div className="flex-1 sm:max-w-md bg-slate-200 h-2 rounded-full overflow-hidden relative">
                     <div 
                        className="bg-emerald-500 h-full transition-all duration-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
-                       style={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
+                       style={{ width: `${((currentIndex + 1) / (totalQuestionsCount !== null ? Math.max(questions.length, totalQuestionsCount - Object.keys(revealedAnswers).length) : questions.length)) * 100}%` }}
                     />
                  </div>
               </div>
@@ -356,26 +520,44 @@ export default function UserQuestionBank() {
                  </button>
               ) : (
                  <motion.div initial={{opacity:0, height:0}} animate={{opacity:1, height:'auto'}} className="overflow-hidden">
-                    <div className={`p-6 rounded-2xl mb-6 border ${isCorrect ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>
-                       <h3 className={`text-[10px] font-black uppercase tracking-widest mb-3 flex items-center gap-2 ${isCorrect ? 'text-emerald-500' : 'text-rose-500'}`}>
-                          <FileText className="w-4 h-4"/> Institutional Explanation
-                       </h3>
-                       <p className="font-semibold text-sm leading-relaxed whitespace-pre-wrap opacity-90">
-                          {currentQ?.explanation || ""}
-                       </p>
-                    </div>
-                    
-                    <button 
-                      onClick={handleNext}
-                      className="w-full py-4 rounded-xl bg-slate-900 text-white hover:bg-slate-800 font-black text-lg transition-all shadow-lg shadow-slate-900/20 flex items-center justify-center gap-2"
-                    >
-                       {currentIndex < questions.length - 1 ? (
-                          <>Load Next Target <ChevronRight className="w-6 h-6"/></>
-                       ) : (
-                          <>Restart Question Bank <History className="w-6 h-6"/></>
-                       )}
-                    </button>
-                 </motion.div>
+                     <div className={`p-6 rounded-2xl mb-6 border ${isCorrect ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>
+                        <h3 className={`text-[10px] font-black uppercase tracking-widest mb-3 flex items-center gap-2 ${isCorrect ? 'text-emerald-500' : 'text-rose-500'}`}>
+                           <FileText className="w-4 h-4"/> Institutional Explanation
+                        </h3>
+                        <p className="font-semibold text-sm leading-relaxed whitespace-pre-wrap opacity-90">
+                           {currentQ?.explanation || ""}
+                        </p>
+                     </div>
+                     
+                     {/* Navigation Row */}
+                     <div className="flex items-center justify-between mt-8 pt-6 border-t border-slate-100">
+                        <button
+                           onClick={() => {
+                              if (currentIndex > 0) {
+                                 setCurrentIndex(currentIndex - 1);
+                                 setSelectedOption(null);
+                                 setIsRevealed(false);
+                              }
+                           }}
+                           disabled={currentIndex === 0}
+                           className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm border transition-all ${currentIndex === 0 ? 'bg-slate-50 text-slate-300 border-slate-100 cursor-not-allowed' : 'bg-white hover:bg-slate-50 border-slate-200 text-slate-700 shadow-sm'}`}
+                        >
+                           <ChevronLeft className="w-4 h-4"/> Back
+                        </button>
+
+                        <span className="text-slate-400 text-xs font-black uppercase tracking-widest">
+                           Question {currentIndex + 1} of {totalQuestionsCount !== null ? Math.max(questions.length, totalQuestionsCount - Object.keys(revealedAnswers).length) : questions.length}
+                        </span>
+
+                        <button
+                           onClick={handleNext}
+                           disabled={loadingNext}
+                           className="flex items-center gap-2 px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl shadow-md transition-all disabled:opacity-50"
+                        >
+                           {loadingNext ? <Loader2 className="w-4 h-4 animate-spin"/> : <>{currentIndex < questions.length - 1 ? 'Next' : 'Load More'} <ChevronRight className="w-4 h-4"/></>}
+                        </button>
+                     </div>
+                  </motion.div>
                )}
              </motion.div>
             ) : null}
@@ -385,64 +567,136 @@ export default function UserQuestionBank() {
        </div>
 
        <AnimatePresence>
-         {showAnalytics && (
-           <motion.div 
-             initial={{ opacity: 0 }} 
-             animate={{ opacity: 1 }} 
-             exit={{ opacity: 0 }}
-             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
-           >
-             <motion.div
-               initial={{ scale: 0.95, y: 20 }}
-               animate={{ scale: 1, y: 0 }}
-               exit={{ scale: 0.95, y: 20 }}
-               className="bg-white rounded-3xl p-6 md:p-8 shadow-2xl w-full max-w-lg max-h-[85vh] flex flex-col"
-             >
-               <div className="flex items-center justify-between mb-6">
-                 <h2 className="text-2xl font-black text-slate-900 flex items-center gap-2"><BarChart2 className="w-6 h-6 text-indigo-500"/> Daily Analytics</h2>
-                 <div className="flex items-center gap-3">
-                   <span className="bg-indigo-100 text-indigo-600 px-3 py-1 rounded-full text-sm font-bold">Total {Object.keys(solvedTimestamps).length} Solved</span>
-                   <button onClick={() => setShowAnalytics(false)} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors">
-                     <X className="w-5 h-5 text-slate-500" />
-                   </button>
-                 </div>
-               </div>
-               
-               <div className="overflow-y-auto pr-2 space-y-4">
-                 {Object.keys(solvedTimestamps).length === 0 ? (
-                   <p className="text-slate-400 font-medium text-center py-8">No questions solved yet.</p>
-                 ) : (
-                   (() => {
-                     const timestamps = Object.values(solvedTimestamps).sort((a, b) => b - a);
-                     const blocks: Record<number, number> = {};
-                     timestamps.forEach(ts => {
-                       const date = new Date(ts);
-                       date.setHours(0, 0, 0, 0);
-                       const blockStart = date.getTime();
-                       blocks[blockStart] = (blocks[blockStart] || 0) + 1;
-                     });
+          {showAnalytics && (
+            <motion.div 
+              initial={{ opacity: 0 }} 
+              animate={{ opacity: 1 }} 
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm"
+            >
+              <motion.div
+                initial={{ scale: 0.95, y: 20 }}
+                animate={{ scale: 1, y: 0 }}
+                exit={{ scale: 0.95, y: 20 }}
+                className="bg-white rounded-3xl p-6 md:p-8 shadow-2xl w-full max-w-xl max-h-[85vh] flex flex-col"
+              >
+                <div className="flex items-center justify-between mb-6">
+                  <div className="flex items-center gap-3">
+                    {selectedDateQuestions ? (
+                      <button onClick={() => setSelectedDateQuestions(null)} className="p-2 hover:bg-slate-100 rounded-full transition-colors mr-1">
+                        <ChevronLeft className="w-5 h-5 text-slate-700" />
+                      </button>
+                    ) : (
+                      <BarChart2 className="w-6 h-6 text-indigo-500"/>
+                    )}
+                    <h2 className="text-2xl font-black text-slate-900">
+                      {selectedDateQuestions ? "Solved Items" : "Daily Analytics"}
+                    </h2>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    {!selectedDateQuestions && (
+                      <span className="bg-indigo-100 text-indigo-600 px-3 py-1 rounded-full text-xs font-bold">Total {Object.keys(solvedTimestamps).length} Solved</span>
+                    )}
+                    <button onClick={() => { setShowAnalytics(false); setSelectedDateQuestions(null); }} className="p-2 bg-slate-100 hover:bg-slate-200 rounded-full transition-colors">
+                      <X className="w-5 h-5 text-slate-500" />
+                    </button>
+                  </div>
+                </div>
+                
+                <div className="overflow-y-auto pr-2 flex-1 space-y-4">
+                  {loadingHistoryQuestions ? (
+                    <div className="flex flex-col items-center justify-center py-12">
+                      <Loader2 className="w-10 h-10 animate-spin text-indigo-500 mb-4" />
+                      <p className="text-slate-400 font-bold uppercase tracking-widest text-xs">Loading Question Data...</p>
+                    </div>
+                  ) : selectedDateQuestions ? (
+                    selectedDateQuestions.length === 0 ? (
+                      <p className="text-slate-400 font-medium text-center py-8">No solved items for this date.</p>
+                    ) : (
+                      selectedDateQuestions.map((item, idx) => {
+                        const isCorrect = selectedOptions[item.id!] === item.correctAnswer;
+                        return (
+                          <div key={item.id} className="border border-slate-200 rounded-2xl p-5 bg-slate-50 relative overflow-hidden">
+                            <div className="flex items-center justify-between mb-4">
+                              <span className="text-slate-400 text-[10px] font-black uppercase tracking-widest">Question {idx + 1}</span>
+                              <span className={`px-2.5 py-1 text-[9px] font-black uppercase tracking-wider rounded-md ${isCorrect ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}`}>
+                                {isCorrect ? 'Correct' : 'Incorrect'}
+                              </span>
+                            </div>
+                            <p className="font-bold text-slate-800 text-sm leading-relaxed mb-4 whitespace-pre-wrap">{formatUPSC(item.question)}</p>
+                            
+                            <div className="space-y-2 mb-4">
+                              {['A', 'B', 'C', 'D'].map(key => {
+                                const optText = item[`option${key}` as keyof Question];
+                                const isSel = selectedOptions[item.id!] === key;
+                                const isAns = item.correctAnswer === key;
+                                
+                                let sClass = "border-slate-200 bg-white text-slate-600";
+                                if (isAns) {
+                                  sClass = "border-emerald-500 bg-emerald-50 text-emerald-700 font-bold shadow-sm";
+                                } else if (isSel) {
+                                  sClass = "border-rose-300 bg-rose-50 text-rose-600 font-bold";
+                                }
 
-                     return Object.keys(blocks).sort((a, b) => Number(b) - Number(a)).map(blockTs => {
-                       const date = new Date(Number(blockTs));
-                       const dateStr = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-                       return (
-                         <div key={blockTs} className="flex items-center justify-between p-4 rounded-2xl bg-slate-50 border border-slate-100">
-                           <div>
-                             <h4 className="font-bold text-slate-900 text-lg">{blocks[Number(blockTs)]} Questions Solved</h4>
-                             <p className="text-slate-500 text-sm font-medium">{dateStr}</p>
-                           </div>
-                           <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center">
-                             <CheckCircle2 className="w-5 h-5 text-indigo-500"/>
-                           </div>
-                         </div>
-                       );
-                     });
-                   })()
-                 )}
-               </div>
-             </motion.div>
-           </motion.div>
-         )}
+                                return (
+                                  <div key={key} className={`flex items-start gap-3 p-3 border rounded-xl text-xs ${sClass}`}>
+                                    <div className={`w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-[10px] font-black ${isAns ? 'bg-emerald-500 text-white' : isSel ? 'bg-rose-500 text-white' : 'bg-slate-200 text-slate-500'}`}>
+                                      {key}
+                                    </div>
+                                    <span className="leading-snug mt-0.5">{optText}</span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            <div className="p-4 bg-white border border-slate-200 rounded-xl">
+                              <h5 className="text-[9px] font-black text-indigo-500 uppercase tracking-widest mb-1">Explanation</h5>
+                              <p className="text-slate-600 text-xs leading-relaxed whitespace-pre-wrap opacity-95">{item.explanation}</p>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )
+                  ) : (
+                    Object.keys(solvedTimestamps).length === 0 ? (
+                      <p className="text-slate-400 font-medium text-center py-8">No questions solved yet.</p>
+                    ) : (
+                      (() => {
+                        const timestamps = Object.values(solvedTimestamps).sort((a, b) => b - a);
+                        const blocks: Record<number, number> = {};
+                        timestamps.forEach(ts => {
+                          const date = new Date(ts);
+                          date.setHours(0, 0, 0, 0);
+                          const blockStart = date.getTime();
+                          blocks[blockStart] = (blocks[blockStart] || 0) + 1;
+                        });
+
+                        return Object.keys(blocks).sort((a, b) => Number(b) - Number(a)).map(blockTs => {
+                          const date = new Date(Number(blockTs));
+                          const dateStr = date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+                          return (
+                            <button 
+                              key={blockTs} 
+                              onClick={() => handleViewDateQuestions(Number(blockTs), dateStr)}
+                              className="w-full text-left flex items-center justify-between p-4 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 transition-all group"
+                            >
+                              <div>
+                                <h4 className="font-bold text-slate-900 text-lg group-hover:text-indigo-600 transition-colors">{blocks[Number(blockTs)]} Questions Solved</h4>
+                                <p className="text-slate-500 text-sm font-medium">{dateStr}</p>
+                              </div>
+                              <div className="w-10 h-10 rounded-full bg-indigo-50 flex items-center justify-center group-hover:bg-indigo-100 transition-colors">
+                                <ChevronRight className="w-5 h-5 text-indigo-500"/>
+                              </div>
+                            </button>
+                          );
+                        });
+                      })()
+                    )
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
        </AnimatePresence>
     </div>
   );

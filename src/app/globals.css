@@ -26,7 +26,8 @@ body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   /* Prevent horizontal scroll on mobile */
   overflow-x: hidden;
-  width: 100vw;
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
   /* Smooth scrolling for mobile */
   -webkit-overflow-scrolling: touch;
@@ -35,6 +36,9 @@ body {
 /* Fluid Typography: Prevents oversized text on small screens */
 html {
   font-size: 14px;
+  overflow-x: hidden;
+  width: 100%;
+  max-width: 100%;
 }
 @media (min-width: 768px) {
   html { font-size: 16px; }

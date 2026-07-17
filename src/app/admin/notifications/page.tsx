@@ -217,7 +217,7 @@ export default function AdminPushNotificationsPage() {
                      <div className="bg-[#1c1c1e]/90 backdrop-blur-xl border border-white/10 rounded-3xl p-4 shadow-2xl relative overflow-hidden">
                         <div className="flex gap-3">
                            <div className="w-12 h-12 rounded-[14px] bg-white shrink-0 overflow-hidden shadow-inner flex items-center justify-center">
-                              <img src="/brand-logo.jpeg" alt="Logo" className="w-full h-full object-contain scale-150 p-1" />
+                              <img src="/1024x1024.png" alt="Logo" className="w-full h-full object-contain scale-150 p-1" />
                            </div>
                            <div className="flex-1 min-w-0 flex flex-col justify-center">
                               <div className="flex items-center justify-between mb-0.5">

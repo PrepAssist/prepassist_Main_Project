@@ -10,12 +10,27 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import Script from "next/script";
+import Header from "@/components/Header";
 
 function PricingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [userId, setUserId] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
+  const [isLocal, setIsLocal] = useState(false);
+  const [selectedPack, setSelectedPack] = useState(40);
+  
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const local = window.location.hostname === "localhost" ||
+                    window.location.hostname === "127.0.0.1" ||
+                    window.location.hostname.endsWith(".local");
+      setIsLocal(local);
+      if (local) {
+        setSelectedPack(1);
+      }
+    }
+  }, []);
   const [currentCredits, setCurrentCredits] = useState<number | null>(null);
   const [currentTier, setCurrentTier] = useState<string>("free");
   const currentTierRef = useRef<string>("free");
@@ -25,7 +40,6 @@ function PricingContent() {
   const [unlockedTier, setUnlockedTier] = useState<'pro' | 'ultimate' | null>(null);
   const [userHasCloudVault, setUserHasCloudVault] = useState(false);
   
-  const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
      1: { price: 10, name: 'Single Pack' },
      40: { price: 99, name: 'Micro Pack' },
@@ -235,32 +249,8 @@ function PricingContent() {
          </div>
       )}
 
-      <div className="max-w-7xl mx-auto space-y-16 mt-4 md:mt-8 px-6 md:px-8">
-      <div className="flex justify-between items-center w-full">
-         <Link href="/" className="flex items-center hover:opacity-90 transition-opacity">
-            <Image 
-               src="/brand-logo.jpeg" 
-               unoptimized
-               alt="PrepAssist Logo" 
-               width={90} 
-               height={26} 
-               className="object-contain hidden sm:block" 
-               priority
-            />
-            <Image 
-               src="/brand-logo.jpeg" 
-               unoptimized
-               alt="PrepAssist Logo" 
-               width={75} 
-               height={22} 
-               className="object-contain sm:hidden" 
-               priority
-            />
-         </Link>
-         <button onClick={() => router.back()} className="text-slate-500 hover:text-slate-900 font-bold text-sm bg-white px-5 py-2.5 rounded-xl border border-slate-200 transition-all shadow-sm flex items-center gap-2">
-            ← Return
-         </button>
-      </div>
+      <Header />
+      <div className="max-w-7xl mx-auto space-y-16 mt-28 px-6 md:px-8">
 
       {/* Payment Status Banner */}
       {paymentStatus === 'pending' && (
@@ -301,8 +291,7 @@ function PricingContent() {
         <p className="text-lg text-slate-400 font-medium">Access hyper-optimized analysis, unlimited semantic querying, and granular Mains evaluation arrays directly.</p>
       </div>
 
-      {/* Subscription Tier Matrix */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8 pt-8">
+      <div className={`grid grid-cols-1 ${isLocal ? 'lg:grid-cols-4 md:grid-cols-2' : 'md:grid-cols-3'} gap-8 pt-8`}>
          {/* Free Tier */}
          <div className="bg-[#0a0f1e] border border-slate-800 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
             <h3 className="text-2xl font-black text-white mb-2">UPSC Free</h3>
@@ -325,35 +314,37 @@ function PricingContent() {
             </button>
          </div>
 
-         {/* Starter Tier */}
-         <div className="bg-[#0a0f1e] border border-sky-500/30 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow">
-            <h3 className="text-2xl font-black text-white mb-2">Starter</h3>
-            <p className="text-slate-500 text-sm font-medium h-10">A trial expansion array to test the primary capabilities live.</p>
-            <div className="my-8 flex items-baseline gap-1">
-               <span className="text-5xl font-black text-white">₹10</span>
-               <span className="text-slate-500 font-bold">/mo</span>
-            </div>
-            <ul className="space-y-4 mb-8 flex-1">
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> 1 AI Credit natively</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Trial Pipeline Execution</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Entry-level Analytics</li>
-            </ul>
-            <div className="text-[10px] text-slate-500 text-center mb-3">
-               Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
-               <div className="mt-1 flex items-center justify-center gap-2">
-                  <a href="https://www.prepassist.in/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Privacy Policy</a>
-                  <span>•</span>
-                  <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Terms of Use</a>
+         {/* Starter Tier (Simulations Only) */}
+         {isLocal && (
+            <div className="bg-[#0a0f1e] border border-sky-500/30 rounded-3xl p-8 flex flex-col relative shadow-sm hover:shadow-md transition-shadow animate-fade-in">
+               <h3 className="text-2xl font-black text-white mb-2">Starter</h3>
+               <p className="text-slate-500 text-sm font-medium h-10">A trial expansion array to test the primary capabilities live.</p>
+               <div className="my-8 flex items-baseline gap-1">
+                  <span className="text-5xl font-black text-white">₹10</span>
+                  <span className="text-slate-500 font-bold">/mo</span>
                </div>
+               <ul className="space-y-4 mb-8 flex-1">
+                  <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> 1 AI Credit natively</li>
+                  <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Trial Pipeline Execution</li>
+                  <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-sky-500 shrink-0"/> Entry-level Analytics</li>
+               </ul>
+               <div className="text-[10px] text-slate-500 text-center mb-3">
+                  Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
+                  <div className="mt-1 flex items-center justify-center gap-2">
+                     <a href="https://www.prepassist.in/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Privacy Policy</a>
+                     <span>•</span>
+                     <a href="https://www.apple.com/legal/internet-services/itunes/dev/stdeula/" target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline">Terms of Use</a>
+                  </div>
+               </div>
+               <button 
+                  onClick={() => handlePaymentLink('starter')} 
+                  disabled={isProcessing} 
+                  className="w-full py-4 rounded-xl font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-lg transition-all disabled:opacity-50"
+               >
+                  Unlock Starter
+               </button>
             </div>
-            <button 
-               onClick={() => handlePaymentLink('starter')} 
-               disabled={isProcessing} 
-               className="w-full py-4 rounded-xl font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-lg transition-all disabled:opacity-50"
-            >
-               Unlock Starter
-            </button>
-         </div>
+         )}
 
          {/* Pro Tier */}
          <div className="bg-[#0a0f1e] border border-indigo-500/30 rounded-3xl p-8 flex flex-col relative shadow-xl transform md:-translate-y-4">
@@ -465,20 +456,22 @@ function PricingContent() {
          </div>
          <div className="md:w-1/2 w-full bg-[#020617] rounded-2xl p-6 border border-slate-800">
             <div className="flex gap-2 mb-6 overflow-x-auto pb-2 custom-scrollbar">
-               {[1, 40, 100, 260].map(amt => (
-                  <button 
-                     key={amt} 
-                     onClick={() => setSelectedPack(amt)}
-                     className={`flex-1 min-w-[80px] py-4 rounded-xl font-black transition-all ${selectedPack === amt ? 'bg-indigo-600 text-white shadow-md' : 'bg-white text-slate-500 hover:bg-slate-100 border border-slate-200'}`}
-                  >
-                     {amt}
-                  </button>
-               ))}
+               {[1, 40, 100, 260]
+                  .filter(amt => amt !== 1 || isLocal)
+                  .map(amt => (
+                     <button 
+                        key={amt} 
+                        onClick={() => setSelectedPack(amt)}
+                        className={`flex-1 min-w-[80px] py-4 rounded-xl font-black transition-all ${selectedPack === amt ? 'bg-indigo-600 text-white shadow-md' : 'bg-white/5 text-white/70 hover:bg-white/10 border border-white/5'}`}
+                     >
+                        {amt}
+                     </button>
+                  ))}
             </div>
             <div className="flex items-center justify-between mt-4">
                <div>
                   <div className="text-slate-400 text-xs font-black uppercase tracking-widest">Total Cost</div>
-                  <div className="text-4xl font-black text-slate-900">₹{topUpPricing[selectedPack as keyof typeof topUpPricing].price}</div>
+                  <div className="text-4xl font-black text-white">₹{topUpPricing[selectedPack as keyof typeof topUpPricing].price}</div>
                </div>
                <button 
                   onClick={handleTopUp}

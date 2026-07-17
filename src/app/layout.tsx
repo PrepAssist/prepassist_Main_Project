@@ -7,6 +7,11 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "PrepAssist V2 | Your Personal AI Mentor",
   description: "Advanced RAG-driven AI platform for rigorous UPSC Civil Services Preparation natively extracting test structures dynamically.",
+  icons: {
+    icon: "/favicon.ico",
+    shortcut: "/favicon.ico",
+    apple: "/favicon.ico",
+  },
 };
 
 export default function RootLayout({

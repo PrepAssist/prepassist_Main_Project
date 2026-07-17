@@ -69,7 +69,7 @@ export default function AdminLogin() {
          
          <div className="flex flex-col items-center mb-10 text-center">
             <div className="bg-white p-3 rounded-2xl mb-8 shadow-[0_0_30px_rgba(255,255,255,0.1)] hover:scale-105 transition-transform duration-500">
-               <Image src="/brand-logo.jpeg" unoptimized quality={100} alt="PrepAssist Platform Logo" width={160} height={50} className="object-contain" priority />
+               <Image src="/1024x1024.png" unoptimized quality={100} alt="PrepAssist Platform Logo" width={160} height={50} className="object-contain" priority />
             </div>
             <div className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[10px] font-black tracking-widest uppercase mb-4">
                <ShieldCheck className="w-3 h-3" /> Secure Administrative Gateway

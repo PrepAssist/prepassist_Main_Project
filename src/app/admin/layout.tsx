@@ -27,8 +27,8 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-slate-50 flex font-sans">
       
       {/* Mobile Header Controller */}
-      <div className="lg:hidden fixed top-0 w-full glass bg-white/80 backdrop-blur-xl border-b border-slate-200 p-4 z-[90] flex items-center justify-between">
-         <Image src="/brand-logo.jpeg" unoptimized alt="PrepAssist Logo" width={110} height={35} className="object-contain" priority />
+      <div className="lg:hidden fixed top-0 w-full glass bg-white/80 backdrop-blur-xl border-b border-slate-200 p-4 z-\[90\] flex items-center justify-between">
+         <Image src="/1024x1024.png" unoptimized alt="PrepAssist Logo" width={60} height={60} className="object-contain" priority />
          <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="p-2 bg-slate-100 border border-slate-200 rounded-xl text-slate-600">
             {isMobileMenuOpen ? <X className="w-6 h-6"/> : <Menu className="w-6 h-6"/>}
          </button>
@@ -42,10 +42,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       {/* Sidebar rigidly enforcing absolute click priorities */}
       <aside className={`w-72 border-r border-slate-200 glass flex flex-col p-4 fixed left-0 top-0 h-full z-[100] bg-white shadow-[10px_0_40px_rgba(0,0,0,0.05)] overflow-y-auto custom-scrollbar transition-transform duration-300 ease-in-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
         <div className="shrink-0 flex items-center gap-2 mb-10 px-2 mt-4 pb-6 border-b border-slate-100">
-           <div className="bg-white p-2 rounded-xl shadow-[0_0_20px_rgba(0,0,0,0.05)] hover:scale-105 transition-transform duration-300 w-full flex items-center justify-center border border-slate-100">
-              <Image src="/brand-logo.jpeg" unoptimized quality={100} alt="PrepAssist Logo" width={140} height={45} className="object-contain" priority />
-           </div>
-        </div>
+            <div className="bg-white p-2 rounded-xl shadow-\[0_0_20px_rgba(0,0,0,0.05)\] hover:scale-105 transition-transform duration-300 w-full flex items-center justify-center border border-slate-100">
+               <Image src="/1024x1024.png" unoptimized quality={100} alt="PrepAssist Logo" width={100} height={100} className="object-contain" priority />
+            </div>
+         </div>
         
         <nav className="flex-1 space-y-2 pb-8">
           {[
