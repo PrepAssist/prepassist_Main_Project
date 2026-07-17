@@ -23,8 +23,21 @@ function AccountBillingContent() {
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
   const [unlockedTier, setUnlockedTier] = useState<'starter' | 'pro' | 'ultimate' | null>(null);
   const currentTierRef = useRef<string>("free");
+  const [isLocal, setIsLocal] = useState(false);
+  const [selectedPack, setSelectedPack] = useState(40);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const local = window.location.hostname === "localhost" ||
+                    window.location.hostname === "127.0.0.1" ||
+                    window.location.hostname.endsWith(".local");
+      setIsLocal(local);
+      if (local) {
+        setSelectedPack(1);
+      }
+    }
+  }, []);
   
-  const [selectedPack, setSelectedPack] = useState(1);
   const topUpPricing = {
      1: { price: 10, name: 'Single Pack' },
      40: { price: 99, name: 'Micro Pack' },
@@ -278,7 +291,7 @@ function AccountBillingContent() {
         <p className="text-sm text-white/50 font-medium">Manage your UPSC Core Subscription, augment cloud endpoints, and execute AI Top-Ups directly from the internal ledger.</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className={`grid grid-cols-1 ${isLocal ? 'md:grid-cols-2 lg:grid-cols-4' : 'md:grid-cols-3 lg:grid-cols-3'} gap-6`}>
          {/* Free Tier */}
          <div className="glass border border-white/5 bg-[#020617]/50 rounded-3xl p-6 flex flex-col relative shadow-xl">
             <h3 className="text-xl font-black text-white mb-2">UPSC Default</h3>
@@ -295,31 +308,33 @@ function AccountBillingContent() {
             <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-white/5 text-white/30 border border-white/5">{currentTier === 'free' ? 'Active Primary Tier' : 'Default Base'}</button>
          </div>
 
-         {/* Starter Tier */}
-         <div className="glass border border-sky-500/30 bg-sky-500/5 rounded-3xl p-6 flex flex-col relative shadow-xl hover:border-sky-500/50 transition-colors">
-            <h3 className="text-xl font-black text-white mb-2">Starter</h3>
-            <p className="text-sky-200/60 text-xs font-medium h-8">A trial expansion array to test the primary capabilities live.</p>
-            <div className="my-6 flex items-baseline gap-1">
-               <span className="text-4xl font-black text-white">₹10</span>
-               <span className="text-white/40 font-bold text-xs">/mo</span>
+         {/* Starter Tier (Simulations Only) */}
+         {isLocal && (
+            <div className="glass border border-sky-500/30 bg-sky-500/5 rounded-3xl p-6 flex flex-col relative shadow-xl hover:border-sky-500/50 transition-colors animate-fade-in">
+               <h3 className="text-xl font-black text-white mb-2">Starter</h3>
+               <p className="text-sky-200/60 text-xs font-medium h-8">A trial expansion array to test the primary capabilities live.</p>
+               <div className="my-6 flex items-baseline gap-1">
+                  <span className="text-4xl font-black text-white">₹10</span>
+                  <span className="text-white/40 font-bold text-xs">/mo</span>
+               </div>
+               <ul className="space-y-4 mb-6 flex-1 text-xs">
+                  <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> 1 AI Credit natively</li>
+                  <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Trial Pipeline Execution</li>
+                  <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Entry-level Analytics</li>
+               </ul>
+               {currentTier === 'starter' ? (
+                  <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-sky-500/20 text-sky-300 border border-sky-500/50">Active Tier</button>
+               ) : (
+                  <button 
+                     onClick={() => handlePaymentLink('starter')} 
+                     disabled={isProcessing} 
+                     className="w-full py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all border flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 text-white shadow-lg border-sky-500 disabled:opacity-50"
+                  >
+                     Unlock Starter
+                  </button>
+               )}
             </div>
-            <ul className="space-y-4 mb-6 flex-1 text-xs">
-               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> 1 AI Credit natively</li>
-               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Trial Pipeline Execution</li>
-               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-sky-400 shrink-0"/> Entry-level Analytics</li>
-            </ul>
-            {currentTier === 'starter' ? (
-               <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-sky-500/20 text-sky-300 border border-sky-500/50">Active Tier</button>
-            ) : (
-               <button 
-                  onClick={() => handlePaymentLink('starter')} 
-                  disabled={isProcessing} 
-                  className="w-full py-3 rounded-xl text-xs font-black uppercase tracking-widest transition-all border flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 text-white shadow-lg border-sky-500 disabled:opacity-50"
-               >
-                  Unlock Starter
-               </button>
-            )}
-         </div>
+         )}
 
          {/* Pro Tier */}
          <div className="glass border border-indigo-500/30 bg-indigo-500/5 rounded-3xl p-6 flex flex-col relative shadow-[0_0_30px_rgba(99,102,241,0.15)] transform lg:-translate-y-4">
@@ -410,7 +425,9 @@ function AccountBillingContent() {
             </div>
             
             <div className="flex gap-2 mb-6 bg-white/[0.02] p-1.5 rounded-xl border border-white/5 overflow-x-auto custom-scrollbar">
-                {[1, 40, 100, 260].map(amt => (
+                {[1, 40, 100, 260]
+                  .filter(amt => amt !== 1 || isLocal)
+                  .map(amt => (
                   <button 
                      key={amt} 
                      onClick={() => setSelectedPack(amt)}

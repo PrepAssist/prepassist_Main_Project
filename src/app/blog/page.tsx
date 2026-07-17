@@ -5,6 +5,7 @@ import { getPublishedBlogPosts, BlogPost } from "@/lib/blog";
 import Link from "next/link";
 import { Loader2, ArrowRight, Calendar } from "lucide-react";
 import Image from "next/image";
+import Header from "@/components/Header";
 
 export default function BlogIndexPage() {
     const [blogs, setBlogs] = useState<BlogPost[]>([]);
@@ -27,6 +28,7 @@ export default function BlogIndexPage() {
 
     return (
         <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-indigo-500/20 pt-24">
+            <Header />
             <div className="max-w-5xl mx-auto px-6 py-12">
                 <div className="text-center mb-16">
                     <h1 className="text-4xl md:text-5xl font-black tracking-tight text-[#0f172a] mb-4">

@@ -4,71 +4,24 @@ import { motion } from "framer-motion";
 import { BrainCircuit, PenTool, Globe, ChevronRight, Target, Cloud, Database, Lock, Sparkles, Activity, ShieldCheck, Network, CheckCircle2, Menu, X } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
-import { useState } from "react";
-import { GooglePlayButton, AppStoreButton } from "react-mobile-app-button";
+import { useState, useEffect } from "react";
+import { CustomAppStoreButton, CustomGooglePlayButton } from "@/components/StoreButtons";
+import Header from "@/components/Header";
+import { handleMobileRedirect } from "@/lib/mobile_redirect";
 
 export default function Home() {
   const currentYear = new Date().getFullYear();
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-indigo-500/20 overflow-x-hidden">
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans selection:bg-indigo-500/20 overflow-x-hidden relative">
       {/* Absolute Light Mode Mesh Gradients */}
-      <div className="absolute top-0 inset-x-0 h-[600px] bg-gradient-to-b from-indigo-100/60 via-slate-50 to-slate-50 pointer-events-none"></div>
-      <div className="absolute top-[-20%] left-[-10%] w-[800px] h-[800px] bg-rose-100/50 rounded-full blur-[120px] pointer-events-none"></div>
-      <div className="absolute top-[10%] right-[-10%] w-[600px] h-[600px] bg-sky-100/50 rounded-full blur-[100px] pointer-events-none"></div>
+      <div className="absolute inset-0 overflow-hidden pointer-events-none z-0">
+        <div className="absolute top-0 inset-x-0 h-[600px] bg-gradient-to-b from-indigo-100/60 via-slate-50 to-slate-50"></div>
+        <div className="absolute top-[-20%] left-[-10%] w-[800px] h-[800px] bg-rose-100/50 rounded-full blur-[120px]"></div>
+        <div className="absolute top-[10%] right-[-10%] w-[600px] h-[600px] bg-sky-100/50 rounded-full blur-[100px]"></div>
+      </div>
 
-      {/* Ultra-Premium Navigation */}
-      <nav className="fixed w-full z-50 top-0 border-b border-slate-200/60 bg-white/80 backdrop-blur-3xl transition-all duration-300">
-        <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <Link href="/" className="flex items-center group">
-             <Image 
-               src="/brand-logo-circle.jpeg" 
-               alt="PrepAssist Logo" 
-               width={110} 
-               height={32} 
-               className="object-contain mix-blend-multiply group-hover:opacity-80 transition-opacity" 
-               unoptimized
-               priority
-             />
-          </Link>
-          <div className="hidden md:flex items-center gap-8 text-sm font-semibold tracking-wide">
-            <a href="#platform" className="text-slate-600 hover:text-indigo-600 transition-colors">The Platform</a>
-            <a href="#features" className="text-slate-600 hover:text-indigo-600 transition-colors">Capabilities</a>
-            <Link href="/pricing" className="text-slate-600 hover:text-indigo-600 transition-colors">Billing</Link>
-            <Link href="/services" className="text-slate-600 hover:text-indigo-600 transition-colors">Services</Link>
-            <Link href="/blog" className="text-sm font-bold text-slate-600 hover:text-indigo-600 transition-colors">Blogs</Link>
-          </div>
-          <div className="flex items-center gap-3">
-             <Link href="/login" className="text-sm font-bold text-slate-600 hover:text-indigo-600 transition-colors hidden sm:block">
-               Sign In
-             </Link>
-             <Link href="/login?mode=register" className="hidden sm:flex px-5 py-2.5 rounded-full bg-slate-900 text-white hover:bg-slate-800 font-bold text-sm transition-all items-center gap-2 shadow-md hover:shadow-lg">
-               Register <ChevronRight className="w-4 h-4"/>
-             </Link>
-             <button aria-label="Toggle Mobile Menu" onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="md:hidden p-2 text-slate-600 rounded-lg hover:bg-slate-100 transition-colors">
-               {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-             </button>
-          </div>
-        </div>
-      </nav>
-
-      {/* Mobile Menu Overlay Native Binding */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-40 bg-white pt-24 px-6 md:hidden">
-            <div className="flex flex-col gap-6 text-xl font-bold tracking-tight text-slate-800">
-                <a href="#platform" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-slate-100 pb-4">The Platform</a>
-                <a href="#features" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-slate-100 pb-4">Capabilities</a>
-                <Link href="/pricing" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-slate-100 pb-4">Billing Matrices</Link>
-                <Link href="/services" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-slate-100 pb-4">Services</Link>
-                <Link href="/blog" onClick={() => setIsMobileMenuOpen(false)} className="border-b border-slate-100 pb-4">Blogs</Link>
-                <div className="flex flex-col gap-4 mt-6">
-                    <Link href="/login" className="w-full py-4 text-center rounded-2xl bg-indigo-50 text-indigo-600 font-black" onClick={() => setIsMobileMenuOpen(false)}>Sign In to Workspace</Link>
-                    <Link href="/login?mode=register" className="w-full py-4 text-center rounded-2xl bg-slate-900 text-white font-black flex items-center justify-center gap-2 shadow-lg" onClick={() => setIsMobileMenuOpen(false)}>Register Account <ChevronRight className="w-5 h-5"/></Link>
-                </div>
-            </div>
-        </div>
-      )}
+      <Header />
 
       <main className="pt-32 pb-24 px-6 max-w-7xl mx-auto relative z-10 flex flex-col items-center">
         
@@ -108,7 +61,7 @@ export default function Home() {
             transition={{ duration: 0.7, delay: 0.3 }}
             className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full sm:w-auto"
           >
-            <Link href="/login" className="w-full sm:w-auto px-8 py-4 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/30">
+            <Link href="/login" onClick={(e) => handleMobileRedirect(e, 'login')} className="w-full sm:w-auto px-8 py-4 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-base transition-all flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/30">
               Deploy Your Workspace <ChevronRight className="w-4 h-4" />
             </Link>
             <Link href="#platform" className="w-full sm:w-auto px-8 py-4 rounded-full bg-white border border-slate-200 text-slate-700 font-bold text-base hover:bg-slate-50 transition-all flex items-center justify-center shadow-sm">
@@ -143,14 +96,14 @@ export default function Home() {
                  </p>
 
                  {/* Authentic Store Badges (Using Library for Perfect Sizing) */}
-                 <div className="flex flex-col sm:flex-row items-center gap-4 w-full md:w-auto">
-                    <div className="hover:-translate-y-1 transition-transform shadow-xl hover:shadow-2xl rounded-xl overflow-hidden">
-                       <AppStoreButton url="https://apps.apple.com/in/app/prepassist-ai-powered-upsc/id6783227317" theme="dark" width={200} height={60} />
-                    </div>
-                    <div className="hover:-translate-y-1 transition-transform shadow-xl hover:shadow-2xl rounded-xl overflow-hidden">
-                       <GooglePlayButton url="https://play.google.com/store/apps/details?id=com.prepassist.mobile" theme="dark" width={200} height={60} />
-                    </div>
-                 </div>
+                  <div className="flex flex-col sm:flex-row items-center gap-4 w-full md:w-auto">
+                     <div className="hover:-translate-y-1 transition-transform shadow-xl hover:shadow-2xl rounded-xl overflow-hidden shrink-0">
+                        <CustomAppStoreButton url="https://apps.apple.com/in/app/prepassist-ai-powered-upsc/id6783227317" />
+                     </div>
+                     <div className="hover:-translate-y-1 transition-transform shadow-xl hover:shadow-2xl rounded-xl overflow-hidden shrink-0">
+                        <CustomGooglePlayButton url="https://play.google.com/store/apps/details?id=com.prepassist.mobile" />
+                     </div>
+                  </div>
               </div>
 
               {/* Visual Mockup Right (App Icon Squircle) */}
@@ -164,7 +117,7 @@ export default function Home() {
                  <div className="relative z-20 w-[140px] h-[140px] bg-white rounded-full shadow-[0_20px_40px_-10px_rgba(0,0,0,0.4)] border-4 border-slate-100/50 flex items-center justify-center overflow-hidden transform hover:scale-105 transition-transform duration-500 group">
                      {/* Subtle inner shadow for 3D depth */}
                      <div className="absolute inset-0 rounded-full shadow-[inset_0_2px_10px_rgba(0,0,0,0.08)] pointer-events-none z-30"></div>
-                     <Image src="/brand-logo-circle.jpeg" unoptimized alt="PrepAssist App Icon" width={125} height={125} className="object-contain scale-100 group-hover:scale-105 transition-all duration-500 mix-blend-multiply contrast-125 brightness-110" priority/>
+                     <Image src="/1024x1024.png" unoptimized alt="PrepAssist App Icon" width={125} height={125} className="object-contain scale-100 group-hover:scale-105 transition-all duration-500 mix-blend-multiply contrast-125 brightness-110" priority/>
                  </div>
               </div>
 
@@ -273,7 +226,7 @@ export default function Home() {
                Stop preparing manually. Integrate with PrepAssist V2 and radically multiply your daily execution speed.
             </p>
             <div className="flex items-center gap-4">
-               <Link href="/login" className="px-8 py-4 rounded-full bg-indigo-600 text-white hover:bg-indigo-500 transition-colors font-bold text-lg shadow-lg shadow-indigo-600/30">
+               <Link href="/login" onClick={(e) => handleMobileRedirect(e, 'login')} className="px-8 py-4 rounded-full bg-indigo-600 text-white hover:bg-indigo-500 transition-colors font-bold text-lg shadow-lg shadow-indigo-600/30">
                   Start Your Free Trial
                </Link>
                <Link href="/pricing" className="px-8 py-4 rounded-full bg-white border border-slate-200 text-slate-800 hover:bg-slate-50 transition-colors font-bold text-lg shadow-sm">
@@ -285,11 +238,11 @@ export default function Home() {
              <div className="mt-12 flex flex-col items-center">
                 <span className="text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">Also available natively on your mobile devices</span>
                 <div className="scale-[0.85] origin-top flex flex-col sm:flex-row items-center gap-4 -mb-4">
-                   <div className="hover:-translate-y-1 transition-transform shadow-md hover:shadow-lg rounded-xl overflow-hidden">
-                      <AppStoreButton url="https://apps.apple.com/in/app/prepassist-ai-powered-upsc/id6783227317" theme="dark" width={200} height={60} />
+                   <div className="hover:-translate-y-1 transition-transform shadow-md hover:shadow-lg rounded-xl overflow-hidden shrink-0">
+                      <CustomAppStoreButton url="https://apps.apple.com/in/app/prepassist-ai-powered-upsc/id6783227317" />
                    </div>
-                   <div className="hover:-translate-y-1 transition-transform shadow-md hover:shadow-lg rounded-xl overflow-hidden">
-                      <GooglePlayButton url="https://play.google.com/store/apps/details?id=com.prepassist.mobile" theme="dark" width={200} height={60} />
+                   <div className="hover:-translate-y-1 transition-transform shadow-md hover:shadow-lg rounded-xl overflow-hidden shrink-0">
+                      <CustomGooglePlayButton url="https://play.google.com/store/apps/details?id=com.prepassist.mobile" />
                    </div>
                 </div>
              </div>
