@@ -41,6 +41,7 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-markdown": "^10.1.0",
+    "react-mobile-app-button": "^1.2.19",
     "react-quill-new": "^3.8.3",
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",

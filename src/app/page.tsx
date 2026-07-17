@@ -5,6 +5,7 @@ import { BrainCircuit, PenTool, Globe, ChevronRight, Target, Cloud, Database, Lo
 import Link from "next/link";
 import Image from "next/image";
 import { useState } from "react";
+import { GooglePlayButton, AppStoreButton } from "react-mobile-app-button";
 
 export default function Home() {
   const currentYear = new Date().getFullYear();
@@ -22,11 +23,11 @@ export default function Home() {
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
           <Link href="/" className="flex items-center group">
              <Image 
-               src="/brand-logo.jpeg" 
+               src="/brand-logo-circle.jpeg" 
                alt="PrepAssist Logo" 
-               width={90} 
-               height={26} 
-               className="object-contain group-hover:opacity-90 transition-opacity" 
+               width={110} 
+               height={32} 
+               className="object-contain mix-blend-multiply group-hover:opacity-80 transition-opacity" 
                unoptimized
                priority
              />
@@ -116,10 +117,62 @@ export default function Home() {
           </motion.div>
         </section>
 
+        {/* Mobile App Download Banner - Ultra Premium Revamp */}
+        <motion.div 
+           initial={{ opacity: 0, y: 10 }}
+           animate={{ opacity: 1, y: 0 }}
+           transition={{ duration: 0.7, delay: 0.4 }}
+           className="w-full max-w-5xl mx-auto -mt-10 mb-24 relative z-20 px-4"
+        >
+           <div className="bg-gradient-to-br from-[#0B0F19] via-[#111827] to-[#0B0F19] rounded-[2.5rem] p-10 md:p-14 flex flex-col md:flex-row items-center justify-between gap-12 shadow-[0_20px_60px_-15px_rgba(99,102,241,0.4)] overflow-hidden relative border border-slate-800">
+              
+              {/* Premium Background Effects */}
+              <div className="absolute top-0 right-0 w-96 h-96 bg-indigo-500/20 blur-[100px] rounded-full pointer-events-none translate-x-1/3 -translate-y-1/3"></div>
+              <div className="absolute bottom-0 left-0 w-96 h-96 bg-rose-500/10 blur-[100px] rounded-full pointer-events-none -translate-x-1/3 translate-y-1/3"></div>
+              
+              {/* Content Left */}
+              <div className="flex flex-col items-center md:items-start text-center md:text-left z-10 max-w-xl">
+                 <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-[11px] font-black text-indigo-300 mb-6 tracking-widest uppercase">
+                    <Sparkles className="w-3 h-3 text-indigo-400" /> Now Available Everywhere
+                 </div>
+                 <h3 className="text-4xl md:text-5xl font-black text-white mb-6 tracking-tight leading-[1.1]">
+                    Your AI Mentor, <br/><span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-sky-400">In Your Pocket.</span>
+                 </h3>
+                 <p className="text-slate-400 font-medium text-lg mb-10 leading-relaxed max-w-md">
+                    Seamlessly sync your UPSC notes, evaluate Mains answers, and track your syllabus natively on iOS & Android.
+                 </p>
 
+                 {/* Authentic Store Badges (Using Library for Perfect Sizing) */}
+                 <div className="flex flex-col sm:flex-row items-center gap-4 w-full md:w-auto">
+                    <div className="hover:-translate-y-1 transition-transform shadow-xl hover:shadow-2xl rounded-xl overflow-hidden">
+                       <AppStoreButton url="https://apps.apple.com/in/app/prepassist-ai-powered-upsc/id6783227317" theme="dark" width={200} height={60} />
+                    </div>
+                    <div className="hover:-translate-y-1 transition-transform shadow-xl hover:shadow-2xl rounded-xl overflow-hidden">
+                       <GooglePlayButton url="https://play.google.com/store/apps/details?id=com.prepassist.mobile" theme="dark" width={200} height={60} />
+                    </div>
+                 </div>
+              </div>
+
+              {/* Visual Mockup Right (App Icon Squircle) */}
+              <div className="relative z-10 hidden lg:flex items-center justify-center w-72 h-72 bg-gradient-to-br from-indigo-500/10 to-purple-500/10 rounded-full border border-white/5 shadow-[inset_0_0_50px_rgba(255,255,255,0.02)]">
+                 {/* Glowing shadow behind the app icon */}
+                 <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="w-36 h-36 bg-indigo-500 rounded-full opacity-60 blur-2xl"></div>
+                 </div>
+                 
+                 {/* Circular App Icon Container */}
+                 <div className="relative z-20 w-[140px] h-[140px] bg-white rounded-full shadow-[0_20px_40px_-10px_rgba(0,0,0,0.4)] border-4 border-slate-100/50 flex items-center justify-center overflow-hidden transform hover:scale-105 transition-transform duration-500 group">
+                     {/* Subtle inner shadow for 3D depth */}
+                     <div className="absolute inset-0 rounded-full shadow-[inset_0_2px_10px_rgba(0,0,0,0.08)] pointer-events-none z-30"></div>
+                     <Image src="/brand-logo-circle.jpeg" unoptimized alt="PrepAssist App Icon" width={125} height={125} className="object-contain scale-100 group-hover:scale-105 transition-all duration-500 mix-blend-multiply contrast-125 brightness-110" priority/>
+                 </div>
+              </div>
+
+           </div>
+        </motion.div>
 
         {/* Brand Banner */}
-        <section className="w-full py-16 flex flex-col items-center justify-center text-center -mt-10 mb-32">
+        <section className="w-full py-16 flex flex-col items-center justify-center text-center mb-32">
             <p className="text-sm font-black uppercase tracking-widest text-slate-400 mb-8">Trusted by serious UPSC Aspirants & Rankers</p>
             <div className="flex flex-wrap items-center justify-center gap-8 md:gap-16 opacity-60">
                <ShieldCheck className="w-12 h-12 text-slate-400" />
@@ -227,6 +280,19 @@ export default function Home() {
                   View Pricing Models
                </Link>
             </div>
+
+            {/* Small App Store Badges inside CTA */}
+             <div className="mt-12 flex flex-col items-center">
+                <span className="text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">Also available natively on your mobile devices</span>
+                <div className="scale-[0.85] origin-top flex flex-col sm:flex-row items-center gap-4 -mb-4">
+                   <div className="hover:-translate-y-1 transition-transform shadow-md hover:shadow-lg rounded-xl overflow-hidden">
+                      <AppStoreButton url="https://apps.apple.com/in/app/prepassist-ai-powered-upsc/id6783227317" theme="dark" width={200} height={60} />
+                   </div>
+                   <div className="hover:-translate-y-1 transition-transform shadow-md hover:shadow-lg rounded-xl overflow-hidden">
+                      <GooglePlayButton url="https://play.google.com/store/apps/details?id=com.prepassist.mobile" theme="dark" width={200} height={60} />
+                   </div>
+                </div>
+             </div>
          </div>
          
          <div className="max-w-7xl mx-auto px-6 mt-32 flex flex-col md:flex-row items-center justify-between border-t border-slate-200 pt-8 text-sm font-semibold text-slate-500">
