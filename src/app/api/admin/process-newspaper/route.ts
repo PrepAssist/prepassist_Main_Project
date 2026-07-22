@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
+import { cleanNewspaperText, scoreAndFilterUPSCContent } from '@/lib/newspaper-cleaner';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; // Allows up to 5 minutes for massive payload inference
@@ -105,26 +106,17 @@ export async function POST(req: Request) {
         }
     }
 
-    // AI Context window guardrail: 
-    // Truncate to ~100,000 chars to comfortably fit inside GPT-4o's 128k context without timing out the severless function setup.
-    if (extractedText.length > 100000) {
-       extractedText = extractedText.substring(0, 100000); 
-    }
+    // Zero-Cost Local Pre-Cleaning & UPSC Keyword Filtering:
+    // Reduces 100k raw text dump down to ~15k-20k high-yield characters (~3.5k-5k tokens)
+    const cleanedText = cleanNewspaperText(extractedText);
+    const filteredText = scoreAndFilterUPSCContent(cleanedText, 20000);
 
     const openRouterKey = process.env.OPENROUTER_API_KEY;
     const googleApiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
 
     const prompt = `You are a top-tier UPSC Civil Services Examiner analyzing today's ${newspaperType}. 
-    Extract the MOST EXHAUSTIVE, critical high-yield topics from this newspaper's text.
-    You MUST extract a MINIMUM of 10 to 12 completely distinct, highly important articles. 
-
-    You MUST output your ENTIRE response as a RAW JSON array of objects.
-    Each object MUST have:
-    - title (String): The exact UPSC Syllabus topic name.
-    - tags (Array of Strings): e.g. ["GS2", "International Relations"].
-    - content (String): A detailed UPSC Mains analysis.
-    
-    Format using explicit sub-headings within the 'content' string.`;
+Extract 8 to 10 distinct, high-yield UPSC topics from this pre-filtered text.
+Keep contents concise, analytical, and structured with sub-headings. Focus strictly on exam-relevant details.`;
 
     let resultText = "";
 
@@ -132,7 +124,7 @@ export async function POST(req: Request) {
        throw new Error("CRITICAL: Both Google API and OpenRouter API keys are missing. Extraction cannot proceed.");
     }
 
-    console.log("Engaging Gemini 2.5 Flash for Newspaper Synthesis...");
+    console.log("Engaging Gemini 2.5 Flash for Newspaper Synthesis with Structured Schema...");
     try {
         if (!googleApiKey) throw new Error("Google API Key missing, jumping to OpenRouter fallback.");
         const genAI = new GoogleGenerativeAI(googleApiKey);
@@ -140,9 +132,22 @@ export async function POST(req: Request) {
             model: "gemini-2.5-flash", 
             generationConfig: {
                 responseMimeType: "application/json",
+                responseSchema: {
+                    type: SchemaType.ARRAY,
+                    description: "Array of extracted UPSC topics from daily newspaper.",
+                    items: {
+                        type: SchemaType.OBJECT,
+                        properties: {
+                            title: { type: SchemaType.STRING, description: "Exact UPSC Syllabus topic title." },
+                            tags: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING }, description: "Syllabus tags (e.g. ['GS2', 'Polity'])." },
+                            content: { type: SchemaType.STRING, description: "Concise UPSC Mains analytical summary." }
+                        },
+                        required: ["title", "tags", "content"]
+                    }
+                }
             }
         });
-        const genResult = await model.generateContent([prompt, extractedText]);
+        const genResult = await model.generateContent([prompt, filteredText]);
         resultText = genResult.response.text().trim();
     } catch (gError: any) {
         console.warn(`Gemini Processing Failed: ${gError.message}. Initiating OpenRouter Fallback...`);
@@ -159,9 +164,10 @@ export async function POST(req: Request) {
                 },
                 body: JSON.stringify({
                     model: "openai/gpt-4o-mini",
+                    response_format: { type: "json_object" },
                     messages: [
-                        { role: "system", content: "You are a top-tier UPSC Civil Services Examiner." },
-                        { role: "user", content: prompt + "\n\nTEXT:\n" + extractedText }
+                        { role: "system", content: "You are a top-tier UPSC Civil Services Examiner. Return JSON array under key 'results'." },
+                        { role: "user", content: prompt + "\n\nTEXT:\n" + filteredText }
                     ]
                 })
             });
