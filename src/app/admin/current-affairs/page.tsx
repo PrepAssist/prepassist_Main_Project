@@ -6,6 +6,7 @@ import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCl
 import { addCurrentAffair, bulkAddCurrentAffairs, fetchAffairsByDate, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit } from "firebase/firestore";
+import { getApiUrl } from "@/lib/api";
 
 export default function CurrentAffairsAdmin() {
    const [tab, setTab] = useState<"manual" | "bulk" | "pib">("pib");
