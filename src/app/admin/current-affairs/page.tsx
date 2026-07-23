@@ -258,21 +258,51 @@ export default function CurrentAffairsAdmin() {
          await uploadBytes(storageRef, fileToSend, { contentType: "application/pdf" });
          const publicUrl = await getDownloadURL(storageRef);
 
-         const res = await fetch("/api/admin/process-newspaper", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
-         });
+         const directApiUrl = getApiUrl("/api/extract/advanced/newspaper");
+         console.log("Calling Newspaper Extraction API:", directApiUrl);
 
-         if (!res.ok) {
-            const errData = await res.json().catch(() => null);
-            throw new Error(errData?.error || `HTTP ${res.status}: API Gateway Crash`);
+         let res: Response | null = null;
+         
+         // Attempt 1: Direct FastAPI Call
+         try {
+            res = await fetch(directApiUrl, {
+               method: "POST",
+               headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
+            });
+         } catch (directErr) {
+            console.warn("Direct FastAPI connection failed, attempting Next.js proxy route fallback:", directErr);
+         }
+
+         // Attempt 2: Next.js Proxy Route Fallback if direct failed or returned 502/504
+         if (!res || res.status === 502 || res.status === 504) {
+            try {
+               res = await fetch("/api/admin/process-newspaper", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
+               });
+            } catch (proxyErr) {
+               console.warn("Proxy route failed:", proxyErr);
+            }
+         }
+
+         if (!res || !res.ok) {
+            const status = res ? res.status : 500;
+            const errData = res ? await res.json().catch(() => null) : null;
+            const detailMsg = typeof errData?.detail === 'string' ? errData.detail : (errData?.detail ? JSON.stringify(errData?.detail) : null);
+            
+            if (status === 502 || status === 504) {
+               throw new Error(`The AI extraction backend is waking up or scaling. Please wait 10 seconds and click Extract again.`);
+            }
+            
+            throw new Error(detailMsg || errData?.error || `HTTP ${status}: Extraction service temporarily unavailable`);
          }
 
          const { results } = await res.json();
          setExtractedAffairs(results);
       } catch (e: any) {
-         alert("CRASH LOG: " + e.message);
+         alert("EXTRACTION NOTICE: " + e.message);
       } finally {
          setIsExtracting(false);
       }
