@@ -12,7 +12,7 @@ export default function CurrentAffairsAdmin() {
    const [showLogsModal, setShowLogsModal] = useState(false);
    const [ragLogs, setRagLogs] = useState<any[]>([]);
    const [isLoadingLogs, setIsLoadingLogs] = useState(false);
-   const [ragSuccessData, setRagSuccessData] = useState<{processed: number, updated: number, batches: number} | null>(null);
+   const [ragSuccessData, setRagSuccessData] = useState<{ processed: number, updated: number, batches: number } | null>(null);
 
    // Manual Entry States
    const [title, setTitle] = useState("");
@@ -136,7 +136,7 @@ export default function CurrentAffairsAdmin() {
 
       setIsProcessingPib(true);
       setPibLogs(prev => [
-         ...prev, 
+         ...prev,
          `[Auto-Publisher] Starting background synthesis for ${selected.length} articles (one-by-one execution to avoid Vercel Hobby server timeout limits)...`
       ]);
 
@@ -348,7 +348,7 @@ export default function CurrentAffairsAdmin() {
 
             // Log progress as X/total e.g. 5/108, 10/108, 108/108
             console.log(`[RAG Pipeline] ${totalProcessed}/${totalEligible} notes synced`);
-            
+
             // Refresh logs in UI so the modal updates the count!
             fetchRagLogs();
 
@@ -403,20 +403,20 @@ export default function CurrentAffairsAdmin() {
                      View Logs
                   </button>
                </div>
-                <div className="flex bg-white/5 border border-white/10 rounded-2xl p-1 shrink-0">
-                   <button onClick={() => setTab("pib")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'pib' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>PIB Scraper</button>
-                   <button onClick={() => setTab("bulk")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'bulk' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>AI Bulk PDF Engine</button>
-                   <button onClick={() => setTab("manual")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'manual' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>Manual Entry</button>
-                </div>
+               <div className="flex bg-white/5 border border-white/10 rounded-2xl p-1 shrink-0">
+                  <button onClick={() => setTab("pib")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'pib' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>PIB Scraper</button>
+                  <button onClick={() => setTab("bulk")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'bulk' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>AI Bulk PDF Engine</button>
+                  <button onClick={() => setTab("manual")} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition-all ${tab === 'manual' ? 'bg-indigo-50 text-white shadow-lg' : 'text-white/50 hover:text-white'}`}>Manual Entry</button>
+               </div>
             </div>
          </header>
 
          <AnimatePresence>
             {ragSuccessData && (
-               <motion.div 
-                  initial={{ opacity: 0, y: -50 }} 
-                  animate={{ opacity: 1, y: 0 }} 
-                  exit={{ opacity: 0, y: -50 }} 
+               <motion.div
+                  initial={{ opacity: 0, y: -50 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -50 }}
                   className="fixed top-6 left-1/2 -translate-x-1/2 z-[100] w-[90%] max-w-2xl glass rounded-2xl border border-emerald-500/50 bg-[#064e3b]/90 shadow-[0_20px_50px_rgba(16,185,129,0.3)] backdrop-blur-xl p-5 flex items-center justify-between gap-4"
                >
                   <div className="flex items-center gap-4">
@@ -521,22 +521,22 @@ export default function CurrentAffairsAdmin() {
                         <p className="text-white/50 text-sm font-medium leading-relaxed mb-6">
                            Scrape the official Press Information Bureau website by date. Auto-select or manually select high-yield releases to synthesize and publish directly.
                         </p>
-                        
+
                         <div className="space-y-6">
                            <div>
                               <label className="text-xs uppercase tracking-widest text-sky-400/80 font-bold mb-3 block">1. Select Publication Target Date</label>
-                              <input 
-                                 type="date" 
-                                 required 
-                                 value={pibDate} 
-                                 onChange={e => setPibDate(e.target.value)} 
-                                 className="w-full bg-[#0a0f1c] rounded-xl p-4 border border-white/10 focus:border-sky-500 outline-none transition-colors text-white/90 [&::-webkit-calendar-picker-indicator]:filter [&::-webkit-calendar-picker-indicator]:invert shadow-inner" 
+                              <input
+                                 type="date"
+                                 required
+                                 value={pibDate}
+                                 onChange={e => setPibDate(e.target.value)}
+                                 className="w-full bg-[#0a0f1c] rounded-xl p-4 border border-white/10 focus:border-sky-500 outline-none transition-colors text-white/90 [&::-webkit-calendar-picker-indicator]:filter [&::-webkit-calendar-picker-indicator]:invert shadow-inner"
                               />
                            </div>
-                           
-                           <button 
-                              onClick={handleFetchPibReleases} 
-                              disabled={isFetchingPib || isProcessingPib} 
+
+                           <button
+                              onClick={handleFetchPibReleases}
+                              disabled={isFetchingPib || isProcessingPib}
                               className="w-full py-4 bg-indigo-500 hover:bg-indigo-600 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 disabled:opacity-50"
                            >
                               {isFetchingPib ? (
@@ -554,15 +554,15 @@ export default function CurrentAffairsAdmin() {
                                     2. Select Articles ({pibReleases.filter(r => r.selected).length} / {pibReleases.length})
                                  </span>
                                  <div className="flex gap-2">
-                                    <button 
-                                       onClick={() => setPibReleases(prev => prev.map(r => ({ ...r, selected: true })))} 
+                                    <button
+                                       onClick={() => setPibReleases(prev => prev.map(r => ({ ...r, selected: true })))}
                                        className="text-[10px] uppercase font-bold tracking-wider text-sky-400 hover:text-indigo-300"
                                     >
                                        Select All
                                     </button>
                                     <span className="text-white/20">|</span>
-                                    <button 
-                                       onClick={() => setPibReleases(prev => prev.map(r => ({ ...r, selected: false })))} 
+                                    <button
+                                       onClick={() => setPibReleases(prev => prev.map(r => ({ ...r, selected: false })))}
                                        className="text-[10px] uppercase font-bold tracking-wider text-sky-400 hover:text-indigo-300"
                                     >
                                        Clear All
@@ -585,16 +585,15 @@ export default function CurrentAffairsAdmin() {
                                        </h4>
                                        <div className="space-y-1.5 pl-2 border-l border-white/5">
                                           {items.map(release => (
-                                             <div 
-                                                key={release.prid} 
+                                             <div
+                                                key={release.prid}
                                                 onClick={() => {
                                                    setPibReleases(prev => prev.map(r => r.prid === release.prid ? { ...r, selected: !r.selected } : r));
                                                 }}
-                                                className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
-                                                   release.selected 
-                                                      ? 'bg-indigo-500/10 border-indigo-500/40 text-white' 
+                                                className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${release.selected
+                                                      ? 'bg-indigo-500/10 border-indigo-500/40 text-white'
                                                       : 'bg-black/20 border-white/5 text-white/60 hover:border-white/10'
-                                                }`}
+                                                   }`}
                                              >
                                                 <div className="mt-0.5 shrink-0">
                                                    {release.selected ? (
@@ -616,9 +615,9 @@ export default function CurrentAffairsAdmin() {
                                  ))}
                               </div>
 
-                              <button 
-                                 onClick={handleProcessPib} 
-                                 disabled={isProcessingPib || pibReleases.filter(r => r.selected).length === 0} 
+                              <button
+                                 onClick={handleProcessPib}
+                                 disabled={isProcessingPib || pibReleases.filter(r => r.selected).length === 0}
                                  className="w-full py-4 bg-emerald-500 hover:bg-emerald-600 text-[#020617] rounded-2xl font-black text-lg transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 disabled:opacity-50"
                               >
                                  {isProcessingPib ? (
@@ -700,89 +699,89 @@ export default function CurrentAffairsAdmin() {
          </div>
 
          <AnimatePresence>            {showLogsModal && (
-               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-                  <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-[#0f172a] border border-white/10 shadow-2xl rounded-3xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
-                     <div className="p-6 border-b border-white/5 flex items-center justify-between bg-white/5">
-                        <h2 className="text-xl font-bold flex items-center gap-2 text-white">
-                           <Database className="w-5 h-5 text-indigo-400" /> RAG Pipeline Execution Logs
-                        </h2>
-                        <button onClick={() => setShowLogsModal(false)} className="p-2 hover:bg-white/10 rounded-full transition-all">
-                           <X className="w-5 h-5 text-white/50" />
-                        </button>
-                     </div>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+               <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} className="bg-[#0f172a] border border-white/10 shadow-2xl rounded-3xl w-full max-w-4xl max-h-[85vh] flex flex-col overflow-hidden">
+                  <div className="p-6 border-b border-white/5 flex items-center justify-between bg-white/5">
+                     <h2 className="text-xl font-bold flex items-center gap-2 text-white">
+                        <Database className="w-5 h-5 text-indigo-400" /> RAG Pipeline Execution Logs
+                     </h2>
+                     <button onClick={() => setShowLogsModal(false)} className="p-2 hover:bg-white/10 rounded-full transition-all">
+                        <X className="w-5 h-5 text-white/50" />
+                     </button>
+                  </div>
 
-                     <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
-                        {isSyncing && (
-                           <div className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-start gap-3">
-                              <Loader2 className="w-5 h-5 text-amber-400 animate-spin shrink-0 mt-0.5" />
-                              <div>
-                                 <h4 className="text-amber-400 font-bold text-sm">Pipeline is currently running</h4>
-                                 <p className="text-amber-400/80 text-xs mt-1">Please do not refresh or navigate away from this page until the sync completes, otherwise the loop will be abandoned.</p>
-                              </div>
+                  <div className="p-6 overflow-y-auto custom-scrollbar flex-1">
+                     {isSyncing && (
+                        <div className="mb-6 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-start gap-3">
+                           <Loader2 className="w-5 h-5 text-amber-400 animate-spin shrink-0 mt-0.5" />
+                           <div>
+                              <h4 className="text-amber-400 font-bold text-sm">Pipeline is currently running</h4>
+                              <p className="text-amber-400/80 text-xs mt-1">Please do not refresh or navigate away from this page until the sync completes, otherwise the loop will be abandoned.</p>
                            </div>
-                        )}
-                        {isLoadingLogs ? (
-                           <div className="flex flex-col items-center justify-center py-20 gap-4 text-white/50">
-                              <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
-                              <p>Loading execution history...</p>
-                           </div>
-                        ) : ragLogs.length === 0 ? (
-                           <div className="text-center py-20 text-white/50">
-                              <Layers className="w-12 h-12 mx-auto mb-4 opacity-20" />
-                              <p>No RAG pipeline executions found yet.</p>
-                           </div>
-                        ) : (
-                           <div className="overflow-x-auto rounded-xl border border-white/5">
-                              <table className="w-full text-left text-sm text-white/70">
-                                 <thead className="bg-white/5 text-white/50 text-xs uppercase font-bold tracking-wider">
-                                    <tr>
-                                       <th className="px-6 py-4 rounded-tl-xl">Time</th>
-                                       <th className="px-6 py-4">Trigger</th>
-                                       <th className="px-6 py-4">Duration</th>
-                                       <th className="px-6 py-4">Items Synced</th>
-                                       <th className="px-6 py-4 rounded-tr-xl">Status</th>
-                                    </tr>
-                                 </thead>
-                                 <tbody className="divide-y divide-white/5">
-                                    {ragLogs.map((log) => (
-                                       <tr key={log.id} className="hover:bg-white/[0.02] transition-colors">
-                                          <td className="px-6 py-4 font-medium text-white">
-                                             {new Date(log.startTime).toLocaleString()}
-                                          </td>
-                                          <td className="px-6 py-4">
-                                             <span className={`px-2.5 py-1 rounded-md text-xs font-bold ${log.trigger === 'cron' ? 'bg-purple-500/10 text-purple-400' : 'bg-blue-500/10 text-blue-400'}`}>
-                                                {log.trigger?.toUpperCase() || 'MANUAL'}
-                                             </span>
-                                          </td>
-                                          <td className="px-6 py-4 font-mono text-white/60">
-                                             {log.durationMs ? `${(log.durationMs / 1000).toFixed(1)}s` : '-'}
-                                          </td>
-                                          <td className="px-6 py-4 font-bold text-emerald-400">
-                                             {log.syncedCount !== undefined ? `${log.syncedCount} / ${log.processedCount || 0}` : '-'}
-                                          </td>
-                                          <td className="px-6 py-4">
-                                             {log.status === 'success' ? (
-                                                <span className="flex items-center gap-1.5 text-emerald-400 font-bold"><CheckCircle2 className="w-4 h-4" /> Success</span>
-                                             ) : log.status === 'running' ? (
-                                                Date.now() - log.startTime > 300000 ? (
-                                                   <span className="flex items-center gap-1.5 text-slate-400 font-bold" title="Browser loop was closed before completion"><AlertCircle className="w-4 h-4" /> Abandoned</span>
-                                                ) : (
-                                                   <span className="flex items-center gap-1.5 text-amber-400 font-bold"><Loader2 className="w-4 h-4 animate-spin" /> Running</span>
-                                                )
+                        </div>
+                     )}
+                     {isLoadingLogs ? (
+                        <div className="flex flex-col items-center justify-center py-20 gap-4 text-white/50">
+                           <Loader2 className="w-8 h-8 animate-spin text-indigo-400" />
+                           <p>Loading execution history...</p>
+                        </div>
+                     ) : ragLogs.length === 0 ? (
+                        <div className="text-center py-20 text-white/50">
+                           <Layers className="w-12 h-12 mx-auto mb-4 opacity-20" />
+                           <p>No RAG pipeline executions found yet.</p>
+                        </div>
+                     ) : (
+                        <div className="overflow-x-auto rounded-xl border border-white/5">
+                           <table className="w-full text-left text-sm text-white/70">
+                              <thead className="bg-white/5 text-white/50 text-xs uppercase font-bold tracking-wider">
+                                 <tr>
+                                    <th className="px-6 py-4 rounded-tl-xl">Time</th>
+                                    <th className="px-6 py-4">Trigger</th>
+                                    <th className="px-6 py-4">Duration</th>
+                                    <th className="px-6 py-4">Items Synced</th>
+                                    <th className="px-6 py-4 rounded-tr-xl">Status</th>
+                                 </tr>
+                              </thead>
+                              <tbody className="divide-y divide-white/5">
+                                 {ragLogs.map((log) => (
+                                    <tr key={log.id} className="hover:bg-white/[0.02] transition-colors">
+                                       <td className="px-6 py-4 font-medium text-white">
+                                          {new Date(log.startTime).toLocaleString()}
+                                       </td>
+                                       <td className="px-6 py-4">
+                                          <span className={`px-2.5 py-1 rounded-md text-xs font-bold ${log.trigger === 'cron' ? 'bg-purple-500/10 text-purple-400' : 'bg-blue-500/10 text-blue-400'}`}>
+                                             {log.trigger?.toUpperCase() || 'MANUAL'}
+                                          </span>
+                                       </td>
+                                       <td className="px-6 py-4 font-mono text-white/60">
+                                          {log.durationMs ? `${(log.durationMs / 1000).toFixed(1)}s` : '-'}
+                                       </td>
+                                       <td className="px-6 py-4 font-bold text-emerald-400">
+                                          {log.syncedCount !== undefined ? `${log.syncedCount} / ${log.processedCount || 0}` : '-'}
+                                       </td>
+                                       <td className="px-6 py-4">
+                                          {log.status === 'success' ? (
+                                             <span className="flex items-center gap-1.5 text-emerald-400 font-bold"><CheckCircle2 className="w-4 h-4" /> Success</span>
+                                          ) : log.status === 'running' ? (
+                                             Date.now() - log.startTime > 300000 ? (
+                                                <span className="flex items-center gap-1.5 text-slate-400 font-bold" title="Browser loop was closed before completion"><AlertCircle className="w-4 h-4" /> Abandoned</span>
                                              ) : (
-                                                <span className="flex items-center gap-1.5 text-red-400 font-bold"><X className="w-4 h-4" /> Error</span>
-                                             )}
-                                          </td>
-                                       </tr>
-                                    ))}
-                                 </tbody>
-                              </table>
-                           </div>
-                        )}
-                     </div>
-                  </motion.div>
+                                                <span className="flex items-center gap-1.5 text-amber-400 font-bold"><Loader2 className="w-4 h-4 animate-spin" /> Running</span>
+                                             )
+                                          ) : (
+                                             <span className="flex items-center gap-1.5 text-red-400 font-bold"><X className="w-4 h-4" /> Error</span>
+                                          )}
+                                       </td>
+                                    </tr>
+                                 ))}
+                              </tbody>
+                           </table>
+                        </div>
+                     )}
+                  </div>
                </motion.div>
-            )}
+            </motion.div>
+         )}
          </AnimatePresence>
       </div>
    );
