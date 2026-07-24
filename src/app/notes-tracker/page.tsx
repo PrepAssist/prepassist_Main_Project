@@ -841,6 +841,7 @@ export default function NotesTracker() {
         console.warn("Failed to upload physical file, proceeding without it.");
      }
 
+     try {
         const newNotes: CloudNote[] = [];
         for (const subject of Object.keys(chunks)) {
            const content = chunks[subject];
