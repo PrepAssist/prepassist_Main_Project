@@ -5,6 +5,7 @@ import XrayDrawer from "@/components/XrayDrawer";
 import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen, TrendingUp, Globe, Leaf, Cpu } from "lucide-react";
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
+import { cacheManager } from "@/lib/cacheManager";
 import { deductCredit } from "@/lib/credits";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, onSnapshot, doc, setDoc } from "firebase/firestore";
@@ -89,16 +90,21 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     return "Historical Background & Static Linkages";
   };
 
-  // Load Real-time Firebase Extraction History
+  // Load Real-time Firebase Extraction History with SWR Cache
   useEffect(() => {
      let unsub = () => {};
      const loadHistory = async () => {
         const user = await getCurrentUser();
         if (user) {
+           cacheManager.get<any[]>(`xray_history_${user.uid}_${displaySubject}`).then(cached => {
+             if (cached && cached.length > 0) setHistory(cached);
+           });
            const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
            unsub = onSnapshot(q, (snap) => {
               const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-              setHistory(docs.filter((d: any) => d.subject === displaySubject));
+              const filtered = docs.filter((d: any) => d.subject === displaySubject);
+              setHistory(filtered);
+              cacheManager.set(`xray_history_${user.uid}_${displaySubject}`, filtered);
            });
         }
      };
@@ -159,6 +165,20 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       }
       const userId = user.uid;
 
+      // File-Level Extraction Cache Key
+      const fileCacheKey = `xray_file_web_analysis_${userId}_${selectedFile.name}_${selectedFile.size}_${displaySubject}`;
+      const cachedData = await cacheManager.get<any>(fileCacheKey);
+      if (cachedData) {
+         setParsedData(cachedData);
+         if (!cachedData.sentences) {
+            setIsDrawerOpen(true);
+         } else {
+            setShowSuccess(true);
+         }
+         setIsUploading(false);
+         return;
+      }
+
       try {
          await deductCredit(userId, 5, `X-Ray Reading Analysis (${displaySubject})`);
       } catch (err: any) {
@@ -207,6 +227,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       if (data) {
         setParsedData(data);
+        cacheManager.set(fileCacheKey, data, 7 * 24 * 60 * 60 * 1000);
         if (!data.sentences) {
            setIsDrawerOpen(true);
         } else {

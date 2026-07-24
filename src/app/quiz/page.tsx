@@ -11,6 +11,7 @@ import Link from "next/link";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { extractQuizAPI } from "@/lib/api";
+import { cacheManager } from "@/lib/cacheManager";
 
 interface QuizOption {
   id: string;
@@ -203,28 +204,39 @@ export default function InteractiveQuizEngine() {
          }
        }
 
-        const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
-        setSimulatedProgress(0);
+        // File-Level Extraction Cache Key
+        const fileCacheKey = `pdf_quiz_web_extract_${file.name}_${file.size}_${selectedLanguage}`;
+        let results = await cacheManager.get<any[]>(fileCacheKey);
 
-        const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
-           if (docSnap.exists()) {
-              const data = docSnap.data();
-              if (data.progress !== undefined) setSimulatedProgress(data.progress);
-           }
-        });
+        if (!results || !results.length) {
+          const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
+          setSimulatedProgress(0);
 
-        let response;
-        try {
-           response = await extractQuizAPI(file, selectedLanguage, jobId);
-        } finally {
-           unsubscribe();
+          const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+             if (docSnap.exists()) {
+                const data = docSnap.data();
+                if (data.progress !== undefined) setSimulatedProgress(data.progress);
+             }
+          });
+
+          let response;
+          try {
+             response = await extractQuizAPI(file, selectedLanguage, jobId);
+          } finally {
+             unsubscribe();
+          }
+
+          results = response.results;
+          if (results && results.length > 0) {
+            await cacheManager.set(fileCacheKey, results, 7 * 24 * 60 * 60 * 1000);
+          }
+        } else {
+          setSimulatedProgress(100);
         }
 
-        const results = response.results;
-
-       if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
-       
-       setQuestions(results);
+        if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
+        
+        setQuestions(results);
        setCurrentIndex(0);
        setCorrectCount(0);
        setWrongCount(0);
