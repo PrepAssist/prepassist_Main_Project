@@ -744,7 +744,8 @@ exports.notifyOnCurrentAffairsAdded = onDocumentCreated("current_affairs/{docId}
         },
         android: {
             notification: {
-                channelId: 'default'
+                channelId: 'prepassist_v2',
+                icon: 'ic_notification'
             }
         },
         apns: {
@@ -892,7 +893,8 @@ exports.notifyOnNoteUpdates = onDocumentUpdated("cloud_notes/{docId}", async (ev
                 },
                 android: {
                     notification: {
-                        channelId: 'default'
+                        channelId: 'prepassist_v2',
+                        icon: 'ic_notification'
                     }
                 },
                 apns: {
@@ -969,7 +971,8 @@ exports.notifyOnAdminBroadcast = onDocumentCreated("notifications/{docId}", asyn
         },
         android: {
             notification: {
-                channelId: 'default'
+                channelId: 'prepassist_v2',
+                icon: 'ic_notification'
             }
         },
         apns: {
