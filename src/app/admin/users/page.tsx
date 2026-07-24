@@ -28,8 +28,8 @@ export default function UserManagementCMS() {
    const [searchQuery, setSearchQuery] = useState("");
 
    const filteredUsers = users.filter((u) => 
-      u.email.toLowerCase().includes(searchQuery.toLowerCase()) || 
-      u.id.toLowerCase().includes(searchQuery.toLowerCase())
+      (u.email || "").toLowerCase().includes((searchQuery || "").toLowerCase()) || 
+      (u.id || "").toLowerCase().includes((searchQuery || "").toLowerCase())
    );
 
    const fetchUsers = async () => {

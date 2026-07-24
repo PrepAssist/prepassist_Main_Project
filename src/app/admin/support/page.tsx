@@ -46,9 +46,9 @@ export default function AdminSupportPage() {
   };
 
   const filteredRequests = requests.filter(req => 
-    req.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    req.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    req.category.toLowerCase().includes(searchTerm.toLowerCase())
+    (req.name || "").toLowerCase().includes((searchTerm || "").toLowerCase()) || 
+    (req.email || "").toLowerCase().includes((searchTerm || "").toLowerCase()) ||
+    (req.category || "").toLowerCase().includes((searchTerm || "").toLowerCase())
   );
 
   return (
