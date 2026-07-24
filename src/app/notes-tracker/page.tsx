@@ -11,6 +11,7 @@ import { normalizeToHTML } from '@/lib/normalize-content';
 
 import { getCurrentUser } from "@/lib/auth";
 import { uploadDocumentAPI, getApiUrl } from "@/lib/api";
+import { cacheManager } from "@/lib/cacheManager";
 import { 
   CloudNote, fetchCloudNotes, subscribeCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
@@ -311,13 +312,23 @@ export default function NotesTracker() {
 
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
-    let unsubscribeUser: (() => void) | undefined;
     if (userId) {
        setIsLoading(true);
+       
+       // Instant SWR Cache Hydration
+       cacheManager.get<CloudNote[]>(`web_notes_${userId}`).then(cached => {
+         if (cached && cached.length > 0) {
+           setNotes(cached);
+           setIsLoading(false);
+         }
+       });
+
        const loadingTimeout = setTimeout(() => setIsLoading(false), 8000);
        unsubscribe = subscribeCloudNotes(userId, (dbNotes) => {
           clearTimeout(loadingTimeout);
-          setNotes(dbNotes.filter(n => !n.isStaged));
+          const activeNotes = dbNotes.filter(n => !n.isStaged);
+          setNotes(activeNotes);
+          cacheManager.set(`web_notes_${userId}`, activeNotes);
           setIsLoading(false);
        });
        const storedOpt = localStorage.getItem(`local_optional_${userId}`);
@@ -743,71 +754,92 @@ export default function NotesTracker() {
      if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
 
      setIsProcessing(true);
-     setSavingStatus("Analyzing & Chunking PDF by Subject...");
+     setSavingStatus("Checking extraction cache...");
 
-     try {
-        await deductCredit(userId, 3, "AI Multi-Subject PDF Split");
-     } catch (creditErr: any) {
-        setIsProcessing(false);
-        setSavingStatus("");
-        if (creditErr.message === "INSUFFICIENT_CREDITS") setInsufficientCredits(true);
-        else alert("Ledger validation failed.");
-        return;
+     // Check File-Level PDF Split Cache
+     const splitCacheKey = `pdf_split_cache_${userId}_${pdfSplitFile.name}_${pdfSplitFile.size}`;
+     let data = await cacheManager.get<any>(splitCacheKey);
+     let chunks = data?.chunks;
+
+     if (!chunks || Object.keys(chunks).length === 0) {
+        try {
+           await deductCredit(userId, 3, "AI Multi-Subject PDF Split");
+        } catch (creditErr: any) {
+           setIsProcessing(false);
+           setSavingStatus("");
+           if (creditErr.message === "INSUFFICIENT_CREDITS") setInsufficientCredits(true);
+           else alert("Ledger validation failed.");
+           return;
+        }
+
+        try {
+           // Generate a job_id so backend can push real progress to Firestore
+           const splitJobId = `split_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+           setSavingStatus("Uploading to AI Engine...");
+
+           // Subscribe to real backend progress via Firestore
+           const { doc: fsDoc, onSnapshot: fsOnSnapshot } = await import("firebase/firestore");
+           const { db: fsDb } = await import("@/lib/firebase");
+           const jobRef = fsDoc(fsDb, "extraction_jobs", splitJobId);
+           let unsubSplitProgress = fsOnSnapshot(jobRef, (snap) => {
+              if (!snap.exists()) return;
+              const d = snap.data();
+              if (d?.status) setSavingStatus(`${d.status}${typeof d.progress === 'number' ? ` (${d.progress}%)` : ''}`);
+           });
+
+           const formData = new FormData();
+           formData.append("pdf", pdfSplitFile);
+           formData.append("job_id", splitJobId);
+           const combinedSubjects = [...CORE_SUBJECTS, ...customSubjects];
+           formData.append("allowed_subjects", combinedSubjects.join(", "));
+
+           abortControllerRef.current = new AbortController();
+           const apiUrl = getApiUrl("");
+           let response: Response;
+           try {
+              response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
+                 method: "POST",
+                 body: formData,
+                 signal: abortControllerRef.current.signal
+              });
+           } finally {
+              unsubSplitProgress();
+           }
+
+           if (!response.ok) {
+              const errData = await response.json().catch(() => ({}));
+              throw new Error(errData.detail || "AI PDF Extraction failed.");
+           }
+
+           data = await response.json();
+           chunks = data.chunks || {};
+
+           if (data && chunks && Object.keys(chunks).length > 0) {
+             await cacheManager.set(splitCacheKey, data, 7 * 24 * 60 * 60 * 1000);
+           }
+        } catch (err: any) {
+           setIsProcessing(false);
+           setSavingStatus("");
+           alert(err.message || "Failed to split PDF");
+           return;
+        }
+     } else {
+        setSavingStatus("Loaded split chunks from instant cache!");
      }
 
+     if (!chunks || Object.keys(chunks).length === 0) {
+        setIsProcessing(false);
+        setSavingStatus("");
+        return alert("AI could not extract any Core Subject information from this document.");
+     }
+
+     let fileUrl = "";
      try {
-        // Generate a job_id so backend can push real progress to Firestore
-        const splitJobId = `split_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-        setSavingStatus("Uploading to AI Engine...");
-
-        // Subscribe to real backend progress via Firestore
-        const { doc: fsDoc, onSnapshot: fsOnSnapshot } = await import("firebase/firestore");
-        const { db: fsDb } = await import("@/lib/firebase");
-        const jobRef = fsDoc(fsDb, "extraction_jobs", splitJobId);
-        let unsubSplitProgress = fsOnSnapshot(jobRef, (snap) => {
-           if (!snap.exists()) return;
-           const d = snap.data();
-           if (d?.status) setSavingStatus(`${d.status}${typeof d.progress === 'number' ? ` (${d.progress}%)` : ''}`);
-        });
-
-        const formData = new FormData();
-        formData.append("pdf", pdfSplitFile);
-        formData.append("job_id", splitJobId);
-
-        abortControllerRef.current = new AbortController();
-        const apiUrl = getApiUrl("");
-        let response: Response;
-        try {
-           response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
-              method: "POST",
-              body: formData,
-              signal: abortControllerRef.current.signal
-           });
-        } finally {
-           unsubSplitProgress();
-        }
-
-        if (!response.ok) {
-           const errData = await response.json().catch(() => ({}));
-           throw new Error(errData.detail || "AI PDF Extraction failed.");
-        }
-
-        const data = await response.json();
-        const chunks = data.chunks || {};
-
-        if (!chunks || Object.keys(chunks).length === 0) {
-           throw new Error("AI could not extract any Core Subject information from this document.");
-        }
-
-        setSavingStatus("Saving Notes to Vault...");
-        
-        let fileUrl = "";
-        try {
-           setSavingStatus("Uploading Source PDF...");
-           fileUrl = await uploadNoteStorage(pdfSplitFile, userId);
-        } catch (uploadErr) {
-           console.warn("Failed to upload physical file, proceeding without it.");
-        }
+        setSavingStatus("Uploading Source PDF...");
+        fileUrl = await uploadNoteStorage(pdfSplitFile, userId);
+     } catch (uploadErr) {
+        console.warn("Failed to upload physical file, proceeding without it.");
+     }
 
         const newNotes: CloudNote[] = [];
         for (const subject of Object.keys(chunks)) {

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FolderUp, File as FileIcon, X, Loader2, BookOpen, UploadCloud, CheckCircle2, PenTool, Type, Image as ImageIcon } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
+import { cacheManager } from "@/lib/cacheManager";
 import { saveCloudNote, uploadNoteStorage, CORE_SUBJECTS, OPTIONAL_SUBJECTS, fetchCloudNotes, formatBytes } from "@/lib/cloud_notes";
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
@@ -49,36 +50,44 @@ export default function RawNotesPage() {
         if (user) {
            setUserId(user.uid);
            setUserEmail(user.email || "");
-           try {
-               const profile = await fetchUserProfile(user.uid);
-               
-               // Normalize tier to lowercase for a bulletproof check
-               const userTier = (profile.tier || 'free').toLowerCase();
-               
-               let limit = 0;
-               // Grant access if tier is pro/ultimate OR if they have the manual add-on
-               if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate') {
-                   setHasCloudNotes(true);
-                   limit = profile.storageLimitBytes || (1024 * 1024 * 1024); // default 1GB
-                   if (userTier === 'ultimate' && !profile.storageLimitBytes) {
-                       limit = 2 * 1024 * 1024 * 1024; // Ultimate natively gives 2GB
-                   }
+            // SWR Cache Hydration for profile storage limit
+            cacheManager.get<any>(`user_profile_${user.uid}`).then(cachedProfile => {
+               if (cachedProfile) {
+                  if (cachedProfile.hasCloudNotes) setHasCloudNotes(true);
+                  if (cachedProfile.storageUsedBytes !== undefined) setUsedStorageBytes(cachedProfile.storageUsedBytes);
                }
-               
-               if (profile.isUnlimitedStorage) {
-                   limit = 100 * 1024 * 1024 * 1024; // 100GB for testing
-                   setHasCloudNotes(true);
-               }
-               
-               setStorageLimitBytes(limit);
-               
-               // Use pre-computed storage metadata instead of dynamic aggregation
-               try {
-                  setUsedStorageBytes(profile.storageUsedBytes || 0);
-               } catch (e) {
-                  console.error("Failed to fetch storage usage:", e);
-               }
-           } catch(e) {
+            });
+            try {
+                const profile = await fetchUserProfile(user.uid);
+                cacheManager.set(`user_profile_${user.uid}`, profile);
+                
+                // Normalize tier to lowercase for a bulletproof check
+                const userTier = (profile.tier || 'free').toLowerCase();
+                
+                let limit = 0;
+                // Grant access if tier is pro/ultimate OR if they have the manual add-on
+                if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate') {
+                    setHasCloudNotes(true);
+                    limit = profile.storageLimitBytes || (1024 * 1024 * 1024); // default 1GB
+                    if (userTier === 'ultimate' && !profile.storageLimitBytes) {
+                        limit = 2 * 1024 * 1024 * 1024; // Ultimate natively gives 2GB
+                    }
+                }
+                
+                if (profile.isUnlimitedStorage) {
+                    limit = 100 * 1024 * 1024 * 1024; // 100GB for testing
+                    setHasCloudNotes(true);
+                }
+                
+                setStorageLimitBytes(limit);
+                
+                // Use pre-computed storage metadata instead of dynamic aggregation
+                try {
+                   setUsedStorageBytes(profile.storageUsedBytes || 0);
+                } catch (e) {
+                   console.error("Failed to fetch storage usage:", e);
+                }
+            } catch(e) {
                console.error("[Cloud Vault] Access check failed:", e);
            }
         } else {
