@@ -97,11 +97,17 @@ export default function SavedArticlesPage() {
      setIsExtracting(true);
 
      try {
-       const res = await fetch("/api/notes/extract-url", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: site.url })
-       });
+        const { getAuth } = await import("firebase/auth");
+        const { app: fbApp } = await import("@/lib/firebase");
+        const token = await getAuth(fbApp).currentUser?.getIdToken();
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+
+        const res = await fetch("/api/notes/extract-url", {
+           method: "POST",
+           headers,
+           body: JSON.stringify({ url: site.url })
+        });
        
        const data = await res.json();
        

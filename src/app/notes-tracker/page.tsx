@@ -407,9 +407,15 @@ export default function NotesTracker() {
         setIsEditorOpen(false);
         setNoteTitle(""); setNoteContent(""); setActiveFile(null); setCameraImage(null); setSourceUrl(""); setNoteTags("");
 
+        const { getAuth } = await import("firebase/auth");
+        const { app: fbApp } = await import("@/lib/firebase");
+        const token = await getAuth(fbApp).currentUser?.getIdToken();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+
         fetch(endpoint, {
            method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
+           headers,
            body: JSON.stringify({ ...payload, jobId, noteId: tempNoteId })
         }).catch(err => console.error("Background extraction failed:", err));
         
