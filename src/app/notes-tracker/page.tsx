@@ -1,5 +1,7 @@
 "use client";
 
+// Force fresh Next.js build bundle for notes-tracker
+
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
 import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle, CheckCircle2, Wand2 } from "lucide-react";
