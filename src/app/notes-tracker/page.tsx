@@ -790,7 +790,7 @@ export default function NotesTracker() {
            const formData = new FormData();
            formData.append("pdf", pdfSplitFile);
            formData.append("job_id", splitJobId);
-           const combinedSubjects = [...CORE_SUBJECTS, ...customSubjects];
+           const combinedSubjects = [...CORE_SUBJECTS, ...(customCoreSubjects || [])];
            formData.append("allowed_subjects", combinedSubjects.join(", "));
 
            abortControllerRef.current = new AbortController();
