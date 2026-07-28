@@ -5,35 +5,23 @@ export async function POST(req: Request) {
     const { payload } = await req.json();
     if (!payload || !Array.isArray(payload)) return NextResponse.json({ error: "Missing payload" }, { status: 400 });
 
-    const prompt = `Classify each of the following multiple-choice questions into exactly ONE of these 7 core UPSC subjects based on its context: "Geography", "History", "Environment", "Economy", "Polity", "Art & Culture", "Agriculture".
-
-    INPUT FORMAT:
-    ${JSON.stringify(payload)}
-    
-    OUTPUT JSON SCHEMA:
-    [
-      { "index": 0, "subject": "Geography" },
-      { "index": 1, "subject": "Polity" }
-    ]`;
-
-    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+    const response = await fetch(`${apiUrl}/quiz/classify-subjects`, {
       method: "POST",
-      headers: { "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "openai/gpt-4o-mini", // LIGHTNING FAST 
-        messages: [{ role: "user", content: prompt }]
-      })
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": req.headers.get("Authorization") || ""
+      },
+      body: JSON.stringify({ payload })
     });
 
-    if (!res.ok) throw new Error("Classification failed at OpenRouter");
+    if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Classify subjects API failed: ${response.statusText} - ${errText}`);
+    }
 
-    const aiData = await res.json();
-    let raw = aiData.choices?.[0]?.message?.content || "[]";
-    const match = raw.match(/\[[\s\S]*\]/);
-    if (match) raw = match[0];
-    else raw = raw.replace(/```json/g, '').replace(/```/g, '').trim();
-
-    return NextResponse.json(JSON.parse(raw));
+    const data = await response.json();
+    return NextResponse.json(data);
 
   } catch (err: any) {
     return NextResponse.json({ error: err.message }, { status: 500 });

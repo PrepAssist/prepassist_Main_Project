@@ -29,12 +29,12 @@ async function triggerTestPush() {
 
     const message = {
         notification: {
-            title: "PrepAssist Native 🚀",
-            body: "Testing new transparent vector notification icon!"
+            title: "PrepAssist Native",
+            body: "Testing transparent notification icon"
         },
         android: {
             notification: {
-                channelId: 'prepassist_v2',
+                channelId: 'prepassist_v4',
                 icon: 'ic_notification'
             }
         },

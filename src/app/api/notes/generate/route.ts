@@ -21,25 +21,25 @@ export async function POST(req: Request) {
     // --- PHASE 1 & 2: RAG EMBEDDING & RETRIEVAL ---
     let contextPassages = "";
     try {
-       // 1. Generate Semantic Embedding Vector of the User's Topic using Google Embeddings
-       const { generateUPSCIdentity } = await import('@/lib/ai/google-embeddings');
-       const queryVector = await generateUPSCIdentity(topic);
-       
-       // 2. Perform Pinecone Similarity Search
-       const { pinecone } = await import('@/lib/pinecone');
-       const index = pinecone.index('reference-materials');
-       const searchResults = await index.query({
-          vector: queryVector,
-          topK: 3,
-          includeMetadata: true
-       });
-       
-       const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.60);
-       if (matches && matches.length > 0) {
-          contextPassages = matches.map((d: any) => d.metadata?.content).join("\n\n---\n\n");
-       }
+      // 1. Generate Semantic Embedding Vector of the User's Topic using Google Embeddings
+      const { generateUPSCIdentity } = await import('@/lib/ai/google-embeddings');
+      const queryVector = await generateUPSCIdentity(topic);
+
+      // 2. Perform Pinecone Similarity Search
+      const { pinecone } = await import('@/lib/pinecone');
+      const index = pinecone.index('reference-materials');
+      const searchResults = await index.query({
+        vector: queryVector,
+        topK: 3,
+        includeMetadata: true
+      });
+
+      const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.60);
+      if (matches && matches.length > 0) {
+        contextPassages = matches.map((d: any) => d.metadata?.content).join("\n\n---\n\n");
+      }
     } catch (e) {
-       console.warn("RAG Context Extraction Pipeline failed. Defaulting to Generative Fallback.");
+      console.warn("RAG Context Extraction Pipeline failed. Defaulting to Generative Fallback.");
     }
 
     // --- PHASE 3: AUGMENTED GENERATION ---
@@ -81,12 +81,12 @@ export async function POST(req: Request) {
 
     const data = await response.json();
     let resultText = data.choices[0]?.message?.content;
-    
+
     // Cleanup markdown wrapping if the AI decides to wrap in ```markdown
     if (resultText?.startsWith("```markdown")) {
-        resultText = resultText.replace("```markdown", "").replace(/```$/, "").trim();
+      resultText = resultText.replace("```markdown", "").replace(/```$/, "").trim();
     } else if (resultText?.startsWith("```")) {
-        resultText = resultText.replace("```", "").replace(/```$/, "").trim();
+      resultText = resultText.replace("```", "").replace(/```$/, "").trim();
     }
 
     return NextResponse.json({ title: topic, markdownContext: resultText.trim() });

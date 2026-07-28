@@ -230,22 +230,7 @@ export default function CurrentAffairsAdmin() {
          let fileToSend: File | Blob = bulkFile;
 
          if (bulkFile.size > 100 * 1024 * 1024) {
-            try {
-               const { PDFDocument } = await import("pdf-lib");
-               const arrayBuffer = await bulkFile.arrayBuffer();
-               const pdfDoc = await PDFDocument.load(arrayBuffer);
-               const totalPages = pdfDoc.getPageCount();
-
-               if (totalPages > 10) {
-                  const newPdf = await PDFDocument.create();
-                  const copiedPages = await newPdf.copyPages(pdfDoc, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-                  copiedPages.forEach(page => newPdf.addPage(page));
-                  const slicedPdfBytes = await newPdf.save();
-                  fileToSend = new File([slicedPdfBytes as any], bulkFile.name, { type: "application/pdf" });
-               }
-            } catch (sliceErr) {
-               console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
-            }
+            console.warn("Large PDF detected, proceeding with full upload.");
          }
 
          const cleanName = `${Date.now()}_${bulkFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
