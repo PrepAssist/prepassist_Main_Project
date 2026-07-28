@@ -744,7 +744,7 @@ exports.notifyOnCurrentAffairsAdded = onDocumentCreated("current_affairs/{docId}
         },
         android: {
             notification: {
-                channelId: 'prepassist_v2',
+                channelId: 'prepassist_v4',
                 icon: 'ic_notification'
             }
         },
@@ -971,7 +971,7 @@ exports.notifyOnAdminBroadcast = onDocumentCreated("notifications/{docId}", asyn
         },
         android: {
             notification: {
-                channelId: 'prepassist_v2',
+                channelId: 'prepassist_v4',
                 icon: 'ic_notification'
             }
         },

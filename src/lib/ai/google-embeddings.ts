@@ -1,4 +1,4 @@
-import { GoogleGenerativeAI } from "@google/generative-ai";
+
 
 /**
  * Validating Native Google Engine Connectivity dynamically to bypass ES6 hoisting limits.

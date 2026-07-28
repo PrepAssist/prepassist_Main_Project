@@ -9,24 +9,24 @@ export async function POST(req: Request) {
 
       const authHeader = req.headers.get("Authorization");
       const token = authHeader?.split(" ")[1];
-      
+
       if (!token) {
-          return NextResponse.json({ error: "System Auth Missing Secure Identity Token." }, { status: 401 });
+         return NextResponse.json({ error: "System Auth Missing Secure Identity Token." }, { status: 401 });
       }
 
       let user;
       try {
-          const decodedToken = await adminAuth.verifyIdToken(token);
-          user = { id: decodedToken.uid };
+         const decodedToken = await adminAuth.verifyIdToken(token);
+         user = { id: decodedToken.uid };
       } catch (e: any) {
-          console.error("Auth Exception:", e);
-          const adminAuthStatus = adminAuth ? "Initialized" : "Null";
-          return NextResponse.json({ 
-              error: "Identity Verification Failure.", 
-              details: e.message, 
-              adminAuthStatus,
-              stack: e.stack 
-          }, { status: 401 });
+         console.error("Auth Exception:", e);
+         const adminAuthStatus = adminAuth ? "Initialized" : "Null";
+         return NextResponse.json({
+            error: "Identity Verification Failure.",
+            details: e.message,
+            adminAuthStatus,
+            stack: e.stack
+         }, { status: 401 });
       }
 
       const userId = user.id;

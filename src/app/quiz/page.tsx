@@ -185,23 +185,7 @@ export default function InteractiveQuizEngine() {
 
        // Safety Check for Gateway Payload Limit
        if (file.size > 100 * 1024 * 1024) {
-         console.log(`Large PDF detected (${file.size} bytes). Slicing to 10 pages for stable uplink...`);
-         try {
-            const { PDFDocument } = await import("pdf-lib");
-            const arrayBuffer = await file.arrayBuffer();
-            const pdfDoc = await PDFDocument.load(arrayBuffer);
-            const totalPages = pdfDoc.getPageCount();
-            
-            if (totalPages > 10) {
-               const newPdf = await PDFDocument.create();
-               const copiedPages = await newPdf.copyPages(pdfDoc, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-               copiedPages.forEach(p => newPdf.addPage(p));
-               const slicedPdfBytes = await newPdf.save();
-               fileToSend = new Blob([slicedPdfBytes], { type: 'application/pdf' });
-            }
-         } catch (sliceErr) {
-            console.warn("PDF slicing failed, attempting raw upload:", sliceErr);
-         }
+         console.log(`Large PDF detected (${file.size} bytes). Warning: File is very large, proceeding with full upload.`);
        }
 
         // File-Level Extraction Cache Key

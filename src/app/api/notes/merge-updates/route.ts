@@ -13,7 +13,7 @@ export async function POST(req: Request) {
       throw new Error("Missing OpenRouter framework API Key natively.");
     }
 
-    const updatesString = updates.map((u: any, i: number) => `Update ${i+1} (${u.date} - ${u.source}): ${u.title}\n${u.excerpt}`).join('\n\n');
+    const updatesString = updates.map((u: any, i: number) => `Update ${i + 1} (${u.date} - ${u.source}): ${u.title}\n${u.excerpt}`).join('\n\n');
 
     const prompt = `You are a hyper-intelligent UPSC Civil Services exam mentor specializing exclusively in synthesizing robust conceptual structures.
 
@@ -36,9 +36,9 @@ INSTRUCTIONS:
 
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
-      headers: { 
-        "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`, 
-        "Content-Type": "application/json" 
+      headers: {
+        "Authorization": `Bearer ${process.env.OPENROUTER_API_KEY}`,
+        "Content-Type": "application/json"
       },
       body: JSON.stringify({
         model: "openai/gpt-4o-mini",
@@ -52,7 +52,7 @@ INSTRUCTIONS:
 
     const aiData = await res.json();
     let mergedMarkdown = aiData.choices?.[0]?.message?.content || "";
-    
+
     // Auto-strip accidental nested markdown wrappings explicitly
     mergedMarkdown = mergedMarkdown.replace(/^```[a-z]*\s*/i, '').replace(/```$/, '').trim();
 
