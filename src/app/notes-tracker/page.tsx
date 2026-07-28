@@ -1174,7 +1174,7 @@ export default function NotesTracker() {
                                               e.stopPropagation();
                                               const updated = customCoreSubjects.filter(s => s !== subject);
                                               setCustomCoreSubjects(updated);
-                                              localStorage.setItem(`local_custom_core_${userId}`, JSON.stringify(updated));
+                                              try { localStorage.setItem(`local_custom_core_${userId}`, JSON.stringify(updated)); } catch(e) {}
                                            }}
                                            className="p-2 opacity-0 group-hover:opacity-100 bg-[#fdf4ed] hover:bg-[#f97316]/20 text-[#d95f0e] rounded-md transition-all shrink-0"
                                            title="Delete Custom Folder"
@@ -1965,7 +1965,7 @@ export default function NotesTracker() {
                          <button 
                             key={sub}
                             onClick={() => {
-                               localStorage.setItem(`local_optional_${userId}`, sub);
+                               try { localStorage.setItem(`local_optional_${userId}`, sub); } catch(e) {}
                                setOptionalSubject(sub);
                                setIsOptionalModalOpen(false);
                             }}
@@ -2001,7 +2001,7 @@ export default function NotesTracker() {
                             disabled={!customOptional.trim()}
                             onClick={() => {
                                const fmt = customOptional.trim();
-                               localStorage.setItem(`local_optional_${userId}`, fmt);
+                               try { localStorage.setItem(`local_optional_${userId}`, fmt); } catch(e) {}
                                setOptionalSubject(fmt);
                                setIsOptionalModalOpen(false);
                                setCustomOptional("");
@@ -2044,7 +2044,7 @@ export default function NotesTracker() {
                             if(val && !customCoreSubjects.includes(val) && !CORE_SUBJECTS.includes(val)) {
                                const updated = [...customCoreSubjects, val];
                                setCustomCoreSubjects(updated);
-                               localStorage.setItem(`local_custom_core_${userId}`, JSON.stringify(updated));
+                               try { localStorage.setItem(`local_custom_core_${userId}`, JSON.stringify(updated)); } catch(e) {}
                             }
                             setIsAddCoreModalOpen(false);
                             setNewCoreSubject("");
