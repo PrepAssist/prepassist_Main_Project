@@ -4,20 +4,20 @@ export const maxDuration = 60; // Extend timeout for heavy AI/Scraping tasks
 
 export async function POST(req: Request) {
   try {
-    const { url } = await req.json();
+    const { url, jobId, noteId } = await req.json();
 
     if (!url || !url.startsWith("http")) {
       return NextResponse.json({ error: "Invalid URL prefix." }, { status: 400 });
     }
 
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
-    const response = await fetch(`${apiUrl}/notes/extract-url`, {
+    const response = await fetch(`${apiUrl}/api/extract/url`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": req.headers.get("Authorization") || ""
       },
-      body: JSON.stringify({ url })
+      body: JSON.stringify({ url, jobId, noteId })
     });
 
     if (!response.ok) {
