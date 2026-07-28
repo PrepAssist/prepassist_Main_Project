@@ -44,6 +44,8 @@ export interface CloudNote {
   lastSyncDate?: number; // Epoch tracking when last synced against DB
   lastRAGSyncDate?: number; // Epoch tracking when the note was last checked/matched in RAG pipeline
   isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
+  isExtracting?: boolean;
+  jobId?: string;
   mergedSources?: { title: string; source: string; date: string; excerpt?: string; content?: string; imageUrl?: string }[]; // Permanent record of all articles/data merged into this note
 }
 
