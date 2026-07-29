@@ -12,7 +12,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing PDF file payload" }, { status: 400 });
     }
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+    const apiUrl = process.env.EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_API_URL || "https://prepassist-extractor-848376794933.europe-west1.run.app";
     const backendResponse = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
       method: "POST",
       body: formData,
