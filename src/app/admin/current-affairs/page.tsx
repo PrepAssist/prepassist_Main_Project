@@ -99,9 +99,15 @@ export default function CurrentAffairsAdmin() {
       setPibLogs([`[PIB Scraper] Fetching release list for date: ${pibDate}...`]);
 
       try {
+         const { getAuth } = await import("firebase/auth");
+         const { app: fbApp } = await import("@/lib/firebase");
+         const token = await getAuth(fbApp).currentUser?.getIdToken();
+         const headers: Record<string, string> = { "Content-Type": "application/json" };
+         if (token) headers["Authorization"] = `Bearer ${token}`;
+
          const res = await fetch("/api/admin/pib/fetch-list", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers,
             body: JSON.stringify({ date: pibDate })
          });
 
@@ -152,9 +158,15 @@ export default function CurrentAffairsAdmin() {
          ]);
 
          try {
+            const { getAuth } = await import("firebase/auth");
+            const { app: fbApp } = await import("@/lib/firebase");
+            const token = await getAuth(fbApp).currentUser?.getIdToken();
+            const headers: Record<string, string> = { "Content-Type": "application/json" };
+            if (token) headers["Authorization"] = `Bearer ${token}`;
+
             const res = await fetch("/api/admin/pib/process", {
                method: "POST",
-               headers: { "Content-Type": "application/json" },
+               headers,
                body: JSON.stringify({ date: pibDate, releases: [release] })
             });
 

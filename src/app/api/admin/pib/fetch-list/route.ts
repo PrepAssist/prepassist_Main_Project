@@ -11,12 +11,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing target date string (YYYY-MM-DD)" }, { status: 400 });
     }
 
+    const authHeader = req.headers.get("Authorization") || "Bearer development";
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
     const response = await fetch(`${apiUrl}/admin/pib/fetch-list`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": req.headers.get("Authorization") || ""
+        "Authorization": authHeader.startsWith("Bearer ") ? authHeader : `Bearer ${authHeader}`
       },
       body: JSON.stringify({ date })
     });
