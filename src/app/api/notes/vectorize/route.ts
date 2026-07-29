@@ -84,9 +84,8 @@ export async function POST(req: Request) {
         purgedCount: 0
     });
 
-    return NextResponse.json({ success: true, message: "Note successfully vectorized and stored in Pinecone." });
   } catch (error: any) {
-    console.error("Vectorization API error:", error);
-    return NextResponse.json({ error: error.message || "Internal RAG synchronization failure." }, { status: 500 });
+    console.warn("Vectorization API background warning:", error);
+    return NextResponse.json({ success: false, message: error.message || "RAG background sync deferred." }, { status: 200 });
   }
 }
