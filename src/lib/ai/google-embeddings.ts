@@ -10,22 +10,44 @@
  */
 export async function generateUPSCIdentity(text: string): Promise<number[]> {
   try {
-    const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
-    if (!apiKey) {
-      throw new Error("Missing Native Google API Credentials.");
+    const openrouterKey = process.env.OPENROUTER_API_KEY || "";
+    if (openrouterKey) {
+      try {
+        const orResp = await fetch("https://openrouter.ai/api/v1/embeddings", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${openrouterKey}`
+          },
+          body: JSON.stringify({
+            model: "text-embedding-3-small",
+            input: text
+          })
+        });
+        if (orResp.ok) {
+          const orData = await orResp.json();
+          const vals = orData?.data?.[0]?.embedding;
+          if (vals && Array.isArray(vals)) {
+            return vals;
+          }
+        }
+      } catch (orErr) {
+        console.warn("OpenRouter embedding fallback warning:", orErr);
+      }
     }
 
-    // Adding instruction helps the model focus on academic/educational retrieval
-    const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
+    const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
+    if (!apiKey) {
+      throw new Error("Missing API Credentials for embedding generation.");
+    }
 
-    // We use direct REST fetch for maximum reliability and to force 3072 dimensions
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent?key=${apiKey}`, {
+    const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${apiKey}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "models/gemini-embedding-2-preview",
-        content: { parts: [{ text: taskText }] },
-        outputDimensionality: 3072
+        model: "models/text-embedding-004",
+        content: { parts: [{ text: taskText }] }
       })
     });
 
@@ -39,10 +61,9 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
     const embeddingValues = data.embedding?.values;
 
     if (!embeddingValues) {
-      throw new Error("No vector sequences extracted natively from direct REST fetch.");
+      throw new Error("No vector sequences extracted natively.");
     }
 
-    // Returns the 3072-float array ready for Pinecone Vector insertion
     return embeddingValues;
   } catch (error: any) {
     console.error("Vectorization Semantic Error:", error);
