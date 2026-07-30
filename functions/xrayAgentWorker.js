@@ -365,7 +365,7 @@ exports.xrayAgentWorker = onObjectFinalized(
              - "history": Write 3-4 detailed sentences tracing historical evolution, background, key committee recommendations, turning points, or historical comparisons relevant to this topic.
              - "current_affairs": Write 3-4 detailed sentences providing contemporary events, news developments, government schemes, or recent metrics over the past 12-24 months.
              - "references": List 2-3 specific standard UPSC reference books, reports, or commissions (e.g. Laxmikanth, NCERT Class XI Indian Economic Development, Economic Survey, ARC Reports).
-             - "prelims_practice": Generate AT LEAST 3 to 5 challenging UPSC Prelims MCQs. Format each MCQ EXACTLY like this with newlines:
+             - "prelims_practice": Generate EXACTLY 5 distinct, highly challenging UPSC Prelims MCQs for each sentence/topic. You MUST provide 5 complete questions numbered 1, 2, 3, 4, and 5. Format each of the 5 MCQs EXACTLY like this with newlines:
                1. What is the main objective of X?
                (a) Option A
                (b) Option B
@@ -373,6 +373,38 @@ exports.xrayAgentWorker = onObjectFinalized(
                (d) Option D
                Answer: (b) Option B
                Explanation: Detailed explanation of why B is correct...
+
+               2. Consider the following statements regarding Y...
+               (a) 1 only
+               (b) 2 only
+               (c) Both 1 and 2
+               (d) Neither 1 nor 2
+               Answer: (c) Both 1 and 2
+               Explanation: Detailed explanation...
+
+               3. Question 3...
+               (a) Option A
+               (b) Option B
+               (c) Option C
+               (d) Option D
+               Answer: (a) Option A
+               Explanation: Detailed explanation...
+
+               4. Question 4...
+               (a) Option A
+               (b) Option B
+               (c) Option C
+               (d) Option D
+               Answer: (d) Option D
+               Explanation: Detailed explanation...
+
+               5. Question 5...
+               (a) Option A
+               (b) Option B
+               (c) Option C
+               (d) Option D
+               Answer: (a) Option A
+               Explanation: Detailed explanation...
 
           5. You MUST output a JSON object containing a "dictionary" array and a "sentences" array.
         `;
