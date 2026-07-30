@@ -307,20 +307,15 @@ export default function InteractiveMCQList({ rawInput }: { rawInput: any }) {
           optionParts.slice(1).forEach((optStr) => {
             const cleanOptStr = optStr.trim();
             if (!cleanOptStr) return;
-            const match = cleanOptStr.match(/^[\(\[]?([a-dA-D])[\)\]\.\s:]+(.*)$/i);
+            const match = cleanOptStr.match(/^(?:\*\*|\*|`)*[\(\[]?([a-dA-D])[\)\]\.\s:]+(?:\*\*|\*|`)*(.*)$/i);
             if (match) {
-              const textContent = match[2].trim();
+              const textContent = match[2].trim().replace(/^[\:\-]/, '').trim();
               if (textContent) {
                 options.push({
                   letter: match[1].toUpperCase(),
                   text: textContent
                 });
               }
-            } else if (cleanOptStr.length > 2 && !cleanOptStr.startsWith('(')) {
-              options.push({
-                letter: "•",
-                text: cleanOptStr
-              });
             }
           });
         }

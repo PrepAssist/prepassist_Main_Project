@@ -365,8 +365,8 @@ exports.xrayAgentWorker = onObjectFinalized(
              - "history": Write 3-4 detailed sentences tracing historical evolution, background, key committee recommendations, turning points, or historical comparisons relevant to this topic.
              - "current_affairs": Write 3-4 detailed sentences providing contemporary events, news developments, government schemes, or recent metrics over the past 12-24 months.
              - "references": List 2-3 specific standard UPSC reference books, reports, or commissions (e.g. Laxmikanth, NCERT Class XI Indian Economic Development, Economic Survey, ARC Reports).
-             - "prelims_practice": Generate AT LEAST 3 to 5 challenging UPSC Prelims MCQs. Format each MCQ EXACTLY like this with newlines:
-               1. What is the main objective of X?
+             - "prelims_practice": Generate EXACTLY 5 challenging UPSC Prelims MCQs. Separate each of the 5 MCQs clearly with question numbers (Q1., Q2., Q3., Q4., Q5.). Format each MCQ EXACTLY like this:
+               Q1. Question statement...
                (a) Option A
                (b) Option B
                (c) Option C
