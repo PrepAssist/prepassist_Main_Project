@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300; // Allow 5 minutes total run time
+export const maxDuration = 300; 
 
 export async function POST(req: Request) {
   try {
@@ -12,7 +13,7 @@ export async function POST(req: Request) {
     }
 
     const authHeader = req.headers.get("Authorization") || "Bearer development";
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+    const apiUrl = getExtractorApiUrl();
     const response = await fetch(`${apiUrl}/admin/pib/process`, {
       method: "POST",
       headers: {

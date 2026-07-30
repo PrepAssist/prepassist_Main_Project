@@ -1,16 +1,7 @@
 import { NextResponse } from 'next/server';
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 
-// Native aggressive timeout extension for heavy PDF document arrays.
 export const maxDuration = 60; 
-
-function bufferToGenerativePart(buffer: Buffer, mimeType: string) {
-    return {
-        inlineData: {
-            data: buffer.toString("base64"),
-            mimeType,
-        },
-    };
-}
 
 export async function POST(req: Request) {
     try {
@@ -21,7 +12,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Missing Target PDF Documentation Matrix." }, { status: 400 });
         }
 
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+        const apiUrl = getExtractorApiUrl();
         
         const backendFormData = new FormData();
         backendFormData.append('file', file);

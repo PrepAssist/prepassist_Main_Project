@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
+import { getExtractorApiUrl } from "@/lib/extractor-url";
 
 export async function POST(req: Request) {
   try {
     const { payload } = await req.json();
     if (!payload || !Array.isArray(payload)) return NextResponse.json({ error: "Missing payload" }, { status: 400 });
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+    const apiUrl = getExtractorApiUrl();
     const response = await fetch(`${apiUrl}/quiz/classify-subjects`, {
       method: "POST",
       headers: {
