@@ -272,9 +272,10 @@ export default function CurrentAffairsAdmin() {
             console.warn("Direct FastAPI connection failed, attempting Next.js proxy route fallback:", directErr);
          }
 
-         // Attempt 2: Next.js Proxy Route Fallback if direct failed or returned 502/504
-         if (!res || res.status === 502 || res.status === 504) {
+         // Attempt 2: Next.js Proxy Route Fallback if direct failed or returned any error status
+         if (!res || !res.ok) {
             try {
+               console.log("Direct API connection returned error/non-200 status, attempting Next.js proxy route fallback...");
                res = await fetch("/api/admin/process-newspaper", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
@@ -294,7 +295,7 @@ export default function CurrentAffairsAdmin() {
                throw new Error(`The AI extraction backend is waking up or scaling. Please wait 10 seconds and click Extract again.`);
             }
             
-            throw new Error(detailMsg || errData?.error || `HTTP ${status}: Extraction service temporarily unavailable`);
+            throw new Error(detailMsg || errData?.error || `HTTP ${status}: Backend service error. Check API credentials or PDF length.`);
          }
 
          const { results } = await res.json();
