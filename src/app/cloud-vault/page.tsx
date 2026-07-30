@@ -16,7 +16,7 @@ import { UploadCloud } from "lucide-react";
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
 
-export const formatNoteTitle = (title: string) => {
+const formatNoteTitle = (title: string) => {
    if (!title) return "Untitled";
    
    let cleanTitle = title;

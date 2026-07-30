@@ -86,7 +86,7 @@ export default function CreditUsageLedgerPage() {
                                     <div className="flex items-center gap-3">
                                        <Clock className="w-4 h-4 text-white/20 group-hover:text-orange-400 transition-colors" />
                                        <span className="text-sm font-bold text-white/70">
-                                          {req.createdAt ? new Date(req.createdAt.seconds * 1000).toLocaleString() : 'Processing Engine...'}
+                                          {req.createdAt ? new Date(((req.createdAt as any).seconds || 0) * 1000).toLocaleString() : 'Processing Engine...'}
                                        </span>
                                     </div>
                                  </td>

@@ -82,7 +82,7 @@ export default function PaymentsHistoryPage() {
                                     <div className="flex items-center gap-3">
                                        <Clock className="w-4 h-4 text-white/20 group-hover:text-indigo-400 transition-colors" />
                                        <span className="text-sm font-bold text-white/70">
-                                          {tx.createdAt ? new Date(tx.createdAt.seconds * 1000).toLocaleString() : 'Processing Engine...'}
+                                          {tx.createdAt ? new Date(((tx.createdAt as any).seconds || 0) * 1000).toLocaleString() : 'Processing Engine...'}
                                        </span>
                                     </div>
                                  </td>

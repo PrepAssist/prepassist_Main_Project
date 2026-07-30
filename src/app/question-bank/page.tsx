@@ -110,7 +110,7 @@ export default function UserQuestionBank() {
 
       let loadedQuestions: Question[] = [];
       let tempLastDocSnapshot = lastDocSnapshot;
-      let tempHasMore = hasMore;
+      let tempHasMore: boolean = hasMore;
 
       let currentQuery = query(
         collection(db, "question_bank"),

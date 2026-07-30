@@ -9,7 +9,7 @@ export async function GET() {
         const batch = adminDb.batch();
         let count = 0;
         
-        snap.docs.forEach(doc => {
+        snap.docs.forEach((doc: any) => {
             const data = doc.data();
             if (!data.isStaged) {
                 batch.update(doc.ref, { lastSyncDate: null, lastRAGSyncDate: null });
