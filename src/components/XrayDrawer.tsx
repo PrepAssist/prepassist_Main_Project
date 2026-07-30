@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Network, Globe, Target, Loader2, BookOpen, BookText, TrendingUp, Leaf, Cpu } from "lucide-react";
+import InteractiveMCQList from "./InteractiveMCQList";
 
 interface XrayData {
   match: boolean;
@@ -209,13 +210,12 @@ export default function XrayDrawer({
                       </div>
                     )}
                     {activeTab === "PRELIMS" && (
-                      <div className="bg-amber-50 p-6 rounded-2xl border border-amber-200 shadow-sm relative overflow-hidden">
-                         <div className="absolute top-0 right-0 w-16 h-16 bg-amber-200/50 rounded-full blur-2xl"></div>
-                         <h3 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
-                           <Target className="w-4 h-4" />
-                           Static Practice Array
+                      <div className="space-y-4">
+                         <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-2 mb-2">
+                           <Target className="w-4 h-4 text-indigo-600" />
+                           Expected Prelims MCQs (5 Questions)
                          </h3>
-                         <p className="text-amber-900 leading-relaxed font-bold whitespace-pre-line">{xrayData.prelims_practice}</p>
+                         <InteractiveMCQList rawInput={xrayData.prelims_practice} />
                       </div>
                     )}
                     

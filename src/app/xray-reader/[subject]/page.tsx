@@ -2,6 +2,7 @@
 
 import { useState, use, useEffect, useRef, useMemo } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
+import InteractiveMCQList from "@/components/InteractiveMCQList";
 import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen, TrendingUp, Globe, Leaf, Cpu, HelpCircle } from "lucide-react";
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
@@ -976,7 +977,7 @@ function InteractiveMCQCard({
                       <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
                         <Target className="w-3.5 h-3.5" /> Expected Prelims MCQs (5+ Questions)
                       </h4>
-                      {renderPrelims(activeSentence.prelims_practice)}
+                      <InteractiveMCQList rawInput={activeSentence.prelims_practice} />
                    </div>
                 )}
                 {activeSubTab === "CURRENT" && (
