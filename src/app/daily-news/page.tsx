@@ -6,31 +6,46 @@ import { Calendar as CalendarIcon, FileText, ChevronRight, Hash, X, ChevronLeft,
 import { fetchAffairsByDate, fetchRecentCurrentAffairs, CurrentAffair } from "@/lib/currentAffairs";
 
 
-// Formatter to securely inject bold headings and structural readability 
+// Formatter to securely inject bold headings, lists, and structural readability 
 const StructuralContentElement = ({ content }: { content: string }) => {
    if (!content) return null;
-   const paragraphs = content.split('\n');
+   const lines = content.split('\n');
 
    return (
-      <div className="w-full">
-         {paragraphs.map((para, i) => {
-            if (para.startsWith('### ')) return <h3 key={i} className="text-base md:text-lg font-bold text-slate-900 mt-5 mb-2">{para.replace('### ', '')}</h3>;
-            if (para.startsWith('## ')) return <h2 key={i} className="text-lg md:text-xl font-bold text-slate-900 mt-6 mb-2.5">{para.replace('## ', '')}</h2>;
-            if (para.startsWith('# ')) return <h1 key={i} className="text-xl md:text-2xl font-bold text-slate-900 mt-8 mb-3">{para.replace('# ', '')}</h1>;
+      <div className="w-full space-y-3">
+         {lines.map((line, i) => {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('### ')) return <h3 key={i} className="text-base md:text-lg font-bold text-slate-900 mt-6 mb-2">{trimmed.replace('### ', '')}</h3>;
+            if (trimmed.startsWith('## ')) return <h2 key={i} className="text-lg md:text-xl font-bold text-slate-900 mt-7 mb-3">{trimmed.replace('## ', '')}</h2>;
+            if (trimmed.startsWith('# ')) return <h1 key={i} className="text-xl md:text-2xl font-bold text-slate-900 mt-8 mb-4">{trimmed.replace('# ', '')}</h1>;
             
             // Empty returns trigger breaks naturally
-            if (para.trim().length === 0) return <div key={i} className="h-3" />;
+            if (trimmed.length === 0) return <div key={i} className="h-1" />;
+
+            const isBullet = trimmed.startsWith('* ') || trimmed.startsWith('- ');
+            const cleanLine = isBullet ? trimmed.substring(2) : line;
 
             // Process inline bolding triggers via **Text** mappings
-            const parts = para.split(/(\*\*.*?\*\*)/g);
+            const parts = cleanLine.split(/(\*\*.*?\*\*)/g);
+            const lineContent = parts.map((p, j) => {
+               if (p.startsWith('**') && p.endsWith('**')) {
+                  return <strong key={j} className="font-bold text-slate-900">{p.slice(2, -2)}</strong>;
+               }
+               return p;
+            });
+
+            if (isBullet) {
+               return (
+                  <div key={i} className="flex items-start gap-2.5 text-slate-700 text-sm md:text-base leading-[1.6] pl-2">
+                     <span className="text-indigo-500 font-bold text-lg leading-none mt-0.5">•</span>
+                     <div>{lineContent}</div>
+                  </div>
+               );
+            }
+
             return (
-               <p key={i} className="text-slate-700 text-sm md:text-base leading-[1.6] font-normal mb-4">
-                  {parts.map((p, j) => {
-                     if (p.startsWith('**') && p.endsWith('**')) {
-                        return <strong key={j} className="font-bold text-slate-900">{p.slice(2, -2)}</strong>;
-                     }
-                     return p;
-                  })}
+               <p key={i} className="text-slate-700 text-sm md:text-base leading-[1.6] font-normal mb-3">
+                  {lineContent}
                </p>
             );
          })}
