@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; 
@@ -6,12 +7,7 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   try {
     const contentType = req.headers.get('content-type') || '';
-    const apiUrl = (
-      process.env.EXTRACTOR_API_URL ||
-      process.env.NEXT_PUBLIC_EXTRACTOR_API_URL ||
-      process.env.NEXT_PUBLIC_API_URL ||
-      "http://127.0.0.1:8000"
-    ).replace(/\/+$/, '');
+    const apiUrl = getExtractorApiUrl();
 
     let backendResponse: Response;
 
@@ -40,7 +36,10 @@ export async function POST(req: Request) {
     const responseData = await backendResponse.json();
 
     if (!backendResponse.ok) {
-      return NextResponse.json({ error: responseData.detail || responseData.error || backendResponse.statusText }, { status: backendResponse.status });
+      return NextResponse.json(
+        { error: responseData.detail || responseData.error || backendResponse.statusText },
+        { status: backendResponse.status }
+      );
     }
 
     return NextResponse.json(responseData);

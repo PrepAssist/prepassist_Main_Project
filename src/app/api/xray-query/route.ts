@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export async function POST(req: Request) {
   try {
@@ -8,7 +9,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Sentence not provided.' }, { status: 400 });
     }
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+    const apiUrl = getExtractorApiUrl();
     const response = await fetch(`${apiUrl}/xray/query`, {
       method: "POST",
       headers: {
