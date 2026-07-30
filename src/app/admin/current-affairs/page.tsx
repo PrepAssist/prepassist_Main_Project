@@ -257,34 +257,13 @@ export default function CurrentAffairsAdmin() {
          const publicUrl = await getDownloadURL(storageRef);
 
          const directApiUrl = getApiUrl("/api/extract/advanced/newspaper");
-         console.log("Calling Newspaper Extraction API:", directApiUrl);
+         console.log("Calling Newspaper Extraction Engine:", "/api/admin/process-newspaper");
 
-         let res: Response | null = null;
-         
-         // Attempt 1: Direct FastAPI Call
-         try {
-            res = await fetch(directApiUrl, {
-               method: "POST",
-               headers: { "Content-Type": "application/json" },
-               body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
-            });
-         } catch (directErr) {
-            console.warn("Direct FastAPI connection failed, attempting Next.js proxy route fallback:", directErr);
-         }
-
-         // Attempt 2: Next.js Proxy Route Fallback if direct failed or returned any error status
-         if (!res || !res.ok) {
-            try {
-               console.log("Direct API connection returned error/non-200 status, attempting Next.js proxy route fallback...");
-               res = await fetch("/api/admin/process-newspaper", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
-               });
-            } catch (proxyErr) {
-               console.warn("Proxy route failed:", proxyErr);
-            }
-         }
+         let res: Response | null = await fetch("/api/admin/process-newspaper", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
+         });
 
          if (!res || !res.ok) {
             const status = res ? res.status : 500;

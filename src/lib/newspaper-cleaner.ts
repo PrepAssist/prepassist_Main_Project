@@ -205,7 +205,7 @@ interface ScoredChunk {
  * Categorizes paragraphs into 10 distinct UPSC Subject Buckets.
  * Uses Round-Robin selection and caps International Relations to ensure all subjects are represented.
  */
-export function scoreAndFilterUPSCContent(cleanedText: string, targetMaxChars: number = 22000): string {
+export function scoreAndFilterUPSCContent(cleanedText: string, targetMaxChars: number = 65000): string {
   if (!cleanedText) return "";
   if (cleanedText.length <= targetMaxChars) return cleanedText;
 
@@ -280,23 +280,23 @@ export function scoreAndFilterUPSCContent(cleanedText: string, targetMaxChars: n
     categoryBuckets[bucketKey].sort((a, b) => b.score - a.score);
   }
 
-  // --- MULTI-SUBJECT DIVERSITY SELECTION (ROUND-ROBIN WITH CAPS) ---
+  // --- MULTI-SUBJECT DIVERSITY SELECTION (ROUND-ROBIN WITH EXPANDED CAPS) ---
   const selectedChunks: ScoredChunk[] = [];
   let currentLength = 0;
 
-  // Enforce maximum chunks per category to prevent any single subject (e.g. IR) from hijacking the payload
+  // Enforce maximum chunks per category to ensure comprehensive 10-15+ article extractions
   const CATEGORY_CAPS: Record<string, number> = {
-    INTERNATIONAL_RELATIONS: 2, // Strict CAP on IR
-    POLITY_GOVERNANCE: 4,
-    ECONOMY_FINANCE: 4,
-    AGRICULTURE_RURAL: 3,
-    ENVIRONMENT_GEOGRAPHY: 4,
-    SCIENCE_TECH_DEFENSE: 3,
-    HISTORY_CULTURE: 3,
-    SOCIOLOGY_SOCIAL_ISSUES: 3,
-    ANTHROPOLOGY_TRIBAL: 3,
-    PUBLIC_ADMIN_ETHICS: 3,
-    OTHER_UPSC: 2
+    INTERNATIONAL_RELATIONS: 6,
+    POLITY_GOVERNANCE: 8,
+    ECONOMY_FINANCE: 8,
+    AGRICULTURE_RURAL: 6,
+    ENVIRONMENT_GEOGRAPHY: 8,
+    SCIENCE_TECH_DEFENSE: 6,
+    HISTORY_CULTURE: 5,
+    SOCIOLOGY_SOCIAL_ISSUES: 5,
+    ANTHROPOLOGY_TRIBAL: 5,
+    PUBLIC_ADMIN_ETHICS: 5,
+    OTHER_UPSC: 4
   };
 
   const categorySelectedCounts: Record<string, number> = {
