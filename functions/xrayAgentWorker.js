@@ -13,27 +13,53 @@ async function generateUPSCIdentity(text) {
   const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
   const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
   
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2-preview:embedContent?key=${apiKey}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: "models/gemini-embedding-2-preview",
-      content: { parts: [{ text: taskText }] },
-      outputDimensionality: 3072
-    })
-  });
+  try {
+    if (!apiKey) throw new Error("Missing Google API Key");
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${apiKey}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: "models/text-embedding-004",
+        content: { parts: [{ text: taskText }] },
+        outputDimensionality: 3072
+      })
+    });
 
-  if (!response.ok) {
-    throw new Error(`Native Embedding Fetch Failed`);
+    if (response.ok) {
+      const data = await response.json();
+      const embeddingValues = data.embedding?.values;
+      if (embeddingValues) return embeddingValues;
+    }
+  } catch (err) {
+    console.warn("[generateUPSCIdentity] Gemini embedding failed, falling back to OpenRouter:", err);
   }
 
-  const data = await response.json();
-  const embeddingValues = data.embedding?.values;
-
-  if (!embeddingValues) {
-    throw new Error("No vector sequences extracted natively.");
+  // Fallback to OpenRouter embedding if Google API fails/depleted
+  const openrouterKey = process.env.OPENROUTER_API_KEY || "";
+  if (openrouterKey) {
+    try {
+      const orResp = await fetch("https://openrouter.ai/api/v1/embeddings", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${openrouterKey}`
+        },
+        body: JSON.stringify({
+          model: "text-embedding-3-small",
+          input: text
+        })
+      });
+      if (orResp.ok) {
+        const orData = await orResp.json();
+        const vals = orData?.data?.[0]?.embedding;
+        if (vals && Array.isArray(vals)) return vals;
+      }
+    } catch (orErr) {
+      console.error("[generateUPSCIdentity] OpenRouter fallback failed:", orErr);
+    }
   }
-  return embeddingValues;
+
+  throw new Error("Failed to generate vector embedding signature.");
 }
 
 // Parse page filter string like "4-10", "5", "3,5,7" into a Set of 1-indexed page numbers
@@ -65,7 +91,6 @@ const parsePagesFilter = (filterStr) => {
 
 // Split raw document text into separate page contents
 const getPagesFromText = (text) => {
-    // 1. Try standard pdf2json page break pattern
     const pdf2jsonRegex = /----------------Page \(\d+\) Break----------------/;
     if (pdf2jsonRegex.test(text)) {
         const parts = text.split(/----------------Page \(\d+\) Break----------------/);
@@ -75,7 +100,6 @@ const getPagesFromText = (text) => {
         return parts;
     }
     
-    // 2. Try generic "Page N" page break patterns
     const genericRegex = /\n+(?:Page\s+\d+|--- Page\s+\d+\s+---)\n+/i;
     if (genericRegex.test(text)) {
         const parts = text.split(/\n+(?:Page\s+\d+|--- Page\s+\d+\s+---)\n+/i);
@@ -89,7 +113,6 @@ const getPagesFromText = (text) => {
 };
 
 // Slices a PDF file to include only the specified 1-indexed target pages.
-// Returns a Buffer of the new sliced PDF.
 async function slicePdf(pdfBuffer, targetPages) {
     if (!targetPages || targetPages.size === 0) return pdfBuffer;
     
@@ -97,169 +120,203 @@ async function slicePdf(pdfBuffer, targetPages) {
         const srcDoc = await PDFDocument.load(pdfBuffer, { ignoreEncryption: true });
         const pageCount = srcDoc.getPageCount();
         
-        // Convert Set to sorted array of 0-indexed page numbers
-        const pagesToKeep = Array.from(targetPages)
-            .map(p => p - 1)
-            .filter(idx => idx >= 0 && idx < pageCount);
-            
-        if (pagesToKeep.length === 0) {
-            console.log("No valid target pages found within PDF range. Using original PDF.");
-            return pdfBuffer;
+        const validIndices = [];
+        for (let p of Array.from(targetPages).sort((a, b) => a - b)) {
+            if (p >= 1 && p <= pageCount) {
+                validIndices.push(p - 1);
+            }
         }
         
-        const dstDoc = await PDFDocument.create();
-        const copiedPages = await dstDoc.copyPages(srcDoc, pagesToKeep);
-        copiedPages.forEach(page => dstDoc.addPage(page));
+        if (validIndices.length === 0) return pdfBuffer;
         
-        const savedBytes = await dstDoc.save();
-        console.log(`Successfully sliced PDF from ${pageCount} pages to ${copiedPages.length} pages.`);
-        return Buffer.from(savedBytes);
-    } catch (e) {
-        console.error("Failed to slice PDF digitally using pdf-lib:", e);
+        const newDoc = await PDFDocument.create();
+        const copiedPages = await newDoc.copyPages(srcDoc, validIndices);
+        copiedPages.forEach(page => newDoc.addPage(page));
+        
+        const slicedBytes = await newDoc.save();
+        return Buffer.from(slicedBytes);
+    } catch (err) {
+        console.warn("[xrayAgentWorker] PDF slicing failed, using full PDF buffer:", err);
         return pdfBuffer;
     }
 }
 
-exports.xrayAgentWorker = onObjectFinalized({
-    memory: "2GiB",
-    timeoutSeconds: 540,
-}, async (event) => {
-    const fileBucket = event.data.bucket;
-    const filePath = event.data.name;
+exports.xrayAgentWorker = onObjectFinalized(
+    {
+        region: "asia-south1",
+        memory: "2GiB",
+        timeoutSeconds: 300,
+    },
+    async (event) => {
+        const object = event.data;
+        const filePath = object.name;
+        
+        if (!filePath.startsWith("xray-uploads/")) return;
 
-    if (!filePath.startsWith('xray-uploads/')) return;
+        const pathParts = filePath.split("/");
+        if (pathParts.length < 4) return;
+        
+        const userId = pathParts[1];
+        const subject = pathParts[2];
+        const fileFullName = pathParts[3];
+        const jobId = fileFullName.split(".")[0];
+        const mimeType = object.contentType || "application/octet-stream";
 
-    const parts = filePath.split('/');
-    if (parts.length < 4) return;
-    const userId = parts[1];
-    const subject = parts[2];
-    const fileName = parts[3];
-    const jobId = fileName.substring(0, fileName.lastIndexOf('.')) || fileName;
-    
-    const db = admin.firestore();
-    const bucket = admin.storage().bucket(fileBucket);
-    const fileRef = bucket.file(filePath);
-    let tempFilePath = null;
-    let hasSlicedPdf = false;
+        const bucket = admin.storage().bucket(object.bucket);
+        const fileRef = bucket.file(filePath);
 
-    try {
-        // Retrieve optional page range selection staged by the client
-        const jobSnap = await db.collection('xray_jobs').doc(jobId).get();
-        const pageFilter = jobSnap.exists ? jobSnap.data().pageFilter : "";
-
-        await db.collection('xray_jobs').doc(jobId).set({
-            status: 'PROCESSING',
-            userId,
-            subject,
-            createdAt: admin.firestore.FieldValue.serverTimestamp()
-        }, { merge: true });
-
-        tempFilePath = path.join(os.tmpdir(), `temp_xray_${jobId}_${fileName}`);
-        const [fileBuffer] = await fileRef.download();
-
-        const mimeType = fileName.endsWith(".pdf") ? "application/pdf" : "image/jpeg";
-        let finalBuffer = fileBuffer;
-
-        if (mimeType === "application/pdf" && pageFilter) {
-            const targetPages = parsePagesFilter(pageFilter);
-            if (targetPages.size > 0) {
-                finalBuffer = await slicePdf(fileBuffer, targetPages);
-                if (finalBuffer !== fileBuffer) {
-                    hasSlicedPdf = true;
-                }
+        let targetPagesStr = "";
+        let pagesFilter = new Set();
+        try {
+            const [metadata] = await fileRef.getMetadata();
+            if (metadata && metadata.metadata && metadata.metadata.pages) {
+                targetPagesStr = metadata.metadata.pages;
+                pagesFilter = parsePagesFilter(targetPagesStr);
             }
+        } catch (mErr) {
+            console.warn("[xrayAgentWorker] Could not read GCS custom metadata:", mErr);
         }
 
-        fs.writeFileSync(tempFilePath, finalBuffer);
+        const tempFilePath = path.join(os.tmpdir(), `${jobId}_${fileFullName}`);
+        await fileRef.download({ destination: tempFilePath });
 
-        const hash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
-        const cacheSuffix = pageFilter ? `_${pageFilter.replace(/[^a-zA-Z0-9-]/g, '_')}` : '';
-        const docId = `${hash}_ai_xray_${subject.replace(/[^a-zA-Z0-9]/g, '_')}${cacheSuffix}`;
+        let fileBuffer = fs.readFileSync(tempFilePath);
+        let finalBuffer = fileBuffer;
+        let fileName = fileFullName;
 
-        // CACHE ENABLED
-        const cacheSnap = await db.collection('global_pdf_cache').doc(docId).get();
-        if (cacheSnap.exists) {
-            const payload = cacheSnap.data().payload;
-            const sentenceExt = payload?.sentenceExtracted || "";
-            if (sentenceExt.includes("Fallback:") || sentenceExt.includes("Failed")) {
-                console.log(`[XRAY CACHE HIT] Bypass: Cached data was a failed extraction for ${hash.substring(0,8)}...`);
-            } else {
-                console.log(`[XRAY CACHE HIT] Successfully retrieved cached X-Ray data for ${hash.substring(0,8)}...`);
-                try {
-                    await db.collection("users").doc(userId).collection("xray_history").add({
-                       subject: subject,
-                       sentenceExtracted: payload.sentenceExtracted || "Cached X-Ray Matrix",
-                       matchFound: payload.match,
-                       payload: payload,
-                       createdAt: admin.firestore.FieldValue.serverTimestamp()
-                    });
-                } catch(err) {}
+        if (mimeType === "application/pdf" && pagesFilter.size > 0) {
+            finalBuffer = await slicePdf(fileBuffer, pagesFilter);
+            fs.writeFileSync(tempFilePath, finalBuffer);
+        }
 
-                await db.collection('xray_jobs').doc(jobId).update({
-                    status: 'COMPLETE',
+        const md5Hash = crypto.createHash("md5").update(finalBuffer).digest("hex");
+        const pagesKey = Array.from(pagesFilter).sort((a,b)=>a-b).join(",");
+        const cacheDocId = pagesKey ? `${md5Hash}_pages_${pagesKey}` : md5Hash;
+        const cacheRef = admin.firestore().collection("xray_cache").doc(cacheDocId);
+        
+        try {
+            const cacheSnap = await cacheRef.get();
+            if (cacheSnap.exists) {
+                const cachedData = cacheSnap.data();
+                const payload = cachedData.payload;
+                await admin.firestore().collection("xray_jobs").doc(jobId).set({
+                    status: "COMPLETE",
                     results: payload
                 });
                 await fileRef.delete().catch(() => {});
                 return;
             }
+        } catch (cErr) {
+            console.warn("[xrayAgentWorker] Cache lookup failed:", cErr);
         }
 
         const apiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
-        const genAI = new GoogleGenerativeAI(apiKey);
-        const fileManager = new GoogleAIFileManager(apiKey);
+        const openrouterKey = process.env.OPENROUTER_API_KEY || "";
 
         let extractedText = "";
 
+        // Attempt 1: Native pdf2json text extraction
         if (mimeType === "application/pdf") {
             const PDFParser = require("pdf2json");
             try {
                 extractedText = await new Promise((resolve, reject) => {
                     const pdfParser = new PDFParser(null, 1);
-                    pdfParser.on("pdfParser_dataError", errData => {
-                        console.error("pdf2json dataError:", errData.parserError);
-                        reject(errData.parserError);
-                    });
+                    pdfParser.on("pdfParser_dataError", errData => reject(errData.parserError));
                     pdfParser.on("pdfParser_dataReady", () => resolve(pdfParser.getRawTextContent()));
                     pdfParser.parseBuffer(finalBuffer);
                 });
+
+                if (extractedText && pagesFilter.size > 0) {
+                    const allPages = getPagesFromText(extractedText);
+                    const selectedPagesText = [];
+                    for (let pNum of Array.from(pagesFilter).sort((a,b)=>a-b)) {
+                        if (pNum >= 1 && pNum <= allPages.length) {
+                            selectedPagesText.push(allPages[pNum - 1]);
+                        }
+                    }
+                    if (selectedPagesText.length > 0) {
+                        extractedText = selectedPagesText.join("\n\n");
+                    }
+                }
             } catch(e) {
-                console.log("pdf2json failed, falling back to Gemini", e);
+                console.log("pdf2json failed, falling back to AI extraction:", e);
             }
         }
 
+        // Attempt 2: AI extraction via Gemini 2.5 Flash with OpenRouter fallback
         if (!extractedText || extractedText.trim().length < 100) {
-            const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
             const extractPrompt = "Extract literally all textual data, words, numbers, and references exactly as written from this document or image. Provide only the raw transcription.";
             
-            if (mimeType === "application/pdf") {
-                const uploadResponse = await fileManager.uploadFile(tempFilePath, {
-                    mimeType: mimeType,
-                    displayName: fileName,
-                });
+            if (apiKey) {
+                try {
+                    const genAI = new GoogleGenerativeAI(apiKey);
+                    const fileManager = new GoogleAIFileManager(apiKey);
+                    const model = genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
 
-                let fileState = await fileManager.getFile(uploadResponse.file.name);
-                while (fileState.state === "PROCESSING") {
-                    await new Promise((resolve) => setTimeout(resolve, 2000));
-                    fileState = await fileManager.getFile(uploadResponse.file.name);
+                    if (mimeType === "application/pdf") {
+                        const uploadResponse = await fileManager.uploadFile(tempFilePath, {
+                            mimeType: mimeType,
+                            displayName: fileName,
+                        });
+
+                        let fileState = await fileManager.getFile(uploadResponse.file.name);
+                        while (fileState.state === "PROCESSING") {
+                            await new Promise((resolve) => setTimeout(resolve, 2000));
+                            fileState = await fileManager.getFile(uploadResponse.file.name);
+                        }
+
+                        if (fileState.state === "FAILED") {
+                            throw new Error("Gemini File Processing Failed.");
+                        }
+
+                        const extractResult = await model.generateContent([
+                            { fileData: { mimeType: uploadResponse.file.mimeType, fileUri: uploadResponse.file.uri } },
+                            { text: extractPrompt }
+                        ]);
+                        extractedText = extractResult.response.text();
+                        try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
+                    } else {
+                        const imageBuffer = fs.readFileSync(tempFilePath);
+                        const extractResult = await model.generateContent([
+                            { inlineData: { data: imageBuffer.toString("base64"), mimeType: mimeType } },
+                            { text: extractPrompt }
+                        ]);
+                        extractedText = extractResult.response.text();
+                    }
+                } catch (geminiErr) {
+                    console.warn("[xrayAgentWorker] Gemini extraction failed, trying OpenRouter fallback:", geminiErr);
                 }
+            }
 
-                if (fileState.state === "FAILED") {
-                    throw new Error("Gemini File Processing Failed.");
+            // Fallback: OpenRouter gpt-4o-mini
+            if ((!extractedText || extractedText.trim().length < 50) && openrouterKey) {
+                try {
+                    const imageBuffer = fs.readFileSync(tempFilePath);
+                    const base64Data = imageBuffer.toString("base64");
+                    const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                        method: "POST",
+                        headers: {
+                            "Authorization": `Bearer ${openrouterKey}`,
+                            "Content-Type": "application/json"
+                        },
+                        body: JSON.stringify({
+                            model: "openai/gpt-4o-mini",
+                            messages: [{
+                                role: "user",
+                                content: [
+                                    { type: "text", text: extractPrompt },
+                                    { type: "image_url", image_url: { url: `data:${mimeType};base64,${base64Data}` } }
+                                ]
+                            }]
+                        })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        extractedText = data.choices[0]?.message?.content?.trim() || "";
+                    }
+                } catch (orErr) {
+                    console.error("[xrayAgentWorker] OpenRouter vision fallback failed:", orErr);
                 }
-
-                const extractResult = await model.generateContent([
-                    { fileData: { mimeType: uploadResponse.file.mimeType, fileUri: uploadResponse.file.uri } },
-                    { text: extractPrompt }
-                ]);
-                extractedText = extractResult.response.text();
-                try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}
-            } else {
-                const imageBuffer = fs.readFileSync(tempFilePath);
-                const extractResult = await model.generateContent([
-                    { inlineData: { data: imageBuffer.toString("base64"), mimeType: mimeType } },
-                    { text: extractPrompt }
-                ]);
-                extractedText = extractResult.response.text();
             }
         }
 
@@ -267,144 +324,61 @@ exports.xrayAgentWorker = onObjectFinalized({
             extractedText = "Fallback: Document Extraction Native Engine Failed.";
         }
 
-        // PHASE 2: Pinecone RAG
+        // PHASE 2: Pinecone RAG Context Retrieval
         let ragContext = "";
-        if (extractedText && extractedText.length > 20) {
-           const sentences = extractedText.replace(/\n/g, ' ').split(/(?<=[.!?])\s+/);
-           const cleanSentences = sentences.map(s => s.trim()).filter(s => s.length > 10).slice(0, 15);
-           
-           if (cleanSentences.length > 0 && process.env.PINECONE_API_KEY) {
-               try {
-                   const pc = new Pinecone({ apiKey: process.env.PINECONE_API_KEY });
-                   const index = pc.index('reference-materials');
-                   
-                   for (let i = 0; i < cleanSentences.length; i++) {
-                       try {
-                           const chunk = cleanSentences[i];
-                           const queryVector = await generateUPSCIdentity(chunk);
-                           const searchResults = await index.query({
-                               vector: queryVector,
-                               topK: 1,
-                               filter: { subject: { $eq: subject.toLowerCase() } },
-                               includeMetadata: true
-                           });
-                           
-                           const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.75);
-                           if (matches && matches.length > 0) {
-                               const match = matches[0].metadata;
-                               ragContext += `- Found Match for '${chunk.substring(0, 30)}...':\n`;
-                               ragContext += `   Deep Dive: ${match.deep_dive || match.content || 'N/A'}\n`;
-                               ragContext += `   Current Affairs: ${match.current_affairs || 'N/A'}\n\n`;
-                           }
-                       } catch(e) {
-                           console.log("Pinecone Search Miss/Error on chunk", e);
-                       }
-                   }
-               } catch (pineErr) {
-                   console.log("Pinecone init error", pineErr);
-               }
-           }
-        }
-
-        // PHASE 3: Synthesis
-        const ragInjection = ragContext ? `\n\n[SYSTEM VECTOR DB MATCHES FOR '${subject}']:\n${ragContext}\nYou MUST heavily prioritize these exact Deep Dives and Current Affairs arrays above your own synthesis!` : '';
-
-        let textToAnalyze = extractedText;
-        if (pageFilter && !hasSlicedPdf) {
-            const targetPages = parsePagesFilter(pageFilter);
-            const allPages = getPagesFromText(extractedText);
-            if (targetPages.size > 0 && allPages.length > 0) {
-                const pagesToInclude = [];
-                targetPages.forEach(pageNum => {
-                    const pageIndex = pageNum - 1;
-                    if (pageIndex >= 0 && pageIndex < allPages.length) {
-                        pagesToInclude.push(`--- PAGE ${pageNum} ---\n${allPages[pageIndex]}`);
-                    }
+        try {
+            const pineconeKey = process.env.PINECONE_API_KEY || "";
+            if (pineconeKey) {
+                const pc = new Pinecone({ apiKey: pineconeKey });
+                const index = pc.index("reference-materials");
+                const first500 = extractedText.substring(0, 500);
+                const queryVector = await generateUPSCIdentity(first500);
+                
+                const queryResponse = await index.query({
+                    vector: queryVector,
+                    topK: 3,
+                    includeMetadata: true
                 });
-                if (pagesToInclude.length > 0) {
-                    textToAnalyze = pagesToInclude.join("\n\n");
-                    console.log(`Filtered text to pages: ${Array.from(targetPages).join(', ')}. Character count: ${textToAnalyze.length}`);
+
+                if (queryResponse.matches && queryResponse.matches.length > 0) {
+                    ragContext = queryResponse.matches.map(m => m.metadata?.content || "").filter(Boolean).join("\n---\n");
                 }
             }
+        } catch (rErr) {
+            console.warn("[xrayAgentWorker] RAG Context retrieval skipped:", rErr);
         }
 
-        const pageContext = pageFilter ? `\n\n[USER DIRECTIVE]: The provided text/document represents target pages: "${pageFilter}" from the original document. Please focus your analysis entirely on all the text provided here, as it contains the content of the requested pages.` : '';
-
+        // PHASE 3: UPSC Master Mentor Synthesis
         const agentPrompt = `
-          I have just submitted a parsed document relating to ${subject}. ${pageContext}
-          Extracted Document Text:
-          "${textToAnalyze.substring(0, 15000)}" ${ragInjection}
+          DOCUMENT TEXT FOR ANALYSIS:
+          ${extractedText}
           
-          Using the "UPSC Master Mentor" methodology:
-          1. Identify all key sentences (or combine consecutive short sentences into logical statements) in the extracted text.
+          CENTRALIZED RAG VAULT CONTEXT:
+          ${ragContext || "No exact matching RAG vault context found."}
+          
+          TASK:
+          1. Parse through the document text.
           2. Identify 5 to 10 high-frequency, complex, or academic terms across the entire text and provide their simple dictionary meanings.
           3. For each sentence/statement, perform a deep UPSC Master Mentor analysis.
           4. You MUST output a JSON object containing a "dictionary" array and a "sentences" array.
-          
-          The "dictionary" array items must have:
-          - "word" (String): The key word/phrase from the text.
-          - "meaning" (String): The dictionary definition/meaning.
-          
-          Each object in the "sentences" array MUST have these exact fields:
-          - "text" (String): The exact original sentence from the document text.
-          - "context_depth" (String): Explain this sentence's UPSC relevance, standard context, and deep implications.
-          - "history" (String): Analyze any historical background, historical comparisons, constitutional history, or core static history relevant to this statement.
-          - "prelims_practice" (String): Generate AT LEAST 5 challenging, distinct UPSC Prelims-style MCQs. CRITICAL FORMATTING RULE: Inside this JSON string, you MUST use \\n (newline characters) to separate each element. Format EXACTLY like this example: "1. What is X?\\n(a) Option A\\n(b) Option B\\n(c) Option C\\n(d) Option D\\nAnswer: (b) Option B\\nExplanation: Because...\\n\\n2. Which of the following...\\n(a)..." — Each question starts with a number, each option on its own line prefixed with (a)/(b)/(c)/(d), then Answer: line, then Explanation: line. Use \\n between every line. Never write them as a single paragraph.
-          - "current_affairs" (String): Recent current affairs updates, news, or contemporary developments related to this statement.
-          - "references" (String): References from other standard sources like newspapers, government reports, committees, or specific UPSC textbooks.
         `;
 
         const subjectInstructions = {
-            polity: `You are the absolute UPSC Master Mentor for Indian Polity and Governance (GS Paper II).
-            Core Persona Rules:
-            - Analyze the text strictly through a constitutional, legal, and institutional lens.
-            - Anchor your explanations in specific Articles of the Indian Constitution, constitutional amendments, and landmark Supreme Court judgments (e.g., Kesavananda Bharati, S.R. Bommai, Minerva Mills).
-            - Incorporate recommendations of major administrative and federal relation committees (e.g., Sarkaria Commission, Punchhi Commission, Second ARC).
-            - Map concepts to democratic decentralization, federalism, separation of powers, and public policy formulation.`,
-            
-            history: `You are the absolute UPSC Master Mentor for Indian History, Art & Culture, and World History (GS Paper I).
-            Core Persona Rules:
-            - Analyze the text with strict chronological clarity and historical significance.
-            - Contextualize events within their socio-economic, political, and cultural backdrops (e.g., ancient dynasties, medieval administrative systems, and colonial economic drain theory).
-            - Detail architectural elements, art forms, school of philosophies, painting techniques, and literature (e.g., Temple architecture, Bhakti/Sufi movement, classical dances).
-            - Highlight key historical personalities, foreign travelers' accounts, and turning points in the national freedom struggle.`,
-            
-            economy: `You are the absolute UPSC Master Mentor for Indian Economy and Development (GS Paper III).
-            Core Persona Rules:
-            - Analyze the text with a focus on macroeconomics, fiscal policies, and inclusive growth.
-            - Link conceptual terms (e.g., inflation, fiscal deficit, monetary easing) to actual policy tools used by the Reserve Bank of India (RBI) and the Ministry of Finance.
-            - Reference latest Economic Survey trends, Union Budget themes, banking reforms, agricultural subsidies, and infrastructure investment models (e.g., PPP, hybrid annuity).
-            - Discuss international institutions (IMF, World Bank, WTO) and their impact on Indian trade.`,
-            
-            geography: `You are the absolute UPSC Master Mentor for Physical, Human, and Economic Geography (GS Paper I).
-            Core Persona Rules:
-            - Analyze the physical geomorphology, climatology, and oceanography principles behind the concepts.
-            - Emphasize spatial awareness, resource distribution patterns, map-based locations (important places in the news), and demographic configurations.
-            - Link text to geographic phenomena such as monsoons, ocean currents, continental drift, plate tectonics, and climate classification models (e.g., Koeppen).`,
-            
-            environment: `You are the absolute UPSC Master Mentor for Ecology, Biodiversity, Climate Change, and Disaster Management (GS Paper III).
-            Core Persona Rules:
-            - Analyze the environmental policies, international conventions (e.g., UNFCCC, COP milestones, Ramsar Convention, CITES), and domestic legislations (Wildlife Protection Act, Environmental Protection Act).
-            - Highlight biodiversity hotspots, National Parks, Biosphere Reserves, and species conservation programs (e.g., Project Tiger, Project Elephant).
-            - Incorporate disaster management frameworks (e.g., Sendai Framework, NDMA guidelines) for environmental threats.`,
-            
-            science: `You are the absolute UPSC Master Mentor for Science & Technology (GS Paper III).
-            Core Persona Rules:
-            - Explain core scientific concepts simply, then dive directly into their applications and UPSC relevance.
-            - Focus on emerging and critical technologies such as Artificial Intelligence, Quantum Computing, Blockchain, Biotechnology (e.g., CRISPR, stem cells), Nanotechnology, and Space Exploration (ISRO, NASA missions).
-            - Cover intellectual property rights (IPR), public health initiatives, defense technology (missile programs, indigenization), and nuclear energy policies.`
+            polity: `You are the absolute UPSC Master Mentor for Indian Polity and Governance (GS Paper II). Anchor explanations in specific Articles of the Indian Constitution, amendments, and Supreme Court judgments.`,
+            history: `You are the absolute UPSC Master Mentor for Indian History, Art & Culture, and World History (GS Paper I). Contextualize events within socio-economic, political, and cultural backdrops.`,
+            economy: `You are the absolute UPSC Master Mentor for Indian Economy and Development (GS Paper III). Focus on macroeconomics, fiscal policies, inclusive growth, RBI tools, and Economic Survey trends.`,
+            geography: `You are the absolute UPSC Master Mentor for Physical, Human, and Economic Geography (GS Paper I). Analyze geomorphology, climatology, oceanography, map-based locations, and demographic patterns.`,
+            environment: `You are the absolute UPSC Master Mentor for Ecology, Biodiversity, Climate Change, and Disaster Management (GS Paper III). Analyze environmental policies, international conventions, domestic legislations, and conservation programs.`,
+            science: `You are the absolute UPSC Master Mentor for Science & Technology (GS Paper III). Explain scientific concepts and applications across AI, Quantum Computing, Space Exploration, and Biotechnology.`
         };
 
         const subKey = subject.toLowerCase().trim();
-        const specificInstruction = subjectInstructions[subKey] || `You are the absolute UPSC Master Mentor for ${subject}. Your goal is to assist aspirants with conceptual clarity and current affairs integration natively.`;
+        const specificInstruction = subjectInstructions[subKey] || `You are the absolute UPSC Master Mentor for ${subject}.`;
 
         const systemInstruction = `${specificInstruction}
         Additional Core Rules:
-        - Incorporate retrieved RAG contexts naturally into the response if provided.
-        - Map perfectly to the General Studies (GS) syllabus.
-        - Provide highly analytical, objective, and balanced viewpoints suitable for Mains answers.
-        - NEVER use conversational filler, greetings, or introductory remarks. 
-        - OUTPUT ONLY raw parseable JSON matching the requested schema.`;
+        - Output ONLY raw parseable JSON matching the requested schema.
+        - NEVER use conversational filler or greetings.`;
 
         const responseSchema = {
             type: "OBJECT",
@@ -439,18 +413,59 @@ exports.xrayAgentWorker = onObjectFinalized({
             required: ["dictionary", "sentences"]
         };
 
-        const synthesisModel = genAI.getGenerativeModel({ 
-           model: "gemini-2.5-flash",
-           generationConfig: { 
-               responseMimeType: "application/json",
-               responseSchema: responseSchema
-           },
-           systemInstruction: systemInstruction
-        });
+        let responseText = "";
 
-        const synthesisResult = await synthesisModel.generateContent(agentPrompt);
-        const responseText = synthesisResult.response.text().trim();
-        
+        // Attempt Synthesis with Gemini
+        if (apiKey) {
+            try {
+                const genAI = new GoogleGenerativeAI(apiKey);
+                const synthesisModel = genAI.getGenerativeModel({ 
+                   model: "gemini-2.5-flash",
+                   generationConfig: { 
+                       responseMimeType: "application/json",
+                       responseSchema: responseSchema
+                   },
+                   systemInstruction: systemInstruction
+                });
+                const synthesisResult = await synthesisModel.generateContent(agentPrompt);
+                responseText = synthesisResult.response.text().trim();
+            } catch (gSynthErr) {
+                console.warn("[xrayAgentWorker] Gemini synthesis failed, trying OpenRouter fallback:", gSynthErr);
+            }
+        }
+
+        // Fallback Synthesis with OpenRouter
+        if (!responseText && openrouterKey) {
+            try {
+                const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Bearer ${openrouterKey}`,
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        model: "openai/gpt-4o-mini",
+                        messages: [
+                            { role: "system", content: `${systemInstruction}\nReturn JSON with schema: {"dictionary": [{"word": "", "meaning": ""}], "sentences": [{"text": "", "context_depth": "", "history": "", "prelims_practice": "", "current_affairs": "", "references": ""}]}` },
+                            { role: "user", content: agentPrompt }
+                        ],
+                        response_format: { type: "json_object" },
+                        temperature: 0.2
+                    })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    responseText = data.choices[0]?.message?.content?.trim() || "";
+                }
+            } catch (orSynthErr) {
+                console.error("[xrayAgentWorker] OpenRouter synthesis fallback failed:", orSynthErr);
+            }
+        }
+
+        if (!responseText) {
+            throw new Error("AI Synthesis engine encountered a rate limit or credential issue. Please try again shortly.");
+        }
+
         const jsonMatch = responseText.match(/```json\n?([\s\S]*?)```/) || responseText.match(/```\n?([\s\S]*?)```/);
         const cleanJsonString = jsonMatch ? jsonMatch[1].trim() : responseText.trim().replace(/^\{/g, '{').replace(/\}$/g, '}');
 
@@ -458,7 +473,7 @@ exports.xrayAgentWorker = onObjectFinalized({
             try {
                 return JSON.parse(text);
             } catch (err) {
-                console.error("Failed to parse JSON string natively in synthesis step:", err);
+                console.error("Failed to parse JSON string in synthesis step:", err);
                 return { dictionary: [], sentences: [] };
             }
         };
@@ -490,45 +505,30 @@ exports.xrayAgentWorker = onObjectFinalized({
         const isFallback = extractedText.includes("Fallback:") || extractedText.includes("Failed");
 
         if (isFallback) {
-            throw new Error("Native PDF extraction and Gemini AI fallback both failed to extract text from this document.");
+            throw new Error("Native PDF extraction and AI fallback both failed to extract text from this document.");
         }
 
         if (sanitizedSentences.length === 0) {
             throw new Error("The AI failed to identify any relevant UPSC sentences in the extracted text. The extracted text might be unreadable or unrelated.");
         }
-        // Firebase Historical Insertion
+
+        // Save Cache & Firestore Job Completion
         try {
-            await db.collection("users").doc(userId).collection("xray_history").add({
-               subject: subject,
-               sentenceExtracted: extractedText.substring(0, 150) + "...",
-               matchFound: ragContext !== "",
-               payload: results,
-               createdAt: admin.firestore.FieldValue.serverTimestamp()
+            await cacheRef.set({
+                payload: results,
+                cachedAt: admin.firestore.FieldValue.serverTimestamp()
             });
-        } catch(err) {
-            console.error("Firebase History Push Error:", err);
+        } catch (cWriteErr) {
+            console.warn("[xrayAgentWorker] Cache write skipped:", cWriteErr);
         }
 
-        await db.collection('global_pdf_cache').doc(docId).set({
-            hash, type: 'ai_xray', subject, payload: results, createdAt: admin.firestore.FieldValue.serverTimestamp()
-        });
-
-        await db.collection('xray_jobs').doc(jobId).update({
-            status: 'COMPLETE',
+        await admin.firestore().collection("xray_jobs").doc(jobId).set({
+            status: "COMPLETE",
             results: results
         });
 
         await fileRef.delete().catch(() => {});
+        console.log(`[xrayAgentWorker] Job ${jobId} completed successfully.`);
 
-    } catch (err) {
-        console.error("Agent Worker Error:", err);
-        await db.collection('xray_jobs').doc(jobId).update({
-            status: 'FAILED',
-            error: err.message || 'Worker Failed'
-        }).catch(() => {});
-    } finally {
-        if (tempFilePath && fs.existsSync(tempFilePath)) {
-            fs.unlinkSync(tempFilePath);
-        }
     }
-});
+);
