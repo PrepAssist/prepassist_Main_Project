@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getExtractorApiUrl } from '@/lib/extractor-url';
 
-export const maxDuration = 60; 
+export const maxDuration = 120; 
 
 export async function POST(req: Request) {
   try {
@@ -11,26 +11,31 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "No answer provided" }, { status: 400 });
     }
 
+    const authHeader = req.headers.get("Authorization") || "Bearer development";
     const apiUrl = getExtractorApiUrl();
-    const response = await fetch(`${apiUrl}/evaluate`, {
+    
+    const response = await fetch(`${apiUrl}/api/evaluate`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": req.headers.get("Authorization") || ""
+        "Authorization": authHeader.startsWith("Bearer ") ? authHeader : `Bearer ${authHeader}`
       },
       body: JSON.stringify(body)
     });
 
+    const responseData = await response.json();
+
     if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`Evaluate API failed: ${response.statusText} - ${errText}`);
+        return NextResponse.json(
+          { error: responseData.detail || responseData.error || response.statusText },
+          { status: response.status }
+        );
     }
 
-    const data = await response.json();
-    return NextResponse.json(data);
+    return NextResponse.json(responseData);
 
   } catch (error: any) {
-    console.error("Evaluation Error:", error);
-    return NextResponse.json({ error: "Failed to evaluate the answer accurately." }, { status: 500 });
+    console.error("Evaluation Route Error:", error);
+    return NextResponse.json({ error: error.message || "Failed to evaluate the answer accurately." }, { status: 500 });
   }
 }
