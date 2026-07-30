@@ -101,9 +101,10 @@ export default function CreditLedgerModal({ isOpen, onClose, userId, currentBala
                            const displayAmount = Math.abs(record.cost).toFixed(1);
                            let dateObj = new Date();
                            if (record.createdAt) {
-                               if (record.createdAt.toDate) dateObj = record.createdAt.toDate();
-                               else if (record.createdAt.seconds) dateObj = new Date(record.createdAt.seconds * 1000);
-                               else dateObj = new Date(record.createdAt);
+                              const createdAny = record.createdAt as any;
+                              if (typeof createdAny.toDate === 'function') dateObj = createdAny.toDate();
+                              else if (createdAny.seconds) dateObj = new Date(createdAny.seconds * 1000);
+                              else dateObj = new Date(record.createdAt as any);
                            }
 
                            return (

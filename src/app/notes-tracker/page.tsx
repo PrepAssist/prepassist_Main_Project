@@ -85,7 +85,7 @@ const parseBoldText = (text: string) => {
    );
 };
 
-export const formatCleanSource = (source?: string) => {
+const formatCleanSource = (source?: string) => {
    if (!source) return "";
    return source.replace(/\s*\(\d+% MATCH\)/i, '')
                 .replace(/\[Global News\]\s*/i, '')
@@ -96,7 +96,7 @@ export const formatCleanSource = (source?: string) => {
                 .trim();
 };
 
-export const formatUpdateTitle = (title: string, source?: string) => {
+const formatUpdateTitle = (title: string, source?: string) => {
    if (!title) return "Untitled";
    const cleanTitle = title.replace(/\[Global Vault\]\s*/i, '');
    const cleanSource = formatCleanSource(source);
@@ -112,7 +112,7 @@ export const formatUpdateTitle = (title: string, source?: string) => {
    }
 };
 
-export const formatNoteTitle = (title: string) => {
+const formatNoteTitle = (title: string) => {
    if (!title) return "Untitled";
    
    let cleanTitle = title;

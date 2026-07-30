@@ -33,7 +33,7 @@ export const handleMobileRedirect = (
 
     // Fallback after timeout if page remains visible (app didn't open)
     setTimeout(() => {
-      if (document.hidden || document.webkitHidden) {
+      if (document.hidden || (document as any).webkitHidden) {
         // Page went to background, app successfully opened
         return;
       }
