@@ -357,19 +357,33 @@ exports.xrayAgentWorker = onObjectFinalized(
           ${ragContext || "No exact matching RAG vault context found."}
           
           TASK:
-          1. Parse through the document text.
+          1. Parse through the document text carefully.
           2. Identify 5 to 10 high-frequency, complex, or academic terms across the entire text and provide their simple dictionary meanings.
-          3. For each sentence/statement, perform a deep UPSC Master Mentor analysis.
-          4. You MUST output a JSON object containing a "dictionary" array and a "sentences" array.
+          3. For EACH sentence/statement in the document text, perform a deep, comprehensive UPSC Master Mentor analysis.
+          4. CRITICAL QUALITY REQUIREMENTS FOR EACH SENTENCE:
+             - "context_depth": Write a comprehensive, multi-paragraph (at least 3-4 detailed sentences) UPSC analysis explaining core conceptual depth, constitutional/policy implications, administrative relevance, and analytical breakdown. NEVER output single-word answers like "High" or short summaries.
+             - "history": Write 3-4 detailed sentences tracing historical evolution, background, key committee recommendations, turning points, or historical comparisons relevant to this topic.
+             - "current_affairs": Write 3-4 detailed sentences providing contemporary events, news developments, government schemes, or recent metrics over the past 12-24 months.
+             - "references": List 2-3 specific standard UPSC reference books, reports, or commissions (e.g. Laxmikanth, NCERT Class XI Indian Economic Development, Economic Survey, ARC Reports).
+             - "prelims_practice": Generate AT LEAST 3 to 5 challenging UPSC Prelims MCQs. Format each MCQ EXACTLY like this with newlines:
+               1. What is the main objective of X?
+               (a) Option A
+               (b) Option B
+               (c) Option C
+               (d) Option D
+               Answer: (b) Option B
+               Explanation: Detailed explanation of why B is correct...
+
+          5. You MUST output a JSON object containing a "dictionary" array and a "sentences" array.
         `;
 
         const subjectInstructions = {
-            polity: `You are the absolute UPSC Master Mentor for Indian Polity and Governance (GS Paper II). Anchor explanations in specific Articles of the Indian Constitution, amendments, and Supreme Court judgments.`,
-            history: `You are the absolute UPSC Master Mentor for Indian History, Art & Culture, and World History (GS Paper I). Contextualize events within socio-economic, political, and cultural backdrops.`,
-            economy: `You are the absolute UPSC Master Mentor for Indian Economy and Development (GS Paper III). Focus on macroeconomics, fiscal policies, inclusive growth, RBI tools, and Economic Survey trends.`,
-            geography: `You are the absolute UPSC Master Mentor for Physical, Human, and Economic Geography (GS Paper I). Analyze geomorphology, climatology, oceanography, map-based locations, and demographic patterns.`,
-            environment: `You are the absolute UPSC Master Mentor for Ecology, Biodiversity, Climate Change, and Disaster Management (GS Paper III). Analyze environmental policies, international conventions, domestic legislations, and conservation programs.`,
-            science: `You are the absolute UPSC Master Mentor for Science & Technology (GS Paper III). Explain scientific concepts and applications across AI, Quantum Computing, Space Exploration, and Biotechnology.`
+            polity: `You are the absolute UPSC Master Mentor for Indian Polity and Governance (GS Paper II). Provide exhaustive, highly detailed analytical breakdowns. Anchor explanations in specific Articles of the Indian Constitution, amendments, landmark Supreme Court judgments (e.g., Kesavananda Bharati, S.R. Bommai), and committee recommendations (Sarkaria, Punchhi, 2nd ARC).`,
+            history: `You are the absolute UPSC Master Mentor for Indian History, Art & Culture, and World History (GS Paper I). Provide exhaustive, multi-sentence historical contextualization across socio-economic, political, and cultural backdrops.`,
+            economy: `You are the absolute UPSC Master Mentor for Indian Economy and Development (GS Paper III). Provide exhaustive, multi-sentence macroeconomic analysis linking concepts to RBI monetary policy tools, Union Budget themes, Economic Survey data, and industrial policy resolutions.`,
+            geography: `You are the absolute UPSC Master Mentor for Physical, Human, and Economic Geography (GS Paper I). Provide exhaustive, multi-sentence explanations covering geomorphology, climatology, oceanography, spatial distribution, and demographic patterns.`,
+            environment: `You are the absolute UPSC Master Mentor for Ecology, Biodiversity, Climate Change, and Disaster Management (GS Paper III). Provide detailed multi-sentence breakdowns covering environmental laws, UNFCCC COP conventions, Ramsar sites, and NDMA guidelines.`,
+            science: `You are the absolute UPSC Master Mentor for Science & Technology (GS Paper III). Provide detailed multi-sentence explanations covering core scientific principles and real-world applications across AI, Quantum Computing, ISRO space missions, and Biotechnology.`
         };
 
         const subKey = subject.toLowerCase().trim();
@@ -377,6 +391,7 @@ exports.xrayAgentWorker = onObjectFinalized(
 
         const systemInstruction = `${specificInstruction}
         Additional Core Rules:
+        - NEVER return truncated, single-word, or superficial responses (e.g., NEVER write "High" for context_depth). Every field must contain thorough, academic UPSC analysis.
         - Output ONLY raw parseable JSON matching the requested schema.
         - NEVER use conversational filler or greetings.`;
 
