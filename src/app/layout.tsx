@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import DashboardLayout from "@/components/DashboardLayout";
 import AuthGuard from "@/components/AuthGuard";
 import Script from "next/script";
+import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -45,6 +46,7 @@ export default function RootLayout({
             {children}
           </DashboardLayout>
         </AuthGuard>
+        <Analytics />
       </body>
     </html>
   );
