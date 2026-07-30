@@ -2,7 +2,10 @@ import { getAuth } from "firebase/auth";
 import { app } from "./firebase";
 
 export function getApiUrl(path: string) {
-    let base = (process.env.NEXT_PUBLIC_API_URL || "").trim();
+    let base = (process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || "").trim();
+    if (!base) {
+        base = "https://prepassist-extractor-848376794933.europe-west1.run.app";
+    }
     base = base.replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://");
     base = base.replace(/\/+$/, "");
     let cleanPath = path.replace(/^\/+/, "");
