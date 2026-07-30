@@ -687,7 +687,33 @@ export default function CurrentAffairsAdmin() {
                            <div key={i} className="bg-[#020617]/50 rounded-2xl p-6 border border-white/5 shadow-inner">
                               <h4 className="font-black text-lg mb-2">{affair.title}</h4>
                               <div className="flex gap-2 mb-4">{affair.tags?.map(t => <span key={t} className="text-[10px] uppercase font-bold tracking-widest bg-white/10 text-white/60 px-2 py-1 rounded-md">{t}</span>)}</div>
-                              <p className="text-white/70 text-sm leading-relaxed whitespace-pre-wrap">{affair.content}</p>
+                               <div className="text-white/70 text-sm leading-relaxed">
+                                  {affair.content?.split('\n').map((line, idx) => {
+                                     const trimmed = line.trim();
+                                     if (trimmed.startsWith('### ')) return <h5 key={idx} className="text-sm font-bold text-sky-400 mt-4 mb-1">{trimmed.replace('### ', '')}</h5>;
+                                     if (trimmed.startsWith('## ')) return <h4 key={idx} className="text-base font-bold text-sky-300 mt-4 mb-1">{trimmed.replace('## ', '')}</h4>;
+                                     if (trimmed.startsWith('# ')) return <h3 key={idx} className="text-lg font-bold text-sky-200 mt-4 mb-2">{trimmed.replace('# ', '')}</h3>;
+                                     if (trimmed.length === 0) return <div key={idx} className="h-1" />;
+                                     const isBullet = trimmed.startsWith('* ') || trimmed.startsWith('- ');
+                                     const cleanLine = isBullet ? trimmed.substring(2) : line;
+                                     const parts = cleanLine.split(/(\*\*.*?\*\*)/g);
+                                     const lineContent = parts.map((p, j) => {
+                                        if (p.startsWith('**') && p.endsWith('**')) {
+                                           return <strong key={j} className="font-bold text-white">{p.slice(2, -2)}</strong>;
+                                        }
+                                        return p;
+                                     });
+                                     if (isBullet) {
+                                        return (
+                                           <div key={idx} className="flex items-start gap-2 pl-2 my-1 text-white/80">
+                                              <span className="text-sky-400 font-bold">•</span>
+                                              <div>{lineContent}</div>
+                                           </div>
+                                        );
+                                     }
+                                     return <p key={idx} className="mb-2 text-white/80">{lineContent}</p>;
+                                  })}
+                               </div>
                            </div>
                         ))}
                      </div>
