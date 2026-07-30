@@ -2,7 +2,7 @@
 
 import { useState, use, useEffect, useRef, useMemo } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
-import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen, TrendingUp, Globe, Leaf, Cpu } from "lucide-react";
+import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen, TrendingUp, Globe, Leaf, Cpu, HelpCircle } from "lucide-react";
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
 import { cacheManager } from "@/lib/cacheManager";
@@ -327,6 +327,125 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   };
 
   // Parse inline markdown: **bold**, *italic*, `code`
+function InteractiveMCQCard({
+  idx,
+  questionText,
+  options,
+  answerText,
+  explanationText,
+  parseInline
+}: {
+  idx: number;
+  questionText: string;
+  options: { letter: string; text: string }[];
+  answerText: string;
+  explanationText: string;
+  parseInline: (t: string) => any;
+}) {
+  const [selectedOption, setSelectedOption] = useState<string | null>(null);
+  const [showAnswer, setShowAnswer] = useState<boolean>(false);
+
+  const correctLetterMatch = answerText.match(/\b([A-D])\b/i) || answerText.match(/[\(\[]?([A-D])[\)\]\.]/i);
+  const correctLetter = correctLetterMatch ? correctLetterMatch[1].toUpperCase() : null;
+
+  const handleSelectOption = (letter: string) => {
+    setSelectedOption(letter);
+    setShowAnswer(true);
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-200">
+      {/* Question Header */}
+      <div className="bg-slate-50 px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
+        <div className="flex gap-3 items-start">
+          <span className="bg-indigo-600 text-white text-xs font-black px-2.5 py-1 rounded-lg flex-shrink-0">
+            Q{idx + 1}
+          </span>
+          <p className="font-bold text-slate-800 text-sm md:text-[15px] leading-relaxed">
+            {parseInline(questionText)}
+          </p>
+        </div>
+      </div>
+
+      {/* Options List */}
+      {options.length > 0 && (
+        <div className="px-6 py-4 bg-white grid grid-cols-1 gap-2.5">
+          {options.map((opt, oi) => {
+            const isSelected = selectedOption === opt.letter;
+            const isCorrect = correctLetter && opt.letter === correctLetter;
+            
+            let btnStyle = "bg-slate-50 hover:bg-indigo-50/50 border-slate-200 text-slate-700 hover:border-indigo-300";
+            let badgeStyle = "bg-slate-200 text-slate-700";
+
+            if (showAnswer) {
+              if (isCorrect) {
+                btnStyle = "bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold ring-2 ring-emerald-200";
+                badgeStyle = "bg-emerald-600 text-white font-bold";
+              } else if (isSelected && !isCorrect) {
+                btnStyle = "bg-rose-50 border-rose-400 text-rose-900 ring-2 ring-rose-200";
+                badgeStyle = "bg-rose-600 text-white font-bold";
+              }
+            } else if (isSelected) {
+              btnStyle = "bg-indigo-50 border-indigo-400 text-indigo-900 ring-2 ring-indigo-200";
+              badgeStyle = "bg-indigo-600 text-white";
+            }
+
+            return (
+              <button
+                key={oi}
+                type="button"
+                onClick={() => handleSelectOption(opt.letter)}
+                className={`w-full text-left flex gap-3 items-start border rounded-xl px-4 py-3 transition-all duration-150 cursor-pointer ${btnStyle}`}
+              >
+                <span className={`text-xs font-black w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${badgeStyle}`}>
+                  {opt.letter}
+                </span>
+                <span className="text-sm md:text-[14.5px] leading-relaxed font-medium pt-0.5">
+                  {parseInline(opt.text)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Show Answer Toggle / Answer & Explanation Box */}
+      {(answerText || explanationText) && (
+        <div className="px-6 py-4 bg-slate-50 border-t border-slate-100">
+          {!showAnswer ? (
+            <button
+              type="button"
+              onClick={() => setShowAnswer(true)}
+              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+            >
+              <HelpCircle className="w-3.5 h-3.5" /> Reveal Correct Answer & Explanation
+            </button>
+          ) : (
+            <div className="space-y-3">
+              {answerText && (
+                <div className="flex items-center gap-2 font-bold text-sm bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl text-emerald-900 shadow-xs">
+                  <span className="bg-emerald-600 text-white text-[10px] uppercase font-black px-1.5 py-0.5 rounded">
+                    Correct Answer
+                  </span>
+                  <span>{parseInline(answerText)}</span>
+                </div>
+              )}
+              {explanationText && (
+                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+                  <p className="text-xs font-black text-slate-400 uppercase tracking-wider mb-1">Explanation</p>
+                  <p className="text-slate-600 text-sm leading-relaxed italic">
+                    {parseInline(explanationText)}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
   const parseInline = (text: string): React.ReactNode[] => {
     const parts: React.ReactNode[] = [];
     // Regex to match **bold**, *italic*, `code`
@@ -345,12 +464,11 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     return parts;
   };
 
-  // Render Prelims MCQs — handles any AI output format robustly and builds premium card-based MCQ layout
+  // Render Prelims MCQs — handles any AI output format robustly and builds interactive MCQ cards
   const renderPrelims = (text: string) => {
     if (!text) return <p className="text-slate-400 italic">No questions generated.</p>;
 
     // Split text into individual question blocks.
-    // Each question starts with a number like "1.", "Q1.", "Question 1:", etc.
     const raw = text.replace(/\r\n/g, '\n');
     const splitter = /(?=(?:^|\n|\s{2,})(?:Q(?:uestion)?[\s.]?\d+[.:)]|\d{1,2}[.):]\s))/gi;
     let blocks = raw.split(splitter).map(s => s.trim()).filter(s => s.length > 15);
@@ -372,7 +490,6 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     return (
       <div className="space-y-6">
         {blocks.map((block, idx) => {
-          // Split block into question/options part and answer/explanation part
           const answerSplitter = /(?=\b(?:Answer|Correct(?:\s+(?:Answer|Option))?|Key)\s*[:\-]\s*)/i;
           const [beforeAns, afterAns] = block.split(answerSplitter);
 
@@ -386,11 +503,10 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
             explanationText = expPart ? expPart.replace(/^(?:Explanation)\s*[:\-]\s*/i, '').trim() : "";
           }
 
-          // Now parse beforeAns into question and options
           const optionSplitter = /(?=\([a-dA-D]\)\s)|(?=(?:^|\n)\s*[a-dA-D][\).]\s)/gm;
           const optionParts = beforeAns.split(optionSplitter).map(s => s.trim()).filter(Boolean);
 
-          let questionText = block; // Fallback
+          let questionText = block;
           const options: { letter: string; text: string }[] = [];
 
           if (optionParts.length > 0) {
@@ -403,7 +519,6 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                   text: match[2].trim()
                 });
               } else {
-                // If it doesn't match standard option letter format, add as-is
                 options.push({
                   letter: "•",
                   text: optStr
@@ -413,60 +528,22 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
           }
 
           return (
-            <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-205">
-              {/* Question Header */}
-              <div className="bg-slate-50 px-5 py-4 border-b border-slate-100">
-                <div className="flex gap-3 items-start">
-                  <span className="bg-indigo-600 text-white text-xs font-black px-2.5 py-1 rounded-lg flex-shrink-0">
-                    Q{idx + 1}
-                  </span>
-                  <p className="font-bold text-slate-800 text-sm md:text-[15px] leading-relaxed">
-                    {parseInline(questionText)}
-                  </p>
-                </div>
-              </div>
-
-              {/* Options List */}
-              {options.length > 0 && (
-                <div className="px-6 py-4 bg-white grid grid-cols-1 gap-2.5">
-                  {options.map((opt, oi) => (
-                    <div key={oi} className="flex gap-3 items-start bg-slate-50 hover:bg-indigo-50/30 border border-slate-100 hover:border-indigo-100 rounded-xl px-4 py-3 transition-colors duration-150">
-                      <span className="text-xs font-black text-indigo-600 bg-indigo-50 border border-indigo-100 w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0">
-                        {opt.letter}
-                      </span>
-                      <span className="text-slate-700 text-sm md:text-[14.5px] leading-relaxed font-medium">
-                        {parseInline(opt.text)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Answer and Explanation */}
-              {(answerText || explanationText) && (
-                <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 space-y-3">
-                  {answerText && (
-                    <div className="flex items-center gap-2 text-green-705 font-bold text-sm bg-green-50/80 border border-green-150 px-4 py-2.5 rounded-xl">
-                      <span className="bg-green-600 text-white text-[10px] uppercase font-black px-1.5 py-0.5 rounded">Key</span>
-                      <span className="text-green-800">{parseInline(answerText)}</span>
-                    </div>
-                  )}
-                  {explanationText && (
-                    <div className="bg-white border border-slate-150 rounded-xl p-4 shadow-sm">
-                      <p className="text-xs font-black text-slate-400 uppercase tracking-wider mb-1">Explanation</p>
-                      <p className="text-slate-600 text-sm leading-relaxed italic">
-                        {parseInline(explanationText)}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            <InteractiveMCQCard
+              key={idx}
+              idx={idx}
+              questionText={questionText}
+              options={options}
+              answerText={answerText}
+              explanationText={explanationText}
+              parseInline={parseInline}
+            />
           );
         })}
       </div>
     );
   };
+
+
 
   // Pre-process MCQ text: inject newlines before question/option/answer patterns
   // so renderReadableText can format them as lists instead of a paragraph blob
