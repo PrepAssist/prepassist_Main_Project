@@ -570,6 +570,42 @@ Persona Rules:
 
                 finalResults = [...parseJsonSafely(aiText1), ...parseJsonSafely(aiText2)];
 
+            } catch (err) {
+                console.warn("[extractQuizWorker] Multimodal Gemini OCR failed, trying OpenRouter fallback:", err);
+                const openrouterKey = process.env.OPENROUTER_API_KEY || "";
+                if (openrouterKey) {
+                    try {
+                        const base64Data = fileBuffer.toString("base64");
+                        const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+                            method: "POST",
+                            headers: {
+                                "Authorization": `Bearer ${openrouterKey}`,
+                                "Content-Type": "application/json"
+                            },
+                            body: JSON.stringify({
+                                model: "openai/gpt-4o-mini",
+                                messages: [{
+                                    role: "user",
+                                    content: [
+                                        { type: "text", text: `${prompt1}\n\n${prompt2}` },
+                                        { type: "image_url", image_url: { url: `data:application/pdf;base64,${base64Data}` } }
+                                    ]
+                                }],
+                                response_format: { type: "json_object" }
+                            })
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            const rawContent = data.choices[0]?.message?.content?.trim() || "";
+                            try {
+                                const parsed = JSON.parse(rawContent.replace(/```json/g, '').replace(/```/g, '').trim());
+                                finalResults = Array.isArray(parsed) ? parsed : (parsed.questions || parsed.results || []);
+                            } catch(pErr) {}
+                        }
+                    } catch (orErr) {
+                        console.error("[extractQuizWorker] OpenRouter fallback failed:", orErr);
+                    }
+                }
             } finally {
                 if (uploadResponse) {
                     try { await fileManager.deleteFile(uploadResponse.file.name); } catch(e) {}

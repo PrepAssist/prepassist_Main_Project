@@ -46,7 +46,7 @@ export default function RootLayout({
             {children}
           </DashboardLayout>
         </AuthGuard>
-        <Analytics />
+        <Analytics endpoint="https://v.vercel-analytics.com/v1/script" />
       </body>
     </html>
   );
