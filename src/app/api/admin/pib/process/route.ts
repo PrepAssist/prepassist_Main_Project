@@ -11,6 +11,13 @@ export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
+const ROUTE_VERSION = 'v4-direct-url-2026-07-31';
+
+// GET handler for health checking which version Vercel is serving
+export async function GET() {
+  return NextResponse.json({ version: ROUTE_VERSION, status: 'ok', timestamp: new Date().toISOString() });
+}
+
 // Robust HTML decoder and entity sanitizer
 function htmlDecode(str: string): string {
   if (!str) return '';
@@ -352,7 +359,7 @@ ${rawContent}`;
       }
     }
 
-    return NextResponse.json({ success: true, processed, errors });
+    return NextResponse.json({ success: true, processed, errors, _version: ROUTE_VERSION });
 
   } catch (error: any) {
     console.error("PIB Process Error:", error);
