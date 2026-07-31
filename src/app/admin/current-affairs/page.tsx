@@ -149,6 +149,7 @@ export default function CurrentAffairsAdmin() {
 
       let successCount = 0;
       let errorCount = 0;
+      let skippedCount = 0;
 
       for (let i = 0; i < selected.length; i++) {
          const release = selected[i];
@@ -176,11 +177,16 @@ export default function CurrentAffairsAdmin() {
 
             if (data.processed && data.processed.length > 0) {
                const p = data.processed[0];
-               setPibLogs(prev => [...prev, `  ✅ SUCCESS: "${p.title}" published & vectorized.`]);
+               const vecNote = p.vectorized ? "published & vectorized" : "published (vector sync skipped)";
+               setPibLogs(prev => [...prev, `  ✅ SUCCESS: "${p.title}" ${vecNote}.`]);
                successCount++;
+            } else if (data.skipped && data.skipped.length > 0) {
+               const s = data.skipped[0];
+               setPibLogs(prev => [...prev, `  ⏭️ SKIPPED: ${s.reason}`]);
+               skippedCount++;
             } else if (data.errors && data.errors.length > 0) {
                const e = data.errors[0];
-               setPibLogs(prev => [...prev, `  ❌ ERROR: ${e.error}`]);
+               setPibLogs(prev => [...prev, `  ❌ ERROR [${e.stage || "unknown"}]: ${e.error}`]);
                errorCount++;
             } else {
                throw new Error("Empty response received from server");
@@ -193,7 +199,7 @@ export default function CurrentAffairsAdmin() {
 
       setPibLogs(prev => [
          ...prev,
-         `[Auto-Publisher] Finished! Successfully Published: ${successCount} | Failed: ${errorCount}`
+         `[Auto-Publisher] Finished! Published: ${successCount} | Skipped (already live): ${skippedCount} | Failed: ${errorCount}`
       ]);
       loadAffairs();
       setIsProcessingPib(false);
