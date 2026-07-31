@@ -8,6 +8,8 @@ import { isAdminEmail } from '@/lib/rbac';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0; 
 
 // Robust HTML decoder and entity sanitizer
 function htmlDecode(str: string): string {
