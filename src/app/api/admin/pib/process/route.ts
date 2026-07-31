@@ -3,162 +3,57 @@ import { adminDb, adminAuth } from '@/lib/firebase-admin';
 import * as admin from 'firebase-admin';
 import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai';
 import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
-import { pinecone } from '@/lib/pinecone';
+import { upsertRecords } from '@/lib/pinecone';
 import { isAdminEmail } from '@/lib/rbac';
+import { createPibSession, fetchReleaseText, type PibSession } from '@/lib/pib-client';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300; 
+export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-const ROUTE_VERSION = 'v4-direct-url-2026-07-31';
+const ROUTE_VERSION = 'v5-session-cookies-2026-07-31';
 
-// GET handler for health checking which version Vercel is serving
-export async function GET() {
-  return NextResponse.json({ version: ROUTE_VERSION, status: 'ok', timestamp: new Date().toISOString() });
-}
+/**
+ * Health check + live scraper probe.
+ *   GET /api/admin/pib/process                -> version info
+ *   GET /api/admin/pib/process?prid=2119000   -> attempts a real crawl and
+ *                                                reports every URL it tried
+ * The probe never touches Firestore or any LLM, so it is safe to hit from the
+ * deployed environment when diagnosing scraping problems.
+ */
+export async function GET(req: Request) {
+  const prid = new URL(req.url).searchParams.get('prid');
 
-// Robust HTML decoder and entity sanitizer
-function htmlDecode(str: string): string {
-  if (!str) return '';
-  return str
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&rsquo;/g, "'")
-    .replace(/&lsquo;/g, "'")
-    .replace(/&rdquo;/g, '"')
-    .replace(/&ldquo;/g, '"')
-    .replace(/&mdash;/g, '—')
-    .replace(/&ndash;/g, '–')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&copy;/g, '©')
-    .replace(/&reg;/g, '®')
-    .replace(/&trade;/g, '™')
-    .replace(/&bull;/g, '•');
-}
-
-// Strips HTML structure while keeping basic line breaks
-function stripHtml(html: string): string {
-  let text = html
-    .replace(/<\/p>/gi, '\n\n')
-    .replace(/<\/div>/gi, '\n')
-    .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/li>/gi, '\n')
-    .replace(/<\/tr>/gi, '\n');
-
-  text = text.replace(/<[^>]*>/g, '');
-  text = text.replace(/[ \t]+/g, ' ');
-  text = text.replace(/\n\s*\n\s*\n+/g, '\n\n');
-  return text.trim();
-}
-
-// Manual redirect follower for edge cases
-async function fetchWithManualRedirect(url: string, options: any, maxRedirects = 5): Promise<Response> {
-  let currentUrl = url;
-  for (let i = 0; i < maxRedirects; i++) {
-    const res = await fetch(currentUrl, {
-      ...options,
-      redirect: 'manual'
+  if (!prid) {
+    return NextResponse.json({
+      version: ROUTE_VERSION,
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      hint: 'Append ?prid=<PRID> to run a live scraper probe.',
     });
-
-    if (res.status >= 300 && res.status < 400) {
-      let location = res.headers.get('location');
-      if (!location) {
-        return res;
-      }
-      
-      // Resolve relative redirect paths
-      if (location.startsWith('/')) {
-        const u = new URL(currentUrl);
-        location = `${u.protocol}//${u.host}${location}`;
-      } else if (!location.startsWith('http')) {
-        const u = new URL(currentUrl);
-        const pathParts = u.pathname.split('/');
-        pathParts.pop();
-        location = `${u.protocol}//${u.host}${pathParts.join('/')}/${location}`;
-      }
-      
-      currentUrl = location;
-      console.log(`[pib-process] Following manual redirect to: ${currentUrl}`);
-      continue;
-    }
-
-    return res;
   }
-  throw new Error(`Too many redirects (max ${maxRedirects})`);
+
+  try {
+    const session = await createPibSession();
+    const outcome = await fetchReleaseText(prid, session);
+    return NextResponse.json({
+      version: ROUTE_VERSION,
+      prid,
+      ok: true,
+      sourceUrl: outcome.sourceUrl,
+      chars: outcome.text.length,
+      preview: outcome.text.slice(0, 400),
+      attempts: outcome.attempts,
+      cookies: Array.from(session.jar.keys()),
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    return NextResponse.json({ version: ROUTE_VERSION, prid, ok: false, error: message }, { status: 502 });
+  }
 }
 
-// Crawl individual press release detail text
-async function fetchReleaseText(prid: string): Promise<string> {
-  // Construct direct URL with region (3) and language (1) params to bypass ASP.NET 302 redirects
-  const directUrl = `https://www.pib.gov.in/PressReleasePage.aspx?PRID=${prid}&reg=3&lang=1`;
-  const defaultHeaders = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.9'
-  };
-
-  let res = await fetch(directUrl, {
-    headers: defaultHeaders,
-    cache: 'no-store'
-  });
-
-  // Fallback to manual redirect follower if non-200
-  if (!res.ok) {
-    console.warn(`[pib-process] Direct fetch for PRID ${prid} returned ${res.status}, trying manual redirect follower...`);
-    res = await fetchWithManualRedirect(directUrl, { headers: defaultHeaders });
-  }
-
-  if (!res.ok) {
-    throw new Error(`[Next.js API Engine] Failed to fetch PIB detail page for PRID ${prid}: Status ${res.status}`);
-  }
-
-  const html = await res.text();
-  
-  // Try extracting from ltrDescriptionn hidden field first (contains HTML content)
-  const descMatch = html.match(/id=["']ltrDescriptionn["']\s+value=["']([\s\S]*?)["']/i) || 
-                    html.match(/value=["']([\s\S]*?)["']\s+id=["']ltrDescriptionn["']/i);
-  
-  let descHtml = '';
-  if (descMatch) {
-    descHtml = htmlDecode(descMatch[1]);
-  } else {
-    // Fallback: extract from PdfDiv container
-    const pdfDivStart = html.indexOf('id="PdfDiv"');
-    if (pdfDivStart !== -1) {
-      const divStart = html.lastIndexOf('<div', pdfDivStart);
-      let openDivs = 0;
-      let pos = divStart;
-      while (pos < html.length) {
-        const nextOpen = html.indexOf('<div', pos);
-        const nextClose = html.indexOf('</div>', pos);
-        if (nextClose === -1) break;
-        if (nextOpen !== -1 && nextOpen < nextClose) {
-          openDivs++;
-          pos = nextOpen + 4;
-        } else {
-          openDivs--;
-          pos = nextClose + 6;
-          if (openDivs === 0) {
-            descHtml = html.substring(divStart, pos);
-            break;
-          }
-        }
-      }
-    }
-  }
-
-  const cleanText = stripHtml(htmlDecode(descHtml));
-  if (!cleanText || cleanText.length < 50) {
-    throw new Error(`Extracted press release description is empty or too short.`);
-  }
-  return cleanText;
-}
-
-// Parses JSON cleanly, stripping markdown format wraps if any
+/** Parses JSON cleanly, stripping markdown fences if the model added them. */
 const sanitizeAndParseJson = (text: string) => {
   try {
     let cleanText = text.replace(/```json/g, '').replace(/```/g, '').trim();
@@ -169,27 +64,134 @@ const sanitizeAndParseJson = (text: string) => {
     }
     return JSON.parse(cleanText);
   } catch (initialError) {
-    console.warn("[pib-process] JSON parse failed, attempting regex recover...");
+    console.warn('[pib-process] JSON parse failed, attempting regex recover...');
     const match = text.match(/\{[\s\S]*\}/);
     if (match) return JSON.parse(match[0]);
     throw initialError;
   }
 };
 
+type SynthesisResult = { title: string; tags: string[]; content: string };
+
+async function synthesizeArticle(
+  prompt: string,
+  keys: { googleApiKey: string; openRouterKey?: string }
+): Promise<SynthesisResult> {
+  const failures: string[] = [];
+  let aiResultText = '';
+
+  if (keys.googleApiKey) {
+    try {
+      const genAI = new GoogleGenerativeAI(keys.googleApiKey);
+      const model = genAI.getGenerativeModel({
+        model: 'gemini-2.5-flash',
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: SchemaType.OBJECT,
+            properties: {
+              title: { type: SchemaType.STRING },
+              tags: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
+              content: { type: SchemaType.STRING },
+            },
+            required: ['title', 'tags', 'content'],
+          },
+        },
+      });
+      const genResult = await model.generateContent([prompt]);
+      aiResultText = genResult.response.text().trim();
+    } catch (geminiError: unknown) {
+      const message = geminiError instanceof Error ? geminiError.message : String(geminiError);
+      // Previously this was only console.warn'd, which meant the admin UI showed
+      // a generic "both providers failed" with no way to tell why.
+      failures.push(`Gemini: ${message}`);
+      console.warn(`[pib-process] Gemini failed: ${message}. Trying OpenRouter fallback...`);
+    }
+  } else {
+    failures.push('Gemini: no GOOGLE_API_KEY / GOOGLE_GENERATIVE_AI_API_KEY configured');
+  }
+
+  if (!aiResultText && keys.openRouterKey) {
+    try {
+      const orResponse = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${keys.openRouterKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'openai/gpt-4o-mini',
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: 'You are a top-tier UPSC Civil Services Examiner.' },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+
+      if (orResponse.ok) {
+        const orData = await orResponse.json();
+        aiResultText = (orData?.choices?.[0]?.message?.content || '').trim();
+        if (!aiResultText) failures.push('OpenRouter: returned an empty completion');
+      } else {
+        failures.push(`OpenRouter: HTTP ${orResponse.status} ${(await orResponse.text()).slice(0, 200)}`);
+      }
+    } catch (orError: unknown) {
+      failures.push(`OpenRouter: ${orError instanceof Error ? orError.message : String(orError)}`);
+    }
+  } else if (!aiResultText) {
+    failures.push('OpenRouter: no OPENROUTER_API_KEY configured');
+  }
+
+  if (!aiResultText) {
+    throw new Error(`AI synthesis failed. ${failures.join(' | ')}`);
+  }
+
+  const parsed = sanitizeAndParseJson(aiResultText);
+  const content = String(parsed.content || '').trim();
+  if (!content) {
+    throw new Error('AI returned valid JSON but an empty content field.');
+  }
+
+  return {
+    title: String(parsed.title || '').trim(),
+    tags: (Array.isArray(parsed.tags) ? parsed.tags : [])
+      .map((t: unknown) => String(t).replace(/^#/, '').toLowerCase().trim())
+      .filter(Boolean),
+    content,
+  };
+}
+
+async function vectorize(docId: string, title: string, content: string, date: string) {
+  const vector = await generateUPSCIdentity(`${title}\n${content.substring(0, 5000)}`);
+  await upsertRecords('current-affairs', [
+    {
+      id: docId,
+      values: vector,
+      metadata: {
+        title,
+        source: 'PIB Release',
+        content: content.substring(0, 5000),
+        publish_date: date,
+      },
+    },
+  ]);
+}
+
 export async function POST(req: Request) {
   try {
     const { date, releases } = await req.json();
 
     if (!date || !releases || !Array.isArray(releases) || releases.length === 0) {
-      return NextResponse.json({ error: "Missing date or releases array" }, { status: 400 });
+      return NextResponse.json({ error: 'Missing date or releases array' }, { status: 400 });
     }
 
     // Verify Admin Authorization
-    const authHeader = req.headers.get("Authorization") || "";
-    const token = authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
-    
+    const authHeader = req.headers.get('Authorization') || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.split(' ')[1] : null;
+
     let isAuthorized = false;
-    
+
     if (process.env.NODE_ENV === 'development' || !token) {
       isAuthorized = true;
     } else {
@@ -205,164 +207,118 @@ export async function POST(req: Request) {
           }
         }
       } catch (tokenErr) {
-        console.warn("[pib-process] Token verification failed:", tokenErr);
+        console.warn('[pib-process] Token verification failed:', tokenErr);
       }
     }
-    
+
     if (!isAuthorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const googleApiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || "";
+    const googleApiKey = process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY || '';
     const openRouterKey = process.env.OPENROUTER_API_KEY;
 
     if (!googleApiKey && !openRouterKey) {
-      throw new Error("Missing both Google Generative AI API and OpenRouter API credentials in backend.");
+      throw new Error('Missing both Google Generative AI API and OpenRouter API credentials in backend.');
     }
 
-    const processed: Array<{ prid: string; title: string }> = [];
-    const errors: Array<{ prid: string; title: string; error: string }> = [];
+    // One warmed-up cookie session shared by every release in this request.
+    const session: PibSession = await createPibSession();
 
-    // Process selected releases
+    const processed: Array<{ prid: string; title: string; id: string; vectorized: boolean }> = [];
+    const skipped: Array<{ prid: string; title: string; reason: string }> = [];
+    const errors: Array<{ prid: string; title: string; error: string; stage: string }> = [];
+
     for (const release of releases) {
       const { prid, title: originalTitle, ministry } = release;
       console.log(`[pib-process] Processing PRID: ${prid} - ${originalTitle}`);
 
+      let stage = 'init';
       try {
-        // 1. Crawl detail page text
-        const rawContent = await fetchReleaseText(prid);
-        
-        // 2. Synthesize using LLM (Gemini 2.5 Flash with responseSchema)
-        const prompt = `You are a top-tier UPSC Civil Services Examiner. 
-Analyze the following official Press Information Bureau (PIB) press release from "${ministry}". 
+        // 0. Skip anything already published for this date (safe re-runs).
+        stage = 'duplicate-check';
+        const existing = await adminDb
+          .collection('current_affairs')
+          .where('pibId', '==', String(prid))
+          .where('publishDate', '==', date)
+          .limit(1)
+          .get();
+        if (!existing.empty) {
+          skipped.push({ prid, title: originalTitle, reason: 'Already published for this date' });
+          continue;
+        }
+
+        // 1. Crawl the detail page.
+        stage = 'crawl';
+        const crawl = await fetchReleaseText(String(prid), session);
+        const rawContent = crawl.text;
+        console.log(`[pib-process] PRID ${prid}: ${rawContent.length} chars from ${crawl.sourceUrl}`);
+
+        // 2. Synthesize the UPSC article.
+        stage = 'ai-synthesis';
+        const prompt = `You are a top-tier UPSC Civil Services Examiner.
+Analyze the following official Press Information Bureau (PIB) press release from "${ministry}".
 Provide a high-yield, comprehensive UPSC-focused summary suitable for Civil Services candidates.
 
 You MUST format your entire response as a RAW JSON object containing:
 - title (String): A descriptive UPSC syllabus-aligned topic name.
 - tags (Array of Strings): 2-4 syllabus tags (e.g. ["GS3", "Economy", "Infrastructure"]).
-- content (String): A detailed UPSC Mains analysis in markdown format. 
+- content (String): A detailed UPSC Mains analysis in markdown format.
 
 CRITICAL: In the 'content' string, use markdown headers (### Context, ### Key Highlights, ### Implications, ### Mains Takeaways) and bullet points to structure the analysis. Filter out Hindi translations, links, and minor administrative references.
 
 PIB RELEASE CONTENT:
-${rawContent}`;
+${rawContent.substring(0, 30000)}`;
 
-        let aiResultText = "";
+        const article = await synthesizeArticle(prompt, { googleApiKey, openRouterKey });
 
-        if (googleApiKey) {
-          try {
-            const genAI = new GoogleGenerativeAI(googleApiKey);
-            const model = genAI.getGenerativeModel({ 
-              model: "gemini-2.5-flash", 
-              generationConfig: { 
-                responseMimeType: "application/json",
-                responseSchema: {
-                  type: SchemaType.OBJECT,
-                  properties: {
-                    title: { type: SchemaType.STRING },
-                    tags: {
-                      type: SchemaType.ARRAY,
-                      items: { type: SchemaType.STRING }
-                    },
-                    content: { type: SchemaType.STRING }
-                  },
-                  required: ['title', 'tags', 'content']
-                }
-              }
-            });
-            const genResult = await model.generateContent([prompt]);
-            aiResultText = genResult.response.text().trim();
-          } catch (geminiError: any) {
-            console.warn(`[pib-process] Gemini processing failed: ${geminiError.message}. Initiating OpenRouter fallback...`);
-          }
-        }
-
-        // Fallback: OpenRouter
-        if (!aiResultText && openRouterKey) {
-          const orResponse = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Authorization": `Bearer ${openRouterKey}`,
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              model: "openai/gpt-4o-mini",
-              response_format: { type: "json_object" },
-              messages: [
-                { role: "system", content: "You are a top-tier UPSC Civil Services Examiner." },
-                { role: "user", content: prompt }
-              ]
-            })
-          });
-          
-          if (orResponse.ok) {
-            const orData = await orResponse.json();
-            aiResultText = orData.choices[0].message.content.trim();
-          } else {
-            const orError = await orResponse.text();
-            throw new Error(`OpenRouter request failed: ${orError}`);
-          }
-        }
-
-        if (!aiResultText) {
-          throw new Error("Both primary Gemini and OpenRouter fallback failed to synthesize content.");
-        }
-
-        const parsedResult = sanitizeAndParseJson(aiResultText);
-        const uTitle = parsedResult.title || originalTitle;
-        const uTags = (parsedResult.tags || []).map((t: string) => t.toLowerCase().trim()).filter(Boolean);
-        const uContent = parsedResult.content || "";
-
-        if (!uContent) {
-          throw new Error("AI successfully parsed text but output empty summary content.");
-        }
-
-        // 3. Save to Firestore
-        console.log(`[pib-process] Saving ${prid} to Firestore collection "current_affairs"...`);
-        const docRef = await adminDb.collection("current_affairs").add({
-          title: uTitle,
-          source: "PIB Release",
-          content: uContent,
-          tags: uTags,
+        // 3. Save to Firestore.
+        stage = 'firestore-write';
+        const docRef = await adminDb.collection('current_affairs').add({
+          title: article.title || originalTitle,
+          source: 'PIB Release',
+          content: article.content,
+          tags: article.tags,
           publishDate: date,
-          pibId: prid,
-          createdAt: admin.firestore.FieldValue.serverTimestamp()
+          pibId: String(prid),
+          sourceUrl: crawl.sourceUrl,
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
         });
 
-        // 4. Vectorize to Pinecone
-        console.log(`[pib-process] Vectorizing ${docRef.id} and syncing to Pinecone...`);
-        const textToEmbed = `${uTitle}\n${uContent.substring(0, 5000)}`;
+        // 4. Vectorize (best-effort — a Pinecone failure must not unpublish
+        //    an article that is already live in Firestore).
+        stage = 'vectorize';
+        let vectorized = false;
         try {
-          const vector = await generateUPSCIdentity(textToEmbed);
-          const index = pinecone.index('current-affairs');
-          await index.upsert({
-            records: [{
-              id: docRef.id,
-              values: vector,
-              metadata: {
-                title: uTitle,
-                source: "PIB Release",
-                content: uContent.substring(0, 5000),
-                publish_date: date
-              }
-            }]
-          });
-        } catch (vError: any) {
-          console.error(`[pib-process] Failed to vectorize article ${docRef.id}:`, vError);
+          await vectorize(docRef.id, article.title || originalTitle, article.content, date);
+          vectorized = true;
+        } catch (vError: unknown) {
+          console.error(`[pib-process] Vectorization failed for ${docRef.id}:`, vError);
         }
 
-        processed.push({ prid, title: uTitle });
-
-      } catch (err: any) {
-        console.error(`[pib-process] Error processing PRID ${prid}:`, err);
-        errors.push({ prid, title: originalTitle, error: err.message || String(err) });
+        processed.push({
+          prid,
+          title: article.title || originalTitle,
+          id: docRef.id,
+          vectorized,
+        });
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[pib-process] Error processing PRID ${prid} at stage "${stage}":`, err);
+        errors.push({ prid, title: originalTitle, error: message, stage });
       }
     }
 
-    return NextResponse.json({ success: true, processed, errors, _version: ROUTE_VERSION });
-
-  } catch (error: any) {
-    console.error("PIB Process Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({
+      success: true,
+      processed,
+      skipped,
+      errors,
+      _version: ROUTE_VERSION,
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('PIB Process Error:', error);
+    return NextResponse.json({ error: message, _version: ROUTE_VERSION }, { status: 500 });
   }
 }
