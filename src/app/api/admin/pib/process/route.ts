@@ -9,7 +9,7 @@ import { isAdminEmail } from '@/lib/rbac';
 export const runtime = 'nodejs';
 export const maxDuration = 300; 
 export const dynamic = 'force-dynamic';
-export const revalidate = 0; 
+export const revalidate = 0;
 
 // Robust HTML decoder and entity sanitizer
 function htmlDecode(str: string): string {
@@ -48,7 +48,7 @@ function stripHtml(html: string): string {
   return text.trim();
 }
 
-// Robust manual redirect follower (since Vercel edge/serverless fetch handles redirect options inconsistently)
+// Manual redirect follower for edge cases
 async function fetchWithManualRedirect(url: string, options: any, maxRedirects = 5): Promise<Response> {
   let currentUrl = url;
   for (let i = 0; i < maxRedirects; i++) {
@@ -75,7 +75,7 @@ async function fetchWithManualRedirect(url: string, options: any, maxRedirects =
       }
       
       currentUrl = location;
-      console.log(`[pib-process] Following redirect to: ${currentUrl}`);
+      console.log(`[pib-process] Following manual redirect to: ${currentUrl}`);
       continue;
     }
 
@@ -86,15 +86,27 @@ async function fetchWithManualRedirect(url: string, options: any, maxRedirects =
 
 // Crawl individual press release detail text
 async function fetchReleaseText(prid: string): Promise<string> {
-  const url = `https://www.pib.gov.in/PressReleasePage.aspx?PRID=${prid}`;
-  const res = await fetchWithManualRedirect(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    }
+  // Construct direct URL with region (3) and language (1) params to bypass ASP.NET 302 redirects
+  const directUrl = `https://www.pib.gov.in/PressReleasePage.aspx?PRID=${prid}&reg=3&lang=1`;
+  const defaultHeaders = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9'
+  };
+
+  let res = await fetch(directUrl, {
+    headers: defaultHeaders,
+    cache: 'no-store'
   });
 
+  // Fallback to manual redirect follower if non-200
   if (!res.ok) {
-    throw new Error(`Failed to fetch detail page for PRID ${prid}: Status ${res.status} ${res.statusText}`);
+    console.warn(`[pib-process] Direct fetch for PRID ${prid} returned ${res.status}, trying manual redirect follower...`);
+    res = await fetchWithManualRedirect(directUrl, { headers: defaultHeaders });
+  }
+
+  if (!res.ok) {
+    throw new Error(`[Next.js API Engine] Failed to fetch PIB detail page for PRID ${prid}: Status ${res.status}`);
   }
 
   const html = await res.text();
