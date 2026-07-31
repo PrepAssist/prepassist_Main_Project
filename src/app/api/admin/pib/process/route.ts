@@ -46,18 +46,53 @@ function stripHtml(html: string): string {
   return text.trim();
 }
 
+// Robust manual redirect follower (since Vercel edge/serverless fetch handles redirect options inconsistently)
+async function fetchWithManualRedirect(url: string, options: any, maxRedirects = 5): Promise<Response> {
+  let currentUrl = url;
+  for (let i = 0; i < maxRedirects; i++) {
+    const res = await fetch(currentUrl, {
+      ...options,
+      redirect: 'manual'
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      let location = res.headers.get('location');
+      if (!location) {
+        return res;
+      }
+      
+      // Resolve relative redirect paths
+      if (location.startsWith('/')) {
+        const u = new URL(currentUrl);
+        location = `${u.protocol}//${u.host}${location}`;
+      } else if (!location.startsWith('http')) {
+        const u = new URL(currentUrl);
+        const pathParts = u.pathname.split('/');
+        pathParts.pop();
+        location = `${u.protocol}//${u.host}${pathParts.join('/')}/${location}`;
+      }
+      
+      currentUrl = location;
+      console.log(`[pib-process] Following redirect to: ${currentUrl}`);
+      continue;
+    }
+
+    return res;
+  }
+  throw new Error(`Too many redirects (max ${maxRedirects})`);
+}
+
 // Crawl individual press release detail text
 async function fetchReleaseText(prid: string): Promise<string> {
   const url = `https://www.pib.gov.in/PressReleasePage.aspx?PRID=${prid}`;
-  const res = await fetch(url, {
-    redirect: 'follow', // follow 302 redirects served by PIB
+  const res = await fetchWithManualRedirect(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
     }
   });
 
   if (!res.ok) {
-    throw new Error(`Failed to fetch detail page for PRID ${prid}: ${res.statusText}`);
+    throw new Error(`Failed to fetch detail page for PRID ${prid}: Status ${res.status} ${res.statusText}`);
   }
 
   const html = await res.text();
