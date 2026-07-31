@@ -171,6 +171,7 @@ export default function CurrentAffairsAdmin() {
             });
 
             const data = await res.json();
+            console.log(`[PIB Debug] API response version: ${data._version || 'UNKNOWN (old code)'}, status: ${res.status}`);
             if (!res.ok) throw new Error(data.error || "Server processing crashed");
 
             if (data.processed && data.processed.length > 0) {
