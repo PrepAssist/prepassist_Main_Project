@@ -1,7 +1,7 @@
 import { adminDb } from '@/lib/firebase-admin';
 import crypto from 'crypto';
 
-export type PdfCacheType = 'raw_text' | 'ai_markdown' | 'ai_split' | 'ai_quiz';
+export type PdfCacheType = 'raw_text' | 'ai_markdown' | 'ai_split' | 'ai_quiz' | 'newspaper_articles';
 
 /**
  * Generates a SHA-256 hash of the provided PDF buffer.

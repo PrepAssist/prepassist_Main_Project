@@ -175,6 +175,11 @@ export function cleanNewspaperText(rawText: string): string {
   const lines = cleaned.split("\n");
   const filteredLines = lines.filter(line => {
     const trimmed = line.trim();
+    // Blank lines MUST survive: they are the only paragraph delimiter left in
+    // pdf2json output, and everything downstream splits on /\n\n+/. Dropping
+    // them collapsed the whole paper into a single paragraph, which silently
+    // disabled the subject-balancing round-robin below.
+    if (trimmed.length === 0) return true;
     if (trimmed.length < 5) return false; // Skip ultra-short lines
     if (/^[\d\s.,\-\/]+$/.test(trimmed)) return false; // Skip line with only numbers/punctuation
     if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/i.test(trimmed)) return false;
@@ -357,4 +362,200 @@ export function scoreAndFilterUPSCContent(cleanedText: string, targetMaxChars: n
   console.log(`[Newspaper Cleaner] Multi-Subject Balanced Extraction: Reduced raw text from ${cleanedText.length} to ${finalFilteredText.length} chars (~${Math.round(finalFilteredText.length / 4)} tokens). Subject Breakdown:`, categorySelectedCounts);
 
   return finalFilteredText.length > 500 ? finalFilteredText : cleanedText.substring(0, targetMaxChars);
+}
+
+/* ==========================================================================
+ * STORY SEGMENTATION
+ *
+ * The functions above hand the model one giant blob of text. That forces a
+ * single LLM call to both FIND the stories and WRITE every article, and the
+ * write half is what silently truncates: long markdown for 12+ articles
+ * overruns the output budget, so the model quietly returns 4-5 instead.
+ *
+ * Segmenting first lets the pipeline index cheaply (short snippets) and then
+ * synthesize each article from only its own text.
+ * ========================================================================== */
+
+export interface StoryCandidate {
+  index: number;
+  text: string;
+  snippet: string;
+  score: number;
+  primaryCategory: string;
+  categoryName: string;
+}
+
+/** Collapses repeated lines — mastheads and standing furniture recur on every page. */
+export function dedupeLines(text: string): string {
+  const seen = new Map<string, number>();
+  const kept: string[] = [];
+
+  for (const line of text.split('\n')) {
+    const key = line.trim().toLowerCase();
+    if (key.length < 12) {
+      kept.push(line);
+      continue;
+    }
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    // A line repeated 3+ times across a paper is furniture, not content.
+    if (count <= 2) kept.push(line);
+  }
+
+  return kept.join('\n');
+}
+
+function scoreParagraph(text: string): { score: number; primaryCategory: string } {
+  const lower = text.toLowerCase();
+  let best = 0;
+  let primary = 'OTHER_UPSC';
+  let total = 0;
+
+  for (const [key, category] of Object.entries(UPSC_SUBJECT_CATEGORIES)) {
+    let hits = 0;
+    for (const keyword of category.keywords) {
+      if (lower.includes(keyword)) hits++;
+    }
+    if (hits > 0) {
+      total += hits * 2;
+      if (hits > best) {
+        best = hits;
+        primary = key;
+      }
+    }
+  }
+
+  if (/\b(editorial|lead article|op-ed|text & context|perspective|analysis|policy|supreme court|parliament|governance|isro|rbi|niti aayog|cabinet|ministry|scheme|report|committee)\b/i.test(text)) {
+    total += 4;
+  }
+  if (/\b(goal|wicket|stadium|match|trophy|actor|actress|box office|bollywood|police arrested|stolen|accident|vehicle)\b/i.test(text)) {
+    total -= 6;
+  }
+
+  return { score: total, primaryCategory: primary };
+}
+
+/**
+ * Merges cleaned paragraphs into coherent story-sized candidates and scores them.
+ *
+ * Newspaper PDFs give no reliable article delimiters, so adjacent paragraphs are
+ * accumulated until a block reaches `minChars`, and flushed at `maxChars`. This
+ * keeps a story's lede and body together, which matters because stage 2 sees
+ * only the chunks assigned to it.
+ */
+export function segmentStories(
+  cleanedText: string,
+  options: { minChars?: number; maxChars?: number } = {}
+): StoryCandidate[] {
+  const minChars = options.minChars ?? 700;
+  const maxChars = options.maxChars ?? 2600;
+
+  if (!cleanedText) return [];
+
+  const paragraphs = dedupeLines(cleanedText)
+    .split(/\n\n+/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 40)
+    // Reject sports/entertainment/crime paragraphs BEFORE merging. If they are
+    // merged first, a noise paragraph rides along inside an otherwise
+    // high-scoring block and ends up in the text sent for synthesis.
+    .filter((p) => scoreParagraph(p).score >= 0);
+
+  const blocks: string[] = [];
+  let current = '';
+
+  for (const paragraph of paragraphs) {
+    if (paragraph.length >= maxChars) {
+      if (current) {
+        blocks.push(current);
+        current = '';
+      }
+      blocks.push(paragraph.slice(0, maxChars));
+      continue;
+    }
+
+    const candidate = current ? `${current}\n\n${paragraph}` : paragraph;
+    if (candidate.length >= maxChars) {
+      blocks.push(current || paragraph);
+      current = current ? paragraph : '';
+    } else {
+      current = candidate;
+      if (current.length >= minChars) {
+        blocks.push(current);
+        current = '';
+      }
+    }
+  }
+  if (current.trim().length > 200) blocks.push(current);
+
+  const candidates: StoryCandidate[] = [];
+  blocks.forEach((text, position) => {
+    const { score, primaryCategory } = scoreParagraph(text);
+    if (score <= 0) return;
+    candidates.push({
+      index: candidates.length,
+      text,
+      snippet: text.replace(/\s+/g, ' ').slice(0, 220),
+      score,
+      primaryCategory,
+      categoryName: UPSC_SUBJECT_CATEGORIES[primaryCategory]?.name ?? 'General UPSC Relevance',
+    });
+    void position;
+  });
+
+  return candidates;
+}
+
+/**
+ * Picks the candidates worth showing the topic-selection model, round-robining
+ * across subjects so one dominant section cannot crowd out the rest, then
+ * restoring reading order.
+ */
+export function selectCandidatesForIndexing(
+  candidates: StoryCandidate[],
+  options: { maxCandidates?: number; perCategoryCap?: number } = {}
+): StoryCandidate[] {
+  const maxCandidates = options.maxCandidates ?? 70;
+  const perCategoryCap = options.perCategoryCap ?? 10;
+
+  const buckets = new Map<string, StoryCandidate[]>();
+  for (const candidate of candidates) {
+    const bucket = buckets.get(candidate.primaryCategory) ?? [];
+    bucket.push(candidate);
+    buckets.set(candidate.primaryCategory, bucket);
+  }
+  for (const bucket of buckets.values()) bucket.sort((a, b) => b.score - a.score);
+
+  const order = [
+    'POLITY_GOVERNANCE',
+    'ECONOMY_FINANCE',
+    'ENVIRONMENT_GEOGRAPHY',
+    'SCIENCE_TECH_DEFENSE',
+    'AGRICULTURE_RURAL',
+    'SOCIOLOGY_SOCIAL_ISSUES',
+    'INTERNATIONAL_RELATIONS',
+    'PUBLIC_ADMIN_ETHICS',
+    'HISTORY_CULTURE',
+    'ANTHROPOLOGY_TRIBAL',
+    'OTHER_UPSC',
+  ];
+
+  const picked: StoryCandidate[] = [];
+  const counts: Record<string, number> = {};
+  let progress = true;
+
+  while (progress && picked.length < maxCandidates) {
+    progress = false;
+    for (const key of order) {
+      if (picked.length >= maxCandidates) break;
+      const bucket = buckets.get(key);
+      if (!bucket || bucket.length === 0) continue;
+      if ((counts[key] ?? 0) >= perCategoryCap) continue;
+      picked.push(bucket.shift()!);
+      counts[key] = (counts[key] ?? 0) + 1;
+      progress = true;
+    }
+  }
+
+  return picked.sort((a, b) => a.index - b.index);
 }
