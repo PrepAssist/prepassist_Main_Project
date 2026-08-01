@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
 
-const ROUTE_VERSION = 'v3-fastapi-proxy';
+const ROUTE_VERSION = 'v4-fastapi-proxy';
 
 export async function GET() {
   return NextResponse.json({
@@ -24,12 +25,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing PDF fileUrl or provider type' }, { status: 400 });
     }
 
-    const apiUrl = (
-      process.env.EXTRACTOR_API_URL || 
-      process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || 
-      process.env.NEXT_PUBLIC_API_URL || 
-      "https://prepassist-extractor-848376794933.europe-west1.run.app"
-    ).replace(/\/+$/, '');
+    const apiUrl = getExtractorApiUrl();
 
     const backendResponse = await fetch(`${apiUrl}/api/extract/advanced/newspaper`, {
       method: "POST",
