@@ -264,9 +264,9 @@ export default function CurrentAffairsAdmin() {
          const publicUrl = await getDownloadURL(storageRef);
 
          const directApiUrl = getApiUrl("/api/extract/advanced/newspaper");
-         console.log("Calling Newspaper Extraction Engine:", "/api/admin/process-newspaper");
+         console.log("Calling Newspaper Extraction Engine:", directApiUrl);
 
-         let res: Response | null = await fetch("/api/admin/process-newspaper", {
+         let res: Response | null = await fetch(directApiUrl, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
