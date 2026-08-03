@@ -64,14 +64,15 @@ export default function RawNotesPage() {
                 // Normalize tier to lowercase for a bulletproof check
                 const userTier = (profile.tier || 'free').toLowerCase();
                 
-                let limit = 0;
                 // Grant access if tier is pro/ultimate OR if they have the manual add-on
                 if (profile.hasCloudNotes || userTier === 'pro' || userTier === 'ultimate') {
                     setHasCloudNotes(true);
-                    limit = profile.storageLimitBytes || (1024 * 1024 * 1024); // default 1GB
-                    if (userTier === 'ultimate' && !profile.storageLimitBytes) {
-                        limit = 2 * 1024 * 1024 * 1024; // Ultimate natively gives 2GB
-                    }
+                }
+                
+                let baseLimit = userTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (userTier === 'pro' ? (1024 * 1024 * 1024) : 0);
+                let limit = baseLimit + (profile.storageLimitBytes || 0);
+                if (profile.hasCloudNotes && limit === 0) {
+                    limit = 1024 * 1024 * 1024; // fallback for legacy cloud notes purchase
                 }
                 
                 if (profile.isUnlimitedStorage) {

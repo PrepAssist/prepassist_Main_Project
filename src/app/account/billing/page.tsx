@@ -16,6 +16,7 @@ function AccountBillingContent() {
   const [userEmail, setUserEmail] = useState<string>("");
   const [currentCredits, setCurrentCredits] = useState<number | null>(null);
   const [currentTier, setCurrentTier] = useState<string>("free");
+  const [userStorageLimit, setUserStorageLimit] = useState<number>(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [promoCodeInput, setPromoCodeInput] = useState("");
   const [isRedeeming, setIsRedeeming] = useState(false);
@@ -24,7 +25,7 @@ function AccountBillingContent() {
   const [unlockedTier, setUnlockedTier] = useState<'starter' | 'pro' | 'ultimate' | null>(null);
   const currentTierRef = useRef<string>("free");
   const [isLocal, setIsLocal] = useState(false);
-  const [selectedPack, setSelectedPack] = useState(40);
+  const [selectedPack, setSelectedPack] = useState(80);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -40,9 +41,10 @@ function AccountBillingContent() {
   
   const topUpPricing = {
      1: { price: 10, name: 'Single Pack' },
-     40: { price: 99, name: 'Micro Pack' },
-     100: { price: 199, name: 'Standard Pack' },
-     260: { price: 499, name: 'Mega Pack' }
+     80: { price: 99, name: 'Micro Pack' },
+     170: { price: 199, name: 'Standard Pack' },
+     280: { price: 299, name: 'Mega Pack' },
+     399: { price: 399, name: 'Ultra Pack' }
   };
 
   useEffect(() => {
@@ -73,6 +75,7 @@ function AccountBillingContent() {
                  
                  currentTierRef.current = newTier;
                  setCurrentTier(newTier);
+                 setUserStorageLimit(data.storageLimitBytes || 0);
                  isFirstSnapshot = false;
               }
            });
@@ -172,15 +175,25 @@ function AccountBillingContent() {
 
   const handleBuyCloudNotes = async () => {
      if (!userId) return alert("Please authenticate first.");
+
+     const baseLimit = currentTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (1024 * 1024 * 1024) : 0);
+     const totalLimit = baseLimit + userStorageLimit;
+     const maxLimit = currentTier === 'ultimate' ? (3 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (2 * 1024 * 1024 * 1024) : (1024 * 1024 * 1024));
+     if (totalLimit >= maxLimit) {
+         const displayMax = currentTier === 'ultimate' ? "3 GB" : (currentTier === 'pro' ? "2 GB" : "1 GB");
+         alert(`You have reached the maximum storage limit (${displayMax}) for your plan. To add new notes, please clear up space in your Cloud Vault.`);
+         return;
+     }
+
      setIsProcessing(true);
 
-     await processRazorpayPayment(19900, "Cloud Vault Storage", async () => {
-         await Promise.all([
-             unlockCloudVault(userId),
-             logTransaction(userId, 0, 199, "Cloud Vault Storage", 'Success')
-         ]);
-         router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=199`);
-     });
+      await processRazorpayPayment(14900, "Cloud Vault Storage", async () => {
+          await Promise.all([
+              unlockCloudVault(userId),
+              logTransaction(userId, 0, 149, "Cloud Vault Storage", 'Success')
+          ]);
+          router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=149`);
+      });
   };
 
   const handleRedeem = async () => {
@@ -232,19 +245,19 @@ function AccountBillingContent() {
                      </>
                   )}
                   {unlockedTier === 'pro' && (
-                     <>
-                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">200 AI Credits natively injected</span></div>
-                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Premium RAG DB Interface unlocked</span></div>
-                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Vision AI Mains Evaluator online</span></div>
-                     </>
-                  )}
-                  {unlockedTier === 'ultimate' && (
-                     <>
-                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">400 AI Credits natively injected</span></div>
-                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">2 GB Cloud Vault natively assigned</span></div>
-                        <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Private AI Network Tools online</span></div>
-                     </>
-                  )}
+                      <>
+                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">100 AI Credits natively injected</span></div>
+                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">1 GB AI Vector Database Storage unlocked</span></div>
+                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Limited Recordings courses access</span></div>
+                      </>
+                   )}
+                   {unlockedTier === 'ultimate' && (
+                      <>
+                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">200 AI Credits natively injected</span></div>
+                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">2 GB AI Vector Database Storage assigned</span></div>
+                         <div className="flex items-center gap-3"><CheckCircle className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Unlimited Recording courses & Library access</span></div>
+                      </>
+                   )}
                </div>
                
                <button 
@@ -346,9 +359,9 @@ function AccountBillingContent() {
                <span className="text-white/40 font-bold text-xs">/mo</span>
             </div>
             <ul className="space-y-4 mb-6 flex-1 text-xs">
-               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> 200 AI Credits natively</li>
-               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> Premium RAG DB Interface</li>
-               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> Vision AI Mains Evaluator</li>
+               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> 100 AI Credits natively</li>
+               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> 1 GB AI Vector Database Storage</li>
+               <li className="flex items-center gap-2 text-white/80 font-bold"><Check className="w-4 h-4 text-indigo-400 shrink-0"/> Limited Recordings courses</li>
             </ul>
             {currentTier === 'pro' ? (
                <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/50">Active Tier</button>
@@ -373,9 +386,9 @@ function AccountBillingContent() {
                <span className="text-white/40 font-bold text-xs">/mo</span>
             </div>
             <ul className="space-y-4 mb-6 flex-1 text-xs">
-               <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> 400 AI Credits natively</li>
-               <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> 2 GB Cloud Vault natively</li>
-               <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> Private AI Network Tools</li>
+               <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> 200 AI Credits natively</li>
+               <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> 2 GB AI Vector Database Storage</li>
+               <li className="flex items-center gap-2 text-white/80 font-medium"><Check className="w-4 h-4 text-amber-400 shrink-0"/> Unlimited Recording courses & Library</li>
             </ul>
             {currentTier === 'ultimate' ? (
                <button disabled className="w-full py-3 rounded-xl font-bold text-xs bg-amber-500/20 text-amber-300 border border-amber-500/50">Active Tier</button>
@@ -400,17 +413,39 @@ function AccountBillingContent() {
                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-sky-500/20 text-sky-400 text-[10px] font-black uppercase tracking-widest border border-sky-500/30 mb-4">Cloud Component</div>
                <h2 className="text-2xl font-black text-white">Permanently Expand Vault</h2>
                <p className="text-white/50 text-xs leading-relaxed max-w-sm mt-2 mb-6">
-                  Persist up to 1 GB of your intensive preparation vectors directly in the secure object array without limitations.
+                  Persist an additional 1 GB of your intensive preparation vectors directly in the secure object array without limitations.
                </p>
-               <div className="flex items-end justify-between border-t border-white/5 pt-6 mt-auto">
-                  <div>
-                     <div className="text-white/30 text-[10px] font-black uppercase tracking-widest">Base Rate</div>
-                     <span className="text-3xl font-black text-sky-400 border-b border-sky-500/30">₹199</span>
-                  </div>
-                  <button onClick={handleBuyCloudNotes} disabled={isProcessing} className="py-2.5 px-6 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-black shadow-[0_0_15px_rgba(2,132,199,0.5)] transition-all disabled:opacity-50">
-                     Construct Storage
-                  </button>
-               </div>
+                 {(() => {
+                   const baseLimit = currentTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (1024 * 1024 * 1024) : 0);
+                   const totalLimit = baseLimit + userStorageLimit;
+                   const maxLimit = currentTier === 'ultimate' ? (3 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (2 * 1024 * 1024 * 1024) : (1024 * 1024 * 1024));
+                   const hasReachedMaxStorage = totalLimit >= maxLimit;
+
+                   return (
+                      <>
+                         <div className="flex items-end justify-between border-t border-white/5 pt-6 mt-auto">
+                            <div>
+                               <div className="text-white/30 text-[10px] font-black uppercase tracking-widest">Base Rate</div>
+                               <span className="text-3xl font-black text-sky-400 border-b border-sky-500/30">₹149</span>
+                            </div>
+                            {hasReachedMaxStorage ? (
+                               <button disabled className="py-2.5 px-6 bg-slate-900 border border-slate-800 text-slate-500 rounded-xl text-xs font-black cursor-not-allowed">
+                                  Limit Reached
+                               </button>
+                            ) : (
+                               <button onClick={handleBuyCloudNotes} disabled={isProcessing} className="py-2.5 px-6 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-black shadow-[0_0_15px_rgba(2,132,199,0.5)] transition-all disabled:opacity-50">
+                                  Construct Storage
+                               </button>
+                            )}
+                         </div>
+                         {hasReachedMaxStorage && (
+                            <div className="text-rose-400 text-[10px] font-bold bg-rose-500/10 border border-rose-500/20 p-3 rounded-xl mt-4 leading-relaxed">
+                               You have reached the maximum storage limit for your plan. To add new notes, please clear up space in your Cloud Vault.
+                            </div>
+                         )}
+                      </>
+                   );
+                })()}
             </div>
          </div>
 
@@ -425,9 +460,9 @@ function AccountBillingContent() {
             </div>
             
             <div className="flex gap-2 mb-6 bg-white/[0.02] p-1.5 rounded-xl border border-white/5 overflow-x-auto custom-scrollbar">
-                {[1, 40, 100, 260]
-                  .filter(amt => amt !== 1 || isLocal)
-                  .map(amt => (
+                 {[1, 80, 170, 280, 399]
+                   .filter(amt => amt !== 1 || isLocal)
+                   .map(amt => (
                   <button 
                      key={amt} 
                      onClick={() => setSelectedPack(amt)}
