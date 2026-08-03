@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { auth } from "@/lib/firebase";
@@ -24,6 +24,8 @@ export default function CoursesPortal() {
   const [ssoStep, setSsoStep] = useState<"idle" | "token" | "redirect">("idle");
   const [error, setError] = useState<string | null>(null);
 
+  const autoSsoTriggered = useRef(false);
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
@@ -31,6 +33,37 @@ export default function CoursesPortal() {
     });
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (loading || autoSsoTriggered.current) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const isSso = params.get("sso") === "true";
+    const appToken = params.get("token");
+
+    if (isSso) {
+      autoSsoTriggered.current = true;
+      if (appToken) {
+        setSsoLoading(true);
+        setSsoStep("redirect");
+        const ssoBaseUrl = process.env.NEXT_PUBLIC_COURSES_SSO_URL || "https://learn.prepassist.in/sso/login";
+        const form = document.createElement("form");
+        form.method = "POST";
+        form.action = ssoBaseUrl;
+
+        const input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "firebase_token";
+        input.value = appToken;
+
+        form.appendChild(input);
+        document.body.appendChild(form);
+        form.submit();
+      } else if (currentUser) {
+        handleAccessCourses();
+      }
+    }
+  }, [loading, currentUser]);
 
   const handleAccessCourses = async () => {
     try {
