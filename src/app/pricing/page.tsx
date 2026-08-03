@@ -18,7 +18,7 @@ function PricingContent() {
   const [userId, setUserId] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
   const [isLocal, setIsLocal] = useState(false);
-  const [selectedPack, setSelectedPack] = useState(40);
+  const [selectedPack, setSelectedPack] = useState(80);
   
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -39,12 +39,14 @@ function PricingContent() {
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'pending' | 'cancelled'>("idle");
   const [unlockedTier, setUnlockedTier] = useState<'pro' | 'ultimate' | null>(null);
   const [userHasCloudVault, setUserHasCloudVault] = useState(false);
+  const [userStorageLimit, setUserStorageLimit] = useState<number>(0);
   
   const topUpPricing = {
      1: { price: 10, name: 'Single Pack' },
-     40: { price: 99, name: 'Micro Pack' },
-     100: { price: 199, name: 'Standard Pack' },
-     260: { price: 499, name: 'Mega Pack' }
+     80: { price: 99, name: 'Micro Pack' },
+     170: { price: 199, name: 'Standard Pack' },
+     280: { price: 299, name: 'Mega Pack' },
+     399: { price: 399, name: 'Ultra Pack' }
   };
 
   useEffect(() => {
@@ -73,6 +75,7 @@ function PricingContent() {
                  currentTierRef.current = newTier;
                  setCurrentTier(newTier);
                  setUserHasCloudVault(!!data.hasCloudNotes);
+                 setUserStorageLimit(data.storageLimitBytes || 0);
                  isFirstSnapshot = false;
               }
            });
@@ -186,14 +189,24 @@ function PricingContent() {
          return;
      }
      const uid = currentUser.uid;
+
+     const baseLimit = currentTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (1024 * 1024 * 1024) : 0);
+     const totalLimit = baseLimit + userStorageLimit;
+     const maxLimit = currentTier === 'ultimate' ? (3 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (2 * 1024 * 1024 * 1024) : (1024 * 1024 * 1024));
+     if (totalLimit >= maxLimit) {
+         const displayMax = currentTier === 'ultimate' ? "3 GB" : (currentTier === 'pro' ? "2 GB" : "1 GB");
+         alert(`You have reached the maximum storage limit (${displayMax}) for your plan. To add new notes, please clear up space in your Cloud Vault.`);
+         return;
+     }
+
      setIsProcessing(true);
 
-     await processRazorpayPayment(19900, "Cloud Vault Storage", async () => {
+     await processRazorpayPayment(14900, "Cloud Vault Storage", async () => {
          await Promise.all([
              unlockCloudVault(uid),
-             logTransaction(uid, 0, 199, "Cloud Vault Storage", 'Success')
+             logTransaction(uid, 0, 149, "Cloud Vault Storage", 'Success')
          ]);
-         router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=199`);
+         router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=149`);
      });
   };
 
@@ -225,16 +238,16 @@ function PricingContent() {
                   
                   {unlockedTier === 'pro' && (
                      <>
-                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">200 AI Credits natively injected</span></div>
-                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Premium RAG DB Interface unlocked</span></div>
-                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Vision AI Mains Evaluator online</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">100 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">1 GB AI Vector Database Storage unlocked</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Limited Recordings courses access</span></div>
                      </>
                   )}
                   {unlockedTier === 'ultimate' && (
                      <>
-                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">400 AI Credits natively injected</span></div>
-                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">2 GB Cloud Vault natively assigned</span></div>
-                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Private AI Network Tools online</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">200 AI Credits natively injected</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">2 GB AI Vector Database Storage assigned</span></div>
+                        <div className="flex items-center gap-3"><Check className="w-4 h-4 text-emerald-500" /><span className="text-sm font-bold text-white/90">Unlimited Recording courses & Library access</span></div>
                      </>
                   )}
                </div>
@@ -356,10 +369,10 @@ function PricingContent() {
                <span className="text-slate-500 font-bold">/mo</span>
             </div>
             <ul className="space-y-4 mb-8 flex-1">
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 200 AI Credits natively</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Premium RAG DB Interface</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Vision AI Mains Evaluator Access</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Priority Pipeline Extraction</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 100 AI Credits natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 1 GB AI Vector Database Storage</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Limited Recordings courses</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Mains Evaluator & Priority Extraction</li>
             </ul>
             <div className="text-[10px] text-slate-500 text-center mb-3">
                Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
@@ -387,10 +400,10 @@ function PricingContent() {
                <span className="text-slate-500 font-bold">/mo</span>
             </div>
             <ul className="space-y-4 mb-8 flex-1">
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 400 AI Credits natively</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 2 GB Cloud Storage Vault natively</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Dedicated Mentorship Dashboard</li>
-               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Early Access LLM Testing</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 200 AI Credits natively</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> 2 GB AI Vector Database Storage</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Unlimited Recording courses</li>
+               <li className="flex items-center gap-3 text-slate-300 font-medium text-sm"><Check className="w-5 h-5 text-indigo-500 shrink-0"/> Access to future Library</li>
             </ul>
             <div className="text-[10px] text-slate-500 text-center mb-3">
                Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
@@ -418,10 +431,10 @@ function PricingContent() {
                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-500/10 text-sky-400 text-xs font-black uppercase tracking-widest border border-sky-500/30">Storage Expansion</div>
                <h2 className="text-3xl md:text-4xl font-black text-white">PrepAssist Cloud Vault</h2>
                <p className="text-slate-400 text-sm md:text-base leading-relaxed max-w-xl">
-                  Unlock the full power of native Document Tracking. Bypass the Free Tier restrictions and securely upload up to 1 GB Memory Size of encrypted PDFs directly into your Firebase Cloud Storage container to manage your Curriculum notes eternally.
+                  Unlock the full power of native Document Tracking. Bypass the Free Tier restrictions and securely upload an additional 1 GB size of encrypted PDFs directly into your Firebase Cloud Storage container to manage your notes eternally.
                </p>
                <ul className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
-                  <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> 1 GB Maximum Configurable Size</li>
+                  <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> +1 GB Storage per Unlock</li>
                   <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Permanent File Lifetime</li>
                   <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Zero Data Archiving</li>
                   <li className="flex items-center gap-2 text-slate-300 text-sm font-bold"><Check className="w-4 h-4 text-sky-500"/> Memory-Weight Analytics</li>
@@ -431,7 +444,7 @@ function PricingContent() {
             <div className="md:w-1/3 w-full bg-[#020617] p-8 rounded-3xl border border-slate-800 shadow-xl flex flex-col items-center">
                <div className="text-slate-500 text-sm font-black uppercase tracking-widest mb-2">Monthly Fee</div>
                <div className="flex items-baseline gap-1 mb-6">
-                  <span className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-br from-sky-400 to-indigo-400">₹199</span>
+                  <span className="text-6xl font-black text-transparent bg-clip-text bg-gradient-to-br from-sky-400 to-indigo-400">₹149</span>
                </div>
                <div className="text-[10px] text-slate-500 text-center mb-4">
                   Subscription renews automatically unless cancelled at least 24 hours before the end of the current billing period.
@@ -456,7 +469,7 @@ function PricingContent() {
          </div>
          <div className="md:w-1/2 w-full bg-[#020617] rounded-2xl p-6 border border-slate-800">
             <div className="flex gap-2 mb-6 overflow-x-auto pb-2 custom-scrollbar">
-               {[1, 40, 100, 260]
+               {[1, 80, 170, 280, 399]
                   .filter(amt => amt !== 1 || isLocal)
                   .map(amt => (
                      <button 
