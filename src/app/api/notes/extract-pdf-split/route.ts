@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300; 
@@ -12,9 +13,14 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing PDF file payload" }, { status: 400 });
     }
 
-    const apiUrl = (process.env.EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_API_URL || "https://prepassist-extractor-848376794933.europe-west1.run.app").replace(/\/+$/, '');
+    const authHeader = req.headers.get("Authorization");
+    const headers: Record<string, string> = {};
+    if (authHeader) headers["Authorization"] = authHeader;
+
+    const apiUrl = getExtractorApiUrl();
     const backendResponse = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
       method: "POST",
+      headers,
       body: formData,
     });
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { generateUPSCIdentity } from '@/lib/ai/google-embeddings';
 import { pinecone } from '@/lib/pinecone';
+import { cleanPythonDictOrJsonToMarkdown } from '@/lib/normalize-content';
 
 export async function POST(req: Request) {
   try {
@@ -35,7 +36,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Security Mismatch: Insufficient Clearance." }, { status: 403 });
     }
 
-    const textToEmbed = noteData.content || "";
+    const rawContent = noteData.content || "";
+    const textToEmbed = cleanPythonDictOrJsonToMarkdown(rawContent);
     if (textToEmbed.length < 5 || textToEmbed === 'Data Encrypted') {
       return NextResponse.json({ success: true, message: "Empty/Encrypted note skipped." });
     }
@@ -83,6 +85,8 @@ export async function POST(req: Request) {
         syncedCount: 1,
         purgedCount: 0
     });
+
+    return NextResponse.json({ success: true, message: "Note vectorized successfully." });
 
   } catch (error: any) {
     console.warn("Vectorization API background warning:", error);

@@ -13,7 +13,7 @@ export async function POST(req: Request) {
 
     const authHeader = req.headers.get("Authorization") || "Bearer development";
     const apiUrl = getExtractorApiUrl();
-    const response = await fetch(`${apiUrl}/api/extract/url`, {
+    const response = await fetch(`${apiUrl}/api/url/url`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

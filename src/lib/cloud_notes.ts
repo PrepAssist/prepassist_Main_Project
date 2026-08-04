@@ -60,20 +60,24 @@ export const uploadNoteStorage = async (file: File, userId: string): Promise<str
    return publicUrl;
 };
 
+import { cleanPythonDictOrJsonToMarkdown } from "@/lib/normalize-content";
+
 export const saveCloudNote = async (note: CloudNote): Promise<string> => {
   try {
     const noteId = note.id || "local_" + Date.now().toString(36);
+    const sanitizedContent = cleanPythonDictOrJsonToMarkdown(note.content || "");
     
     const normalizedTags = (note.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
     
     // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
     let activeUpdates: UpdatePayload[] = [];
     if (normalizedTags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(normalizedTags, noteId, note.content, note.ignoredUpdateIds || []);
+       activeUpdates = await checkTopicUpdates(normalizedTags, noteId, sanitizedContent, note.ignoredUpdateIds || [], note.userId);
     }
 
     const finalNote = {
       ...note,
+      content: sanitizedContent,
       id: noteId,
       updatesList: activeUpdates,
       hasUpdates: activeUpdates.length > 0,
@@ -171,12 +175,20 @@ export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[
   return unsubscribe;
 };
 
-export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string, ignoredUpdateIds: string[] = []): Promise<UpdatePayload[]> => {
+const GENERIC_TAGS = new Set(['upsc', 'notes', 'study', 'general', 'currentaffairs', 'pdf', 'exam', 'test', 'ias', 'prep']);
+
+export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string, ignoredUpdateIds: string[] = [], userId?: string): Promise<UpdatePayload[]> => {
    try {
       if (!tags || tags.length === 0) return [];
 
-      let lowerTags = tags.map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
-      // array-contains-any forces a hard structural limit of exactly 10 parameters natively 
+      // Filter out overly broad generic tags to prevent false positive matches across unrelated topics
+      let lowerTags = tags
+         .map(t => t.replace(/^#/, '').toLowerCase().trim())
+         .filter(t => Boolean(t) && !GENERIC_TAGS.has(t));
+
+      if (lowerTags.length === 0) return [];
+
+      // array-contains-any forces a hard structural limit of 10 parameters
       if (lowerTags.length > 10) lowerTags = lowerTags.slice(0, 10);
       
       const qAffairs = query(
@@ -184,33 +196,29 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
          where("tags", "array-contains-any", lowerTags)
       );
 
-      const qGlobalNotes = query(
-         collection(db, "cloud_notes"),
-         where("tags", "array-contains-any", lowerTags)
-      );
+      // Restrict global notes matching to current user's own staged notes
+      const notesQueries = userId 
+         ? [query(collection(db, "cloud_notes"), where("userId", "==", userId), where("tags", "array-contains-any", lowerTags))]
+         : [];
 
-      // Execute both hashtag pipelines concurrently for zero latency natively
-      const [affairsSnap, notesSnap] = await Promise.all([
+      const [affairsSnap, notesSnaps] = await Promise.all([
           getDocs(qAffairs),
-          getDocs(qGlobalNotes)
+          Promise.all(notesQueries.map(q => getDocs(q)))
       ]);
 
       const updates: UpdatePayload[] = [];
-      const MATCH_THRESHOLD = 0.50; // Require 50% tag match
+      const MATCH_THRESHOLD = 0.80; // Require 80% specific tag match
       
       affairsSnap.forEach(doc => {
          if (ignoredUpdateIds.includes(doc.id)) return;
          const data = doc.data();
          const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
          
-         // Calculate structural metadata match percentage
          let matchCount = 0;
          lowerTags.forEach(tag => {
             if (docTags.includes(tag)) matchCount++;
          });
          
-         // We calculate percentage against the search query's length. 
-         // If they searched 2 tags, 2 must match to pass 85% (100%).
          const matchPercentage = matchCount / lowerTags.length;
 
          if (matchPercentage >= MATCH_THRESHOLD) {
@@ -225,40 +233,41 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
          }
       });
 
-      notesSnap.forEach(doc => {
-         if (ignoredUpdateIds.includes(doc.id)) return;
-         const data = doc.data();
-         // Structural Security: ONLY match against raw uploads / raw notes (isStaged: true)
-         if (data.isStaged === true) {
-             const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
-             
-             let matchCount = 0;
-             lowerTags.forEach(tag => {
-                if (docTags.includes(tag)) matchCount++;
-             });
-             
-             const matchPercentage = matchCount / lowerTags.length;
+      notesSnaps.forEach(snap => {
+         snap.forEach(doc => {
+            if (ignoredUpdateIds.includes(doc.id)) return;
+            const data = doc.data();
+            if (data.isStaged === true) {
+                const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+                
+                let matchCount = 0;
+                lowerTags.forEach(tag => {
+                   if (docTags.includes(tag)) matchCount++;
+                });
+                
+                const matchPercentage = matchCount / lowerTags.length;
 
-             let isIdenticalContent = false;
-             if (currentContent && data.content) {
-                const cleanCurrent = currentContent.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
-                const cleanDoc = data.content.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
-                if (cleanCurrent === cleanDoc && cleanCurrent.length > 20) {
-                   isIdenticalContent = true;
+                let isIdenticalContent = false;
+                if (currentContent && data.content) {
+                   const cleanCurrent = currentContent.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                   const cleanDoc = data.content.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                   if (cleanCurrent === cleanDoc && cleanCurrent.length > 20) {
+                      isIdenticalContent = true;
+                   }
                 }
-             }
 
-             if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId && !isIdenticalContent) {
-                 updates.push({
-                     title: data.title || "Raw Note",
-                     source: `Raw Notes - ${data.source || data.title || "User Upload"}`,
-                     date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                     excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
-                     imageUrl: data.fileUrl || data.imageUrl,
-                     id: doc.id
-                 });
-             }
-         }
+                if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId && !isIdenticalContent) {
+                    updates.push({
+                        title: data.title || "Raw Note",
+                        source: `Raw Notes - ${data.source || data.title || "User Upload"}`,
+                        date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                        excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
+                        imageUrl: data.fileUrl || data.imageUrl,
+                        id: doc.id
+                    });
+                }
+            }
+         });
       });
 
       return updates.slice(0, 50); // Hard limit to prevent 1MB Firestore document limit

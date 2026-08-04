@@ -24,6 +24,27 @@ import { doc, getDoc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 
+/** Clean raw note content into a plain-text preview string for card snippets.
+ *  Strips HTML tags, markdown symbols, literal \n sequences, raw Python dict/JSON syntax. */
+function getPlainPreview(content: string | undefined): string {
+  if (!content || content.length < 2) return '';
+  let t = content;
+  // Unescape literal \n, \t, \r stored from double-escaped JSON
+  t = t.replace(/\\n/g, ' ').replace(/\\t/g, ' ').replace(/\\r/g, '');
+  // Strip HTML tags
+  t = t.replace(/<[^>]*>?/gm, '');
+  // Remove raw Python dict / JSON syntax characters: { } [ ] ' "
+  t = t.replace(/[{}\[\]]/g, '');
+  // Remove Python-style key quoting patterns: 'Key': or "Key":
+  t = t.replace(/'([^']{1,80})'\s*:/g, '$1:');
+  t = t.replace(/"([^"]{1,80})"\s*:/g, '$1:');
+  // Strip leftover markdown symbols
+  t = t.replace(/[#*`_]/g, '');
+  // Collapse multiple spaces/newlines into single space
+  t = t.replace(/\s{2,}/g, ' ');
+  return t.trim();
+}
+
 const ExtractionProgress = ({ jobId }: { jobId: string }) => {
    const [progress, setProgress] = useState(0);
    const [status, setStatus] = useState("Initializing...");
@@ -81,7 +102,7 @@ const parseBoldText = (text: string) => {
    return parts.map((p, i) => 
       p.startsWith('**') && p.endsWith('**') 
          ? <strong key={i} className="font-bold text-[#2a2a2a]">{p.slice(2, -2)}</strong>
-         : p
+         : <span key={i}>{p}</span>
    );
 };
 
@@ -352,7 +373,11 @@ export default function NotesTracker() {
 
   const getNotesForSubject = (subject: string | null) => {
      if (!subject) return [];
-     return allNotes.filter(n => n.subject === subject);
+     return allNotes.filter(n => {
+        if (n.subject !== subject) return false;
+        const plainText = (n.content || "").replace(/<[^>]*>?/gm, '').replace(/[#*_-]/g, '').trim();
+        return plainText.length >= 300;
+     });
   };
 
   const handleSortNotes = (notes: CloudNote[]) => {
@@ -945,6 +970,8 @@ export default function NotesTracker() {
 
 
   const filteredGlobalNotes = handleSortNotes(searchQuery.trim() ? allNotes.filter(n => {
+     const plainText = (n.content || "").replace(/<[^>]*>?/gm, '').replace(/[#*_-]/g, '').trim();
+     if (plainText.length < 300) return false;
      const q = searchQuery.toLowerCase();
      return (
         n.title.toLowerCase().includes(q) ||
@@ -1096,7 +1123,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
-                                  {note.type === 'file' && !note.isExtracting ? (note.content && note.content.length > 5 ? note.content.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim() : "Native file payload attached safely retaining original bytes entirely.") : note.content?.replace(/<[^>]*>?/gm, '')}
+                                  {note.type === 'file' && !note.isExtracting ? (note.content && note.content.length > 5 ? getPlainPreview(note.content) : "Native file payload attached safely retaining original bytes entirely.") : getPlainPreview(note.content)}
                                </p>
                                
                                {note.isExtracting && note.jobId && (
@@ -1411,7 +1438,7 @@ export default function NotesTracker() {
                                </div>
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
-                                  {note.type === 'file' ? (note.content && note.content.length > 5 ? note.content.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim() : "Native file payload attached safely retaining original bytes entirely.") : note.content?.replace(/<[^>]*>?/gm, '').replace(/[#*`_]/g, '').trim()}
+                                  {note.type === 'file' ? (note.content && note.content.length > 5 ? getPlainPreview(note.content) : "Native file payload attached safely retaining original bytes entirely.") : getPlainPreview(note.content)}
                                </p>
 
                                <div className="flex items-center justify-between border-t border-[#e5e0d8] pt-4 mt-auto">

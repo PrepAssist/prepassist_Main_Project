@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { cleanPythonDictOrJsonToMarkdown } from '@/lib/normalize-content';
+import { getNotesGenerationPrompt } from '@/lib/constants/prompts';
 
 
 export async function POST(req: Request) {
@@ -27,7 +29,7 @@ export async function POST(req: Request) {
 
       // 2. Perform Pinecone Similarity Search
       const { pinecone } = await import('@/lib/pinecone');
-      const index = pinecone.index('reference-materials');
+      const index = pinecone.index('cloud-vault');
       const searchResults = await index.query({
         vector: queryVector,
         topK: 3,
@@ -43,26 +45,7 @@ export async function POST(req: Request) {
     }
 
     // --- PHASE 3: AUGMENTED GENERATION ---
-    const prompt = `You are an elite UPSC Civil Services Mentor natively aggregating multiple data vectors simultaneously.
-    You must intelligently synthesize an exhaustive, perfectly structured answer exclusively on the query: "${topic}".
-    
-    You are actively fusing three isolated sources:
-    1) User's Personal Vault (Stored context below)
-    2) Daily Current Affairs Database (Stored context below)
-    3) Your expansive foundational AI Knowledge (Fill in the academic gaps perfectly!)
-    
-    ### Extracted Context Arrays (Source 1 & 2 via Vector DB Matching):
-    ${contextPassages ? contextPassages : "[No local vector context extracted. Rely completely on Source 3: Your foundational LLM Knowledge Base!]"}
-
-    Your exhaustive output MUST strictly be in a stunning readable Markdown format featuring:
-    1. A sharp, crisp Introduction.
-    2. Historical Background // Contextual Evolution.
-    3. Multi-dimensional Analysis (Social, Economic, Political, Environmental, Security impacts).
-    4. Relevant Supreme Court Judgements, Committees, or Articles.
-    5. Real-time Current Events (Inject Data from Source 2 if applicable).
-    6. A highly visionary "Way Forward" or Conclusion emphasizing administrative logic.
-    
-    CRITICAL RULE: Just output the raw pristine markdown text. Avoid stating "Based on the internal context..." - speak authoritatively!`;
+    const prompt = getNotesGenerationPrompt(topic, contextPassages);
 
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
@@ -80,7 +63,7 @@ export async function POST(req: Request) {
     if (!response.ok) throw new Error(`API responded with ${response.status}`);
 
     const data = await response.json();
-    let resultText = data.choices[0]?.message?.content;
+    let resultText = data.choices[0]?.message?.content || "";
 
     // Cleanup markdown wrapping if the AI decides to wrap in ```markdown
     if (resultText?.startsWith("```markdown")) {
@@ -88,6 +71,8 @@ export async function POST(req: Request) {
     } else if (resultText?.startsWith("```")) {
       resultText = resultText.replace("```", "").replace(/```$/, "").trim();
     }
+
+    resultText = cleanPythonDictOrJsonToMarkdown(resultText);
 
     return NextResponse.json({ title: topic, markdownContext: resultText.trim() });
   } catch (error) {

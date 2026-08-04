@@ -11,10 +11,15 @@ export async function POST(req: Request) {
 
     let backendResponse: Response;
 
+    const authHeader = req.headers.get("Authorization");
+    const headers: Record<string, string> = {};
+    if (authHeader) headers["Authorization"] = authHeader;
+
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
       backendResponse = await fetch(`${apiUrl}/api/extract/advanced/segregate-pdf`, {
         method: 'POST',
+        headers,
         body: formData,
       });
     } else {
@@ -24,11 +29,10 @@ export async function POST(req: Request) {
       } catch (e) {
         body = {};
       }
+      const jsonHeaders = { 'Content-Type': 'application/json', ...headers };
       backendResponse = await fetch(`${apiUrl}/api/extract/advanced/segregate-pdf`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: jsonHeaders,
         body: JSON.stringify(body),
       });
     }
