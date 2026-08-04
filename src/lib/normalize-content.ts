@@ -10,6 +10,7 @@
  */
 
 import { marked } from 'marked';
+import JSON5 from 'json5';
 
 const HAS_HTML = /<[a-z][\s\S]*>/i;
 const HAS_RAW_MARKDOWN = /^#{1,4}\s|\*\*[^*]+\*\*/m;
@@ -53,16 +54,32 @@ function parseObjectToMarkdown(val: any, depth = 1): string {
 
   if (typeof val === 'object') {
     const lines: string[] = [];
+    // Smart heuristic for object with "title/heading" and "content/body"
+    const keys = Object.keys(val).map(k => k.toLowerCase());
+    if (keys.length <= 4 && (keys.includes('title') || keys.includes('heading')) && (keys.includes('content') || keys.includes('body') || keys.includes('description'))) {
+        const titleKey = Object.keys(val).find(k => k.toLowerCase() === 'title' || k.toLowerCase() === 'heading');
+        const contentKey = Object.keys(val).find(k => k.toLowerCase() === 'content' || k.toLowerCase() === 'body' || k.toLowerCase() === 'description');
+        if (titleKey && contentKey) {
+            const title = val[titleKey];
+            const content = parseObjectToMarkdown(val[contentKey], depth + 1);
+            if (typeof title === 'string') {
+               return `### ${title}\n\n${content}`;
+            }
+        }
+    }
+
     for (const [key, value] of Object.entries(val)) {
       // HARD FILTER: skip any front-matter keys at any nesting level
       if (isFrontMatterKey(key)) continue;
 
-      // Transparent pass-through for 'notes' / 'description' wrapper keys
-      if ((key.toLowerCase() === 'notes' || key.toLowerCase() === 'description') && (Array.isArray(value) || typeof value === 'string')) {
+      // Transparent pass-through for 'notes' / 'description' / 'markdown' wrapper keys
+      if ((key.toLowerCase() === 'notes' || key.toLowerCase() === 'description' || key.toLowerCase() === 'markdown' || key.toLowerCase() === 'values') && (Array.isArray(value) || typeof value === 'string')) {
         const rendered = parseObjectToMarkdown(value, depth);
         if (rendered.trim()) lines.push(rendered);
         continue;
       }
+      // Transparent pass-through for the specific weird legacy wrapper key
+      if (key.includes('ALLOWED SUBJECTS')) continue;
 
       if (depth === 1) {
         // Top-level section: use ## heading
@@ -107,6 +124,10 @@ function parsePythonLiteralToMarkdown(raw: string): string {
     const items: string[] = [];
     const strRegex = /(?:'([^'\\]*(?:\\.[^'\\]*)*)'|"([^"\\]*(?:\\.[^"\\]*)*)")/g;
     let match;
+    // Before treating it as a flat array of strings, check if it looks like an array of objects
+    if (text.includes('{') && text.includes('}')) {
+      return parsePythonDictFallback(text);
+    }
     while ((match = strRegex.exec(text)) !== null) {
       const val = (match[1] !== undefined ? match[1] : match[2]).replace(/\\'/g, "'").replace(/\\"/g, '"');
       const cleanVal = val.replace(/^[-\*\u2022]\s*/, '').trim();
@@ -161,18 +182,18 @@ export function cleanPythonDictOrJsonToMarkdown(raw: string): string {
   // Detect raw Python dict or array string formats e.g. {'key': 'val'} or ['item1', 'item2']
   if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
     try {
-      let jsonParsable = trimmed;
-      if (trimmed.includes("'")) {
-        jsonParsable = trimmed
-          .replace(/'/g, '"')
-          .replace(/True/g, 'true')
-          .replace(/False/g, 'false')
-          .replace(/None/g, 'null');
-      }
-      const parsed = JSON.parse(jsonParsable);
+      // First try standard JSON
+      const parsed = JSON.parse(trimmed);
       return parseObjectToMarkdown(parsed);
-    } catch (e) {
-      return parsePythonLiteralToMarkdown(trimmed);
+    } catch (e1) {
+      try {
+        // Fallback to JSON5 to natively handle Python's single quotes, unquoted keys, and trailing commas
+        const parsed = JSON5.parse(trimmed);
+        return parseObjectToMarkdown(parsed);
+      } catch (e2) {
+        // Absolute worst case fallback for completely broken strings
+        return parsePythonLiteralToMarkdown(trimmed);
+      }
     }
   }
 
