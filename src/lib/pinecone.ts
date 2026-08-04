@@ -85,7 +85,7 @@ export async function upsertRecords(
 
   const index = pinecone.index(indexName);
   for (let i = 0; i < usable.length; i += batchSize) {
-    await index.upsert(usable.slice(i, i + batchSize));
+    await index.upsert({ records: usable.slice(i, i + batchSize) });
   }
   return usable.length;
 }
