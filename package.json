@@ -30,6 +30,7 @@
     "firebase-admin": "^10.3.0",
     "firebase-admin-a14c8a5423a75469": "npm:firebase-admin@^13.9.0",
     "framer-motion": "^12.38.0",
+    "json5": "^2.2.3",
     "lucide-react": "^1.7.0",
     "mammoth": "^1.12.0",
     "marked": "^18.0.5",
