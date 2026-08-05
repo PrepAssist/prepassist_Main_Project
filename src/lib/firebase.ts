@@ -16,23 +16,16 @@ const isConfigValid = !!firebaseConfig.apiKey;
 const activeConfig = isConfigValid ? firebaseConfig : { ...firebaseConfig, apiKey: "mock-api-key-for-build-safety" };
 
 export const app = !getApps().length ? initializeApp(activeConfig) : getApp();
-
-let adminAppInstance;
-try {
-  adminAppInstance = getApp("admin");
-} catch {
-  adminAppInstance = initializeApp(activeConfig, "admin");
-}
-export const adminApp = adminAppInstance;
+export const adminApp = app;
 
 // Firebase Storage specifically optimized for Cloud Notes Vault
 export const storage = getStorage(app);
-export const adminStorage = getStorage(adminApp);
+export const adminStorage = storage;
 
 // Firestore specifically for Current Affairs Database Tables
 export const db = getFirestore(app);
-export const adminDb = getFirestore(adminApp);
+export const adminDb = db;
 
 // Firebase Auth for unified identity management
 export const auth = getAuth(app);
-export const adminAuth = getAuth(adminApp);
+export const adminAuth = auth;

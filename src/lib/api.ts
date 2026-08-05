@@ -17,6 +17,19 @@ export function getApiUrl(path: string) {
     return cleanPath ? `${base}/${cleanPath}` : base;
 }
 
+export function getAdminUrl(path: string = "") {
+    let base = "";
+    if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+        base = `http://${window.location.hostname}:3001`;
+    } else {
+        base = (process.env.NEXT_PUBLIC_ADMIN_URL || "https://admin.prepassist.in").trim();
+    }
+    base = base.replace(/\/+$/, "");
+    let cleanPath = path ? path.replace(/^\/+/, "") : "";
+    return cleanPath ? `${base}/${cleanPath}` : base;
+}
+
+
 export async function uploadDocumentAPI(file: File) {
     const auth = getAuth(app);
     const token = await auth.currentUser?.getIdToken();

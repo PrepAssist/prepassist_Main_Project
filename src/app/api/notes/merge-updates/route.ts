@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { marked } from "marked";
 import { cleanPythonDictOrJsonToMarkdown } from "@/lib/normalize-content";
 import { getNotesMergePrompt } from "@/lib/constants/prompts";
+import { getExtractorApiUrl } from "@/lib/extractor-url";
 
 export async function POST(req: Request) {
   try {
@@ -11,12 +12,35 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing explicitly required notes or updates array structurally." }, { status: 400 });
     }
 
+    // Try Extractor LangChain Notes Merge Pipeline
+    try {
+      const apiUrl = getExtractorApiUrl();
+      const authHeader = req.headers.get("Authorization");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (authHeader) headers["Authorization"] = authHeader;
+
+      const backendResponse = await fetch(`${apiUrl}/api/notes/merge-updates`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ existingContent, updates })
+      });
+
+      if (backendResponse.ok) {
+        const data = await backendResponse.json();
+        if (data.mergedText) {
+          return NextResponse.json({ mergedText: data.mergedText });
+        }
+      }
+    } catch (extractorErr) {
+      console.warn("Extractor LangChain Merge Pipeline unreachable, falling back to direct OpenRouter:", extractorErr);
+    }
+
+    // Fallback if Extractor API is unavailable
     if (!process.env.OPENROUTER_API_KEY) {
       throw new Error("Missing OpenRouter framework API Key natively.");
     }
 
     const updatesString = updates.map((u: any, i: number) => `Update ${i + 1} (${u.date} - ${u.source}): ${u.title}\n${u.excerpt}`).join('\n\n');
-
     const prompt = getNotesMergePrompt(existingContent, updatesString);
 
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -38,12 +62,9 @@ export async function POST(req: Request) {
     const aiData = await res.json();
     let mergedMarkdown = aiData.choices?.[0]?.message?.content || "";
 
-    // Auto-strip accidental nested markdown wrappings explicitly
     mergedMarkdown = mergedMarkdown.replace(/^```[a-z]*\s*/i, '').replace(/```$/, '').trim();
     mergedMarkdown = cleanPythonDictOrJsonToMarkdown(mergedMarkdown);
 
-    // Convert markdown → HTML so it is always stored as consistent HTML in Firebase
-    // This ensures the note viewer (which uses dangerouslySetInnerHTML) renders it correctly
     const mergedText = marked.parse(mergedMarkdown) as string;
 
     return NextResponse.json({ mergedText });
@@ -53,3 +74,4 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }
 }
+
