@@ -1,14 +1,40 @@
 import { NextResponse } from 'next/server';
 import { cleanPythonDictOrJsonToMarkdown } from '@/lib/normalize-content';
 import { getNotesGenerationPrompt } from '@/lib/constants/prompts';
-
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export async function POST(req: Request) {
   try {
-    const { topic } = await req.json();
+    const { topic, subject, top_k } = await req.json();
 
     if (!topic) {
       return NextResponse.json({ error: "No topic provided" }, { status: 400 });
+    }
+
+    // Try Extractor LangChain Notes Generation Pipeline
+    try {
+      const apiUrl = getExtractorApiUrl();
+      const authHeader = req.headers.get("Authorization");
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (authHeader) headers["Authorization"] = authHeader;
+
+      const backendResponse = await fetch(`${apiUrl}/api/notes/generate`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ topic, subject, top_k: top_k || 5 })
+      });
+
+      if (backendResponse.ok) {
+        const data = await backendResponse.json();
+        if (data.markdownContext) {
+          return NextResponse.json({
+            title: data.title || topic,
+            markdownContext: data.markdownContext
+          });
+        }
+      }
+    } catch (extractorErr) {
+      console.warn("Extractor LangChain Generation Pipeline unreachable, falling back to direct route:", extractorErr);
     }
 
     const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -65,7 +91,6 @@ export async function POST(req: Request) {
     const data = await response.json();
     let resultText = data.choices[0]?.message?.content || "";
 
-    // Cleanup markdown wrapping if the AI decides to wrap in ```markdown
     if (resultText?.startsWith("```markdown")) {
       resultText = resultText.replace("```markdown", "").replace(/```$/, "").trim();
     } else if (resultText?.startsWith("```")) {
@@ -80,3 +105,4 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Failed to generate notes." }, { status: 500 });
   }
 }
+

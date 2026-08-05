@@ -4,7 +4,7 @@
 
 import Link from "next/link";
 import { useState, useEffect, useRef } from "react";
-import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle, CheckCircle2, Wand2 } from "lucide-react";
+import { ArrowLeft, Bell, BellRing, FileText, Camera, Globe, UploadCloud, Plus, File, Search, Loader2, BookOpen, X, XCircle, Star, StarOff, Trash2, ListFilter, EyeOff, AlertCircle, CheckCircle2, Wand2, Sparkles } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -253,7 +253,8 @@ export default function NotesTracker() {
   const [sortOption, setSortOption] = useState<string>("newest");
   
   // Ingestion State
-  const [activeMode, setActiveMode] = useState<'text'|'file'|'camera'|'url'>('text');
+  const [activeMode, setActiveMode] = useState<'text'|'file'|'camera'|'url'|'langchain'>('text');
+  const [aiTopic, setAiTopic] = useState("");
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [viewingNote, setViewingNote] = useState<CloudNote | null>(null);
   const [noteTitle, setNoteTitle] = useState("");
@@ -794,9 +795,33 @@ export default function NotesTracker() {
      let data = await cacheManager.get<any>(splitCacheKey);
      let chunks = data?.chunks;
 
+     const formatPdfSplitCredits = (fileSizeBytes: number) => {
+        const mb = fileSizeBytes / (1024 * 1024);
+        if (mb >= 1.0) {
+           const formattedMB = mb.toFixed(1);
+           const credits = Math.max(1, Math.round(mb));
+           return {
+              sizeText: `${formattedMB} MB`,
+              credits,
+              badgeText: `${formattedMB} MB · ${credits} Credit${credits > 1 ? 's' : ''} Required`,
+              buttonText: `${credits} Credit${credits > 1 ? 's' : ''} for ${formattedMB} MB`
+           };
+        } else {
+           const formattedKB = Math.round(fileSizeBytes / 1024);
+           return {
+              sizeText: `${formattedKB} KB`,
+              credits: 1,
+              badgeText: `${formattedKB} KB · 1 Credit Required`,
+              buttonText: `1 Credit for ${formattedKB} KB`
+           };
+        }
+     };
+
+     const creditInfo = formatPdfSplitCredits(pdfSplitFile.size);
+
      if (!chunks || Object.keys(chunks).length === 0) {
         try {
-           await deductCredit(userId, 3, "AI Multi-Subject PDF Split");
+           await deductCredit(userId, creditInfo.credits, `AI Multi-Subject PDF Split (${creditInfo.sizeText})`);
         } catch (creditErr: any) {
            setIsProcessing(false);
            setSavingStatus("");
@@ -868,13 +893,17 @@ export default function NotesTracker() {
 
      let fileUrl = "";
      try {
-        setSavingStatus("Uploading Source PDF...");
-        fileUrl = await uploadNoteStorage(pdfSplitFile, userId);
+        setSavingStatus("Uploading Source PDF to Vault Storage...");
+        fileUrl = await Promise.race([
+           uploadNoteStorage(pdfSplitFile, userId),
+           new Promise<string>((_, reject) => setTimeout(() => reject(new Error("Upload timeout")), 12000))
+        ]).catch(() => "");
      } catch (uploadErr) {
         console.warn("Failed to upload physical file, proceeding without it.");
      }
 
      try {
+        setSavingStatus("Creating & Vectorizing Extracted Subject Notes...");
         const newNotes: CloudNote[] = [];
         for (const subject of Object.keys(chunks)) {
            const content = chunks[subject];
@@ -947,7 +976,7 @@ export default function NotesTracker() {
          await loadVault();
          
          setIsEditorOpen(false);
-         setNoteTitle(""); setNoteContent(""); setActiveFile(null); setCameraImage(null); setSourceUrl(""); setNoteTags("");
+         setNoteTitle(""); setNoteContent(""); setActiveFile(null); setCameraImage(null); setSourceUrl(""); setNoteTags(""); setAiTopic("");
       } catch (err) {
          alert("Tracker Sync Failed.");
       } finally {
@@ -959,13 +988,44 @@ export default function NotesTracker() {
   const handleCancelEditor = () => {
       if (abortControllerRef.current) abortControllerRef.current.abort();
       setIsEditorOpen(false);
-      setNoteTags("");
+      setNoteTags(""); setAiTopic(""); setNoteTitle(""); setNoteContent(""); setActiveFile(null); setCameraImage(null); setSourceUrl("");
   };
 
-  const startIngestion = (mode: 'text'|'file'|'camera'|'url') => {
+  const startIngestion = (mode: 'text'|'file'|'camera'|'url'|'langchain') => {
       setIsAddModalOpen(false);
       setActiveMode(mode);
       setIsEditorOpen(true);
+  };
+
+  const executeLangChainNoteGeneration = async () => {
+      if (!aiTopic.trim()) return alert("Please enter a target UPSC topic for LangChain RAG generation.");
+      setIsProcessing(true);
+      setSavingStatus("Invoking LangChain RAG Engine...");
+      try {
+          const { marked } = await import('marked');
+          const res = await fetch("/api/notes/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                  topic: aiTopic.trim(),
+                  subject: activeSubject || undefined
+              })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "LangChain Note Generation Failed");
+
+          setNoteTitle(data.title || aiTopic.trim());
+          setNoteContent(marked.parse(data.markdownContext || "") as string);
+          if (!noteTags) {
+              const tagSubject = activeSubject ? activeSubject.replace(/\s+/g, '') : 'UPSC';
+              setNoteTags(`#${tagSubject}, #LangChainRAG`);
+          }
+      } catch (err: any) {
+          alert("LangChain Generation Error: " + err.message);
+      } finally {
+          setIsProcessing(false);
+          setSavingStatus("");
+      }
   };
 
 
@@ -1085,8 +1145,8 @@ export default function NotesTracker() {
                       {filteredGlobalNotes.length === 0 ? (
                          <div className="col-span-full py-12 text-center text-[#a89f91] font-medium text-sm">No notes bound to this Hash/Sequence.</div>
                       ) : (
-                         filteredGlobalNotes.map(note => (
-                            <div key={note.id} onClick={(e) => { 
+                         filteredGlobalNotes.map((note, index) => (
+                            <div key={note.id ? `global-${note.id}-${index}` : `global-${index}`} onClick={(e) => { 
                                if ((e.target as HTMLElement).tagName.toLowerCase() === 'input') return;
                                if ((e.target as HTMLElement).closest('button')) return;
                                setActiveSubject(note.subject); 
@@ -1391,6 +1451,37 @@ export default function NotesTracker() {
                          {activeMode === 'text' && (
                              <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Write absolute mastery..." className="w-full h-64 bg-transparent outline-none text-[#333] font-medium text-base" />
                          )}
+
+                         {activeMode === 'langchain' && (
+                            <div className="space-y-4">
+                               <div className="p-4 bg-[#fdf4ed] border border-[#f97316]/20 rounded-xl mb-2">
+                                  <div className="flex items-center gap-2 text-[#f97316] font-bold text-sm mb-1">
+                                     <Sparkles className="w-4 h-4" /> LangChain RAG Notes Generator
+                                  </div>
+                                  <p className="text-xs text-[#8b5a2b]">
+                                     Extracts relevant vector context from your Vault & knowledge base and synthesizes an exhaustive, structured study note using LangChain.
+                                  </p>
+                               </div>
+                               <div className="flex gap-3">
+                                  <input 
+                                     type="text" 
+                                     value={aiTopic} 
+                                     onChange={e => setAiTopic(e.target.value)} 
+                                     placeholder="Enter UPSC Topic (e.g. Basic Structure Doctrine, Green Hydrogen, Article 370)..." 
+                                     className="flex-1 bg-[#fdfcfb] border border-[#e5e0d8] rounded-xl px-4 py-3 text-sm outline-none focus:border-[#f97316]"
+                                     onKeyDown={e => { if (e.key === 'Enter') executeLangChainNoteGeneration(); }}
+                                  />
+                                  <button 
+                                     onClick={executeLangChainNoteGeneration} 
+                                     disabled={!aiTopic.trim() || isProcessing} 
+                                     className="px-6 py-3 bg-[#f97316] hover:bg-[#d95f0e] text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-40 transition-all shrink-0"
+                                  >
+                                     {isProcessing ? <Loader2 className="animate-spin w-4 h-4" /> : <><Sparkles className="w-4 h-4"/> Generate via LangChain</>}
+                                  </button>
+                               </div>
+                               <RichTextEditor value={noteContent} onChange={setNoteContent} placeholder="Generated LangChain study note will populate here for review & edits..." className="w-full h-64 bg-[#fdfcfb] border border-[#e5e0d8] rounded-xl p-4 text-[#333] font-sans text-sm outline-none focus:border-[#f97316]/50" />
+                            </div>
+                         )}
                       </div>
                    </div>
                 )}
@@ -1401,8 +1492,8 @@ export default function NotesTracker() {
                       {activeNotes.length === 0 ? (
                          <div className="col-span-full py-12 text-center text-[#a89f91] font-medium text-sm">Target nodes explicitly empty.</div>
                       ) : (
-                         activeNotes.map(note => (
-                            <div key={note.id} onClick={(e) => { 
+                         activeNotes.map((note, index) => (
+                            <div key={note.id ? `note-${note.id}-${index}` : `note-${index}`} onClick={(e) => { 
                                if ((e.target as HTMLElement).tagName.toLowerCase() === 'input') return;
                                if ((e.target as HTMLElement).closest('button')) return;
                                setViewingNote(note); 
@@ -1447,7 +1538,8 @@ export default function NotesTracker() {
                                      {note.type === 'camera' && <Camera className="w-3 h-3"/>}
                                      {note.type === 'url' && <Globe className="w-3 h-3"/>}
                                      {note.type === 'text' && <FileText className="w-3 h-3"/>}
-                                     {note.type.toUpperCase()}
+                                     {note.type === 'langchain' && <Sparkles className="w-3 h-3 text-[#f97316]"/>}
+                                     {note.type === 'langchain' ? 'LANGCHAIN RAG' : note.type.toUpperCase()}
                                   </span>
                                   <div className="flex items-center gap-4">
                                      <div className="flex flex-col text-right pr-2">
@@ -1602,6 +1694,16 @@ export default function NotesTracker() {
                          </div>
                       </button>
                       
+                      <button onClick={() => startIngestion('langchain')} className="p-6 border-2 border-[#f97316]/40 bg-[#fdf4ed] rounded-2xl flex flex-col items-center justify-center gap-3 hover:bg-[#f97316]/10 hover:border-[#f97316] transition-all group col-span-2 shadow-sm">
+                         <div className="w-12 h-12 rounded-full bg-[#f97316]/20 group-hover:bg-[#f97316]/30 flex items-center justify-center transition-colors">
+                            <Sparkles className="w-6 h-6 text-[#f97316]" />
+                         </div>
+                         <div className="text-center">
+                            <h4 className="font-bold text-[#f97316] text-sm flex items-center gap-1.5 justify-center">LangChain AI RAG</h4>
+                            <p className="text-xs text-[#8b5a2b] mt-0.5 font-medium">Synthesize Study Notes via LangChain</p>
+                         </div>
+                      </button>
+
                    </div>
                 </motion.div>
              </motion.div>
@@ -1618,26 +1720,53 @@ export default function NotesTracker() {
                        <button onClick={() => {setIsPdfExtractSplitModalOpen(false); setPdfSplitFile(null);}} className="text-[#8b5a2b] hover:text-[#2a2a2a] transition-colors font-bold text-sm">Close</button>
                     </div>
                     <div className="p-8">
-                       <p className="text-sm text-[#8b5a2b]/80 mb-6 font-medium">Upload a comprehensive PDF. The AI will analyze the contents, chunk the data, and automatically map everything into Core Subjects as individual notes.</p>
+                       <p className="text-sm text-[#8b5a2b]/80 mb-4 font-medium">Upload a comprehensive PDF. The AI will analyze the contents, chunk the data, and automatically map everything into Core Subjects as individual notes.</p>
+                       
+                       <div className="flex justify-end mb-3">
+                          <div className="inline-flex items-center gap-2 text-xs font-medium text-[#8b5a2b] bg-[#fdf4ed] border border-[#f97316]/25 px-3 py-1 rounded-full shadow-2xs">
+                             <Sparkles className="w-3.5 h-3.5 text-[#f97316] shrink-0" />
+                             <span><strong>Optimization Tip:</strong> Compress your PDF before uploading to conserve credits.</span>
+                          </div>
+                       </div>
+                       
                        <div className="bg-[#f3efe9] rounded-xl p-8 text-center border-2 border-dashed border-[#d1c8b8] mb-6 relative hover:bg-[#fdfcfb] transition-colors">
                           <input type="file" onChange={(e) => e.target.files && setPdfSplitFile(e.target.files[0])} className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" accept=".pdf" />
                           {pdfSplitFile ? (
-                             <div className="font-bold text-[#8b5a2b] flex flex-col items-center">
-                                <File className="w-10 h-10 mb-2 text-[#f97316]"/>
-                                {pdfSplitFile.name}
-                             </div>
+                             (() => {
+                                 const mb = pdfSplitFile.size / (1024 * 1024);
+                                 const isMB = mb >= 1.0;
+                                 const sizeText = isMB ? `${mb.toFixed(1)} MB` : `${Math.round(pdfSplitFile.size / 1024)} KB`;
+                                 const credits = isMB ? Math.max(1, Math.round(mb)) : 1;
+                                 return (
+                                    <div className="font-bold text-[#8b5a2b] flex flex-col items-center">
+                                       <File className="w-10 h-10 mb-2 text-[#f97316]"/>
+                                       <span className="truncate max-w-xs">{pdfSplitFile.name}</span>
+                                       <span className="text-xs text-[#f97316] font-black mt-2 bg-[#f97316]/10 px-3 py-1.5 rounded-full border border-[#f97316]/30 flex items-center gap-1">
+                                          {sizeText} · {credits} Credit{credits > 1 ? 's' : ''} Required
+                                       </span>
+                                    </div>
+                                 );
+                              })()
                           ) : (
                              <div className="text-[#8b5a2b] font-bold text-sm flex flex-col items-center">
                                 <UploadCloud className="w-10 h-10 mb-2 text-[#2a2a2a]"/>
-                                Click or drag PDF here
+                                Click or drag PDF here (1 Credit per MB, min 1 Credit)
                              </div>
                           )}
                        </div>
                        <button onClick={executePdfMultiExtract} disabled={!pdfSplitFile || isProcessing} className="w-full px-6 py-4 bg-[#f97316] hover:bg-[#d95f0e] text-white rounded-xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-50 transition-colors shadow-lg shadow-[#f97316]/20">
                           {isProcessing ? (
                               <><Loader2 className="animate-spin w-5 h-5"/> {savingStatus || "Processing..."}</>
+                          ) : pdfSplitFile ? (
+                              (() => {
+                                 const mb = pdfSplitFile.size / (1024 * 1024);
+                                 const isMB = mb >= 1.0;
+                                 const sizeText = isMB ? `${mb.toFixed(1)} MB` : `${Math.round(pdfSplitFile.size / 1024)} KB`;
+                                 const credits = isMB ? Math.max(1, Math.round(mb)) : 1;
+                                 return <><FileText className="w-5 h-5"/> Run AI PDF Split Engine ({credits} Credit{credits > 1 ? 's' : ''} for {sizeText})</>;
+                              })()
                           ) : (
-                              <><FileText className="w-5 h-5"/> Run AI PDF Split Engine (3 Credits)</>
+                              <><FileText className="w-5 h-5"/> Select a PDF Document</>
                           )}
                        </button>
                     </div>

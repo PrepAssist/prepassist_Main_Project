@@ -11,7 +11,7 @@ export const OPTIONAL_SUBJECTS = ["Geography", "History", "Public Administration
 export const OTHER_SUBJECTS = ["Physics", "Chemistry", "Mathematics", "Statistics", "Botany", "Zoology", "Geology", "Agriculture", "Animal Husbandry", "Civil Engineering", "Electrical Engineering", "Mechanical Engineering"];
 
 // Strict Typings ensuring polymorphic Note bounds
-export type NoteType = 'text' | 'file' | 'camera' | 'url';
+export type NoteType = 'text' | 'file' | 'camera' | 'url' | 'langchain';
 
 export interface UpdatePayload {
   title: string;

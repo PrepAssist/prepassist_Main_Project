@@ -567,9 +567,9 @@ export default function LoginPage() {
               </p>
               
               <div className="mt-6">
-                 <Link href="/admin/login" className="text-[10px] text-white/30 hover:text-white/50 uppercase tracking-widest font-black transition-colors flex items-center justify-center gap-2">
+                 <a href="http://localhost:3001/login" className="text-[10px] text-white/30 hover:text-white/50 uppercase tracking-widest font-black transition-colors flex items-center justify-center gap-2">
                     <Lock className="w-3 h-3" /> Secure Administrative Gateway
-                 </Link>
+                 </a>
               </div>
            </div>
          </motion.div>

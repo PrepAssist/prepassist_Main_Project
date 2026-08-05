@@ -254,8 +254,7 @@ export default function Home() {
                 <Link href="/privacy-policy" className="hover:text-slate-800 cursor-pointer transition-colors">Privacy Policy</Link>
                 <Link href="/terms" className="hover:text-slate-800 cursor-pointer transition-colors">Terms & Conditions</Link>
                 <Link href="/delete-account" className="hover:text-slate-800 cursor-pointer transition-colors">Delete Account</Link>
-                <a href="mailto:support@prepassist.in" className="hover:text-slate-800 cursor-pointer transition-colors">Contact Us</a>
-                <Link href="/admin/login" className="hover:text-indigo-600 transition-colors">Admin Gateway</Link>
+                <a href="http://localhost:3001/login" className="hover:text-indigo-600 transition-colors">Admin Gateway</a>
             </div>
          </div>
       </footer>
