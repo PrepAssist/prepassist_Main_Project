@@ -21,6 +21,7 @@ export interface UpdatePayload {
   imageUrl?: string;
   id?: string;
   content?: string;
+  type?: string; // 'vault' for raw notes, 'news' for global news
 }
 
 export interface CloudNote {
@@ -46,7 +47,7 @@ export interface CloudNote {
   isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
   isExtracting?: boolean;
   jobId?: string;
-  mergedSources?: { title: string; source: string; date: string; excerpt?: string; content?: string; imageUrl?: string }[]; // Permanent record of all articles/data merged into this note
+  mergedSources?: { title: string; source: string; type?: string; date: string; excerpt?: string; content?: string; imageUrl?: string }[]; // Permanent record of all articles/data merged into this note
 }
 
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
