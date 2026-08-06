@@ -119,9 +119,9 @@ const formatCleanSource = (source?: string) => {
 
 const formatUpdateTitle = (title: string, source?: string) => {
    if (!title) return "Untitled";
-   const cleanTitle = title.replace(/\[Global Vault\]\s*/i, '');
+   const cleanTitle = title.replace(/\[Global Vault\]\s*/i, '').replace(/\[Personal Vault\]\s*/i, '').trim();
    const cleanSource = formatCleanSource(source);
-   const isRawNote = (source || "").toLowerCase().includes("raw notes");
+   const isRawNote = (source || "").toLowerCase().includes("raw notes") || (source || "").toLowerCase().includes("vault") || title.toLowerCase().includes("[personal vault]") || title.toLowerCase().includes("vault");
 
    if (isRawNote) {
       return `CLOUD VAULT - ${cleanTitle}`;
@@ -539,6 +539,7 @@ export default function NotesTracker() {
               mergedItems.push({
                   title: u.title,
                   source: u.source,
+                  type: u.type || "",
                   date: u.date,
                   excerpt: u.excerpt,
                   content: fullContent,
@@ -586,17 +587,22 @@ export default function NotesTracker() {
      if (!update.content && !fetchedContents[uniqueKey] && update.id) {
         setLoadingContents(prev => ({ ...prev, [uniqueKey]: true }));
         try {
-           const isCommunity = update.title.startsWith("[Community Insight]") || 
-                               update.source.includes("Global Cloud Vault") || 
-                               update.source.includes("Global Database Matrix") || 
-                               update.source.includes("Personal Data Vault") || 
-                               update.source.includes("Cloud Vault") || 
-                               update.title.includes("[Vault Data]");
-           const collectionName = isCommunity ? "cloud_notes" : "current_affairs";
-           const docRef = doc(db, collectionName, update.id);
-           const docSnap = await getDoc(docRef);
+           const isVault = update.type === 'vault' || 
+                           update.source?.toLowerCase().includes("raw notes") || 
+                           update.title?.toLowerCase().includes("[personal vault]") || 
+                           update.title?.includes("[Vault Data]");
+                           
+           const primaryCollection = isVault ? "cloud_notes" : "current_affairs";
+           const fallbackCollection = isVault ? "current_affairs" : "cloud_notes";
+           
+           let docSnap = await getDoc(doc(db, primaryCollection, update.id));
+           if (!docSnap.exists()) {
+              docSnap = await getDoc(doc(db, fallbackCollection, update.id));
+           }
+
            if (docSnap.exists()) {
-              const fullContent = docSnap.data().content || "";
+              const data = docSnap.data();
+              const fullContent = data.content || data.text || data.excerpt || "";
               setFetchedContents(prev => ({ ...prev, [uniqueKey]: fullContent }));
            } else {
               setFetchedContents(prev => ({ ...prev, [uniqueKey]: "Content no longer available." }));
@@ -1828,7 +1834,7 @@ export default function NotesTracker() {
                                 {viewingNote.mergedSources.map((src, i) => {
                                    const key = `merged-src-${i}`;
                                    const isOpen = !!expandedUpdates[key];
-                                   const isVault = (src.title || "").toLowerCase().includes("vault") || (src.source || "").toLowerCase().includes("vault") || (src.source || "").toLowerCase().includes("raw notes");
+                                   const isVault = src.type === 'vault' || (src.title || "").toLowerCase().includes("vault") || (src.source || "").toLowerCase().includes("vault") || (src.source || "").toLowerCase().includes("raw notes");
                                    return (
                                       <div key={i} className={`border ${isVault ? 'border-violet-100' : 'border-emerald-100'} rounded-xl overflow-hidden`}>
                                          {/* Header row — always visible */}
@@ -1916,19 +1922,27 @@ export default function NotesTracker() {
                                </h4>
                                <div className="space-y-4">
                                    {[...(viewingNote.updatesList || [])].map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
-                                      const isAVault = a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
-                                      const isBVault = b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
+                                      const isAVault = a.update.type === 'vault' || a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
+                                      const isBVault = b.update.type === 'vault' || b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
                                       if (isAVault && !isBVault) return -1;
                                       if (!isAVault && isBVault) return 1;
                                       return 0;
                                    }).map(({ update, originalIndex: idx }) => {
                                       const updateKey = `viewing-${update.id || idx}`;
                                       const isExpanded = !!expandedUpdates[updateKey];
+                                      const isRaw = update.type === 'vault' || (update.source || "").toLowerCase().includes("raw notes") || (update.source || "").toLowerCase().includes("vault") || (update.title || "").toLowerCase().includes("[personal vault]");
                                       return (
                                          <div key={idx} className="bg-white p-5 rounded-xl border border-[#f97316]/10 shadow-sm relative overflow-hidden">
-                                            <div className="absolute top-0 left-0 w-1 h-full bg-[#f97316]/60"></div>
+                                            <div className={`absolute top-0 left-0 w-1 h-full ${isRaw ? 'bg-violet-400' : 'bg-[#f97316]/60'}`}></div>
                                             <div className="flex justify-between items-start mb-2 pl-3">
-                                               <h5 className="text-base font-bold text-[#2a2a2a] leading-tight pr-4">{update.title}</h5>
+                                               <div className="flex-1 pr-4">
+                                                  {isRaw ? (
+                                                     <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200 mb-1 inline-block">RAW NOTES</span>
+                                                  ) : (
+                                                     <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200 mb-1 inline-block">GLOBAL NEWS</span>
+                                                  )}
+                                                  <h5 className="text-base font-bold text-[#2a2a2a] leading-tight">{formatUpdateTitle(update.title, update.source)}</h5>
+                                               </div>
                                                <span className="text-xs font-black text-white bg-[#f97316] px-2 py-1 rounded shadow-sm shrink-0">{update.date}</span>
                                             </div>
                                             <div className="text-[#8b5a2b]/90 text-sm font-medium leading-relaxed pl-3 mb-2">
@@ -1938,12 +1952,16 @@ export default function NotesTracker() {
                                                      <span>Loading full update content...</span>
                                                   </div>
                                                ) : (
-                                                  <div className="whitespace-pre-wrap font-sans">
-                                                     {formatUpdateText(
-                                                        isExpanded 
+                                                  <div className="text-[#4a4a4a] text-sm font-medium leading-relaxed whitespace-pre-wrap break-words font-sans">
+                                                     {(() => {
+                                                        const rawText = isExpanded 
                                                            ? (update.content || fetchedContents[updateKey] || update.excerpt || "") 
-                                                           : ((update.excerpt || "").length > 300 ? (update.excerpt || "").substring(0, 300) + "..." : (update.excerpt || ""))
-                                                     )}
+                                                           : ((update.excerpt || "").length > 300 ? (update.excerpt || "").substring(0, 300) + "..." : (update.excerpt || ""));
+                                                        const cleanText = rawText.trim() === "..." ? "" : rawText;
+                                                        return formatUpdateText(cleanText) || (
+                                                           <span className="text-xs text-slate-400 italic font-normal">Detailed context analysis synchronized from global news archives. Click 'Read Full Content' to expand full article text.</span>
+                                                        );
+                                                     })()}
                                                   </div>
                                                )}
                                             </div>
@@ -1998,8 +2016,8 @@ export default function NotesTracker() {
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#fdfcfb]">
                       <div className="relative pl-6 border-l-4 border-[#e5e0d8] space-y-12">
                           {(showBlockchainUpdates.updatesList || []).map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
-                             const isAVault = a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
-                             const isBVault = b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
+                             const isAVault = a.update.type === 'vault' || a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
+                             const isBVault = b.update.type === 'vault' || b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
                              if (isAVault && !isBVault) return -1;
                              if (!isAVault && isBVault) return 1;
                              return 0;
@@ -2019,7 +2037,7 @@ export default function NotesTracker() {
                                          <span className="text-xs font-black text-white bg-[#2a2a2a] px-3 py-1 rounded shadow-sm shrink-0 whitespace-nowrap">{update.date}</span>
                                       </div>
                                       <div className="flex items-center gap-2 mb-3">
-                                         {((update.title || "").toLowerCase().includes("vault") || (update.source || "").toLowerCase().includes("raw notes")) ? (
+                                         {(update.type === 'vault' || (update.title || "").toLowerCase().includes("vault") || (update.source || "").toLowerCase().includes("raw notes")) ? (
                                             <span className="text-[10px] font-black bg-violet-100 text-violet-700 px-2 py-0.5 rounded-full border border-violet-200">RAW NOTES</span>
                                          ) : (
                                             <span className="text-[10px] font-black bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">GLOBAL NEWS</span>
