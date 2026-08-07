@@ -42,26 +42,50 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: true, message: "Empty/Encrypted note skipped." });
     }
 
-    // Generate vector embedding
-    const vector = await generateUPSCIdentity(textToEmbed.substring(0, 5000));
+    const CHUNK_SIZE = 3000;
+    const OVERLAP = 500;
+    const chunks: string[] = [];
+    
+    let start = 0;
+    while (start < textToEmbed.length) {
+      const end = Math.min(start + CHUNK_SIZE, textToEmbed.length);
+      chunks.push(textToEmbed.substring(start, end));
+      if (end === textToEmbed.length) break;
+      start = end - OVERLAP;
+    }
+    
+    // Limit chunks for realtime API (max ~90k chars)
+    const processableChunks = chunks.slice(0, 30);
+    
+    const records = [];
+    let primaryVector = null;
+    
+    for (let i = 0; i < processableChunks.length; i++) {
+        const chunkVector = await generateUPSCIdentity(processableChunks[i]);
+        if (i === 0) primaryVector = chunkVector;
+        
+        records.push({
+            id: processableChunks.length === 1 ? noteId : `${noteId}_chunk_${i}`,
+            values: chunkVector,
+            metadata: {
+              userId: noteData.userId || 'unknown',
+              title: noteData.title || '',
+              subject: noteData.subject || '',
+              type: noteData.type || 'note',
+              tags: noteData.tags || [],
+              content: processableChunks[i],
+              chunk_index: i,
+              isStaged: noteData.isStaged === true
+            }
+        });
+    }
 
-    // Pinecone index selection and upsert
     const index = pinecone.index('cloud-vault');
-    await index.upsert({
-      records: [{
-        id: noteId,
-        values: vector,
-        metadata: {
-          userId: noteData.userId || 'unknown',
-          title: noteData.title || '',
-          subject: noteData.subject || '',
-          type: noteData.type || 'note',
-          tags: noteData.tags || [],
-          content: textToEmbed.substring(0, 3000),
-          isStaged: noteData.isStaged === true
-        }
-      }]
-    });
+    if (records.length > 0) {
+        await index.upsert({ records });
+    }
+    
+    const vector = primaryVector || [];
 
     // Cache the generated embedding back to Firestore to save costs/prevent redundant runs
     const updatePayload: any = {
