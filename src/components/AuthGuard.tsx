@@ -53,19 +53,46 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
                        normalizedPathname.startsWith("/404") ||
                        normalizedPathname.startsWith("/not-found");
 
-      if (user) {
-         const isAdmin = isAdminEmail(user.email);
-         if (!user.emailVerified && !isAdmin && !isPublic && !normalizedPathname.startsWith("/verify-email") && !normalizedPathname.startsWith("/auth/action")) {
-             router.push("/verify-email");
-             setIsAuthenticated(false);
-         } else {
-             setIsAuthenticated(true);
-         }
-      } else if (!isPublic) {
-         router.push("/login");
-         setIsAuthenticated(false);
+      if (isAdminRoute) {
+        if (pathname === "/admin/login") {
+           setIsAuthenticated(true);
+           return;
+        }
+        if (!user) {
+           router.push("/admin/login");
+           setIsAuthenticated(false);
+           return;
+        }
+        let userIsAdmin = isAdminEmail(user.email);
+        if (!userIsAdmin) {
+          try {
+             const userDoc = await getDoc(doc(adminDb, "users", user.uid));
+             if (userDoc.exists() && userDoc.data()?.role === "admin") {
+               userIsAdmin = true;
+             }
+          } catch (e) {}
+        }
+        if (!userIsAdmin) {
+          router.push("/admin/login");
+          setIsAuthenticated(false);
+        } else {
+          setIsAuthenticated(true);
+        }
       } else {
-         setIsAuthenticated(true);
+        if (user) {
+           const isAdmin = isAdminEmail(user.email);
+           if (!user.emailVerified && !isAdmin && !isPublic && !normalizedPathname.startsWith("/verify-email") && !normalizedPathname.startsWith("/auth/action")) {
+               router.push("/verify-email");
+               setIsAuthenticated(false);
+           } else {
+               setIsAuthenticated(true);
+           }
+        } else if (!isPublic) {
+           router.push("/login");
+           setIsAuthenticated(false);
+        } else {
+           setIsAuthenticated(true);
+        }
       }
     };
 
