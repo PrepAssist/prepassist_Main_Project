@@ -281,39 +281,37 @@ export default function CurrentAffairsAdmin() {
          await uploadBytes(storageRef, fileToSend, { contentType: "application/pdf" });
          const publicUrl = await getDownloadURL(storageRef);
 
-         const extractorUrl = getApiUrl("/api/extract/advanced/newspaper");
-         console.log("🔥 DIRECT EXTRACTOR CALL:", extractorUrl);
-         console.log("🔥 Payload:", JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider }));
+         console.log("Calling Next.js proxy for Newspaper Extraction (avoids CORS timeout)");
 
          let res: Response | null = null;
          try {
-            res = await fetch(extractorUrl, {
+            res = await fetch("/api/admin/process-newspaper", {
                method: "POST",
                headers: { "Content-Type": "application/json" },
                body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
             });
          } catch (fetchErr: any) {
-            console.error("🔥 FETCH ITSELF FAILED:", fetchErr);
-            throw new Error(`Network error calling ${extractorUrl}: ${fetchErr.message}`);
+            console.error("Fetch failed:", fetchErr);
+            throw new Error(`Network error: ${fetchErr.message}`);
          }
 
-         console.log("🔥 Response status:", res.status, "Content-Type:", res.headers.get("content-type"));
+         console.log("Response status:", res.status);
 
          if (!res || !res.ok) {
             const status = res ? res.status : 500;
             let errBody = "";
             try { errBody = await res.text(); } catch(e) {}
-            console.error("🔥 ERROR BODY:", errBody);
+            console.error("Error body:", errBody);
             const errData = (() => { try { return JSON.parse(errBody); } catch { return null; } })();
             const detailMsg = typeof errData?.detail === 'string' ? errData.detail : (errData?.detail ? JSON.stringify(errData?.detail) : null);
-            
-            throw new Error(detailMsg || errData?.error || `HTTP ${status} from ${extractorUrl}: ${errBody.substring(0, 200)}`);
+            throw new Error(detailMsg || errData?.error || `HTTP ${status}: ${errBody.substring(0, 200)}`);
          }
 
-         const { results } = await res.json();
+         const data = await res.json();
+         const results = data.results || [];
          setExtractedAffairs(results);
       } catch (e: any) {
-         console.error("🔥 FULL ERROR:", e);
+         console.error("Extraction error:", e);
          alert("EXTRACTION ERROR: " + e.message);
       } finally {
          setIsExtracting(false);
