@@ -281,31 +281,40 @@ export default function CurrentAffairsAdmin() {
          await uploadBytes(storageRef, fileToSend, { contentType: "application/pdf" });
          const publicUrl = await getDownloadURL(storageRef);
 
-         const directApiUrl = getApiUrl("/api/extract/advanced/newspaper");
-         console.log("Calling Newspaper Extraction Engine:", directApiUrl);
+         const extractorUrl = getApiUrl("/api/extract/advanced/newspaper");
+         console.log("🔥 DIRECT EXTRACTOR CALL:", extractorUrl);
+         console.log("🔥 Payload:", JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider }));
 
-         let res: Response | null = await fetch(directApiUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
-         });
+         let res: Response | null = null;
+         try {
+            res = await fetch(extractorUrl, {
+               method: "POST",
+               headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })
+            });
+         } catch (fetchErr: any) {
+            console.error("🔥 FETCH ITSELF FAILED:", fetchErr);
+            throw new Error(`Network error calling ${extractorUrl}: ${fetchErr.message}`);
+         }
+
+         console.log("🔥 Response status:", res.status, "Content-Type:", res.headers.get("content-type"));
 
          if (!res || !res.ok) {
             const status = res ? res.status : 500;
-            const errData = res ? await res.json().catch(() => null) : null;
+            let errBody = "";
+            try { errBody = await res.text(); } catch(e) {}
+            console.error("🔥 ERROR BODY:", errBody);
+            const errData = (() => { try { return JSON.parse(errBody); } catch { return null; } })();
             const detailMsg = typeof errData?.detail === 'string' ? errData.detail : (errData?.detail ? JSON.stringify(errData?.detail) : null);
             
-            if (status === 502 || status === 504) {
-               throw new Error(`The AI extraction backend is waking up or scaling. Please wait 10 seconds and click Extract again.`);
-            }
-            
-            throw new Error(detailMsg || errData?.error || `HTTP ${status}: Backend service error. Check API credentials or PDF length.`);
+            throw new Error(detailMsg || errData?.error || `HTTP ${status} from ${extractorUrl}: ${errBody.substring(0, 200)}`);
          }
 
          const { results } = await res.json();
          setExtractedAffairs(results);
       } catch (e: any) {
-         alert("EXTRACTION NOTICE: " + e.message);
+         console.error("🔥 FULL ERROR:", e);
+         alert("EXTRACTION ERROR: " + e.message);
       } finally {
          setIsExtracting(false);
       }
@@ -371,7 +380,9 @@ export default function CurrentAffairsAdmin() {
          while (true) {
             batchNum++;
 
-            const res = await fetch("/api/admin/rag-sync", {
+            const extractorUrl = getApiUrl("/admin/rag-sync");
+            console.log(`[RAG Pipeline] Calling Extractor directly: ${extractorUrl}`);
+            const res = await fetch(extractorUrl, {
                method: "POST",
                headers: { "Content-Type": "application/json" },
                body: JSON.stringify({ sessionId })
@@ -381,8 +392,8 @@ export default function CurrentAffairsAdmin() {
             const contentType = res.headers.get("content-type") || "";
             if (!contentType.includes("application/json")) {
                const rawText = await res.text();
-               console.error(`[RAG Pipeline] ❌ Non-JSON response (Vercel timeout?):`, rawText.substring(0, 200));
-               throw new Error(`Vercel timed out on batch #${batchNum}. Synced ${totalProcessed}/${totalEligible} notes before crash.`);
+               console.error(`[RAG Pipeline] ❌ Non-JSON response (server timeout?):`, rawText.substring(0, 200));
+               throw new Error(`Server timed out on batch #${batchNum}. Synced ${totalProcessed}/${totalEligible} notes before crash.`);
             }
 
             const data = await res.json();

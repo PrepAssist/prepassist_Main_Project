@@ -76,6 +76,7 @@ export default function VerifyEmailPage() {
          <div className="absolute inset-0 z-0">
             <Image 
               src="/ai_upsc_marketing.png"
+              sizes="(max-width: 768px) 100vw, 50vw"
               alt="AI UPSC Ecosystem Platform Architecture"
               fill 
               className={`object-cover transition-all duration-[3000ms] scale-100 opacity-20`}
