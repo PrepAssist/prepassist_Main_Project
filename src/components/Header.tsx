@@ -37,7 +37,7 @@ export default function Header() {
   return (
     <>
       {/* Ultra-Premium Navigation */}
-      <nav className="fixed w-full z-50 top-0 border-b border-slate-200/60 bg-white/80 backdrop-blur-3xl transition-all duration-300">
+      <nav className="fixed w-full z-50 top-0 border-b border-slate-200/60 bg-white transition-all duration-300">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between">
           <Link href="/" className="flex items-center group">
             <Image 

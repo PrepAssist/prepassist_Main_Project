@@ -36,10 +36,15 @@
       "ignore": [
         "firebase.json",
         "**/.*",
+        "!**/.env",
+        "!**/.env.*",
         "**/node_modules/**"
       ],
       "frameworksBackend": {
-        "region": "asia-south1"
+        "region": "asia-south1",
+        "timeoutSeconds": 540,
+        "memory": "1GiB",
+        "maxInstances": 10
       }
     }
   ]

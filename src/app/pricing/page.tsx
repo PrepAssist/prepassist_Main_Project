@@ -10,7 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import Script from "next/script";
-import Header from "@/components/Header";
+
 
 function PricingContent() {
   const router = useRouter();
@@ -262,7 +262,7 @@ function PricingContent() {
          </div>
       )}
 
-      <Header />
+
       <div className="max-w-7xl mx-auto space-y-16 mt-28 px-6 md:px-8">
 
       {/* Payment Status Banner */}
