@@ -109,10 +109,17 @@ export default function SavedArticlesPage() {
            body: JSON.stringify({ url: site.url })
         });
        
-       const data = await res.json();
+       let data;
+       const contentType = res.headers.get("content-type");
+       if (contentType && contentType.includes("application/json")) {
+           data = await res.json();
+       } else {
+           const text = await res.text();
+           throw new Error(`Server Error (${res.status}): ${text.substring(0, 100)}`);
+       }
        
        if (!res.ok) {
-          throw new Error(data.error || "Failed to extract website mapping natively.");
+          throw new Error(data?.error || "Failed to extract website mapping natively.");
        }
 
        setExtractedContent(data.text);
