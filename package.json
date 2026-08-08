@@ -58,7 +58,7 @@
     "dotenv": "^17.4.2",
     "eslint": "^10.8.0",
     "eslint-config-next": "^0.2.4",
-    "firebase-tools": "^13.13.3",
+    "firebase-tools": "^15.26.0",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5"
