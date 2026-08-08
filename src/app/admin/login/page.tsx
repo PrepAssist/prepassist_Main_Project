@@ -131,6 +131,12 @@ export default function AdminLogin() {
             </button>
          </form>
          
+         <Link 
+            href="/login"
+            className="w-full py-3 mt-4 text-white/50 hover:text-white font-bold text-xs uppercase tracking-widest transition-all flex items-center justify-center gap-2"
+         >
+            <User className="w-3.5 h-3.5" /> Return to Student Portal
+         </Link>
 
       </motion.div>
     </div>
