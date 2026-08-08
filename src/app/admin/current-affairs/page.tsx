@@ -281,11 +281,13 @@ export default function CurrentAffairsAdmin() {
          await uploadBytes(storageRef, fileToSend, { contentType: "application/pdf" });
          const publicUrl = await getDownloadURL(storageRef);
 
-         console.log("Calling Next.js proxy for Newspaper Extraction (avoids CORS timeout)");
+         const { getExtractorApiUrl } = await import("@/lib/extractor-url");
+         const targetUrl = `${getExtractorApiUrl()}/api/extract/advanced/newspaper`;
+         console.log("Calling Extractor API directly to avoid Firebase Hosting 60s timeout:", targetUrl);
 
          let res: Response | null = null;
          try {
-            res = await fetch("/api/admin/process-newspaper", {
+            res = await fetch(targetUrl, {
                method: "POST",
                headers: { "Content-Type": "application/json" },
                body: JSON.stringify({ fileUrl: publicUrl, provider: bulkProvider })

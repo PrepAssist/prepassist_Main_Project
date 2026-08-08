@@ -1050,6 +1050,14 @@ export default function NotesTracker() {
   if (isLoading) {
      return <div className="min-h-screen bg-[#fdfcfb] flex items-center justify-center">
 
+
+      <Loader2 className="w-10 h-10 animate-spin text-[#8b5a2b]"/>
+    </div>;
+  }
+
+  return (
+    <div className="min-h-screen bg-[#fdfcfb] text-[#333333] font-sans selection:bg-[#f97316]/20 pb-20">
+       
       {/* Insufficient Credits Banner */}
       <AnimatePresence>
         {insufficientCredits && (
@@ -1080,13 +1088,6 @@ export default function NotesTracker() {
           </motion.div>
         )}
       </AnimatePresence>
-      <Loader2 className="w-10 h-10 animate-spin text-[#8b5a2b]"/>
-    </div>;
-  }
-
-  return (
-    <div className="min-h-screen bg-[#fdfcfb] text-[#333333] font-sans selection:bg-[#f97316]/20 pb-20">
-       
        <div className="max-w-4xl mx-auto px-6 pt-12">
           
           <AnimatePresence mode="wait">
