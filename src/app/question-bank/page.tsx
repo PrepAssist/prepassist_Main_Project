@@ -24,6 +24,7 @@ export default function UserQuestionBank() {
   const [activeLanguage, setActiveLanguage] = useState<"English" | "Hindi">("English");
   const [solvedTimestamps, setSolvedTimestamps] = useState<Record<string, number>>({});
   const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({});
+  const [initialSolvedCount, setInitialSolvedCount] = useState<number>(0);
   const [showAnalytics, setShowAnalytics] = useState(false);
 
   const [lastDocSnapshot, setLastDocSnapshot] = useState<any>(null);
@@ -258,6 +259,7 @@ export default function UserQuestionBank() {
                 const progressData = snap.data();
                 setSolvedTimestamps(progressData.solvedTimestamps || {});
                 setSelectedOptions(progressData.selectedOptions || {});
+                setRevealedAnswers(progressData.revealedAnswers || {});
             }
          });
       }
@@ -265,6 +267,8 @@ export default function UserQuestionBank() {
       if (mounted) {
          setSolvedTimestamps(pastTimestamps);
          setSelectedOptions(pastSelected);
+         setRevealedAnswers(pastRevealed);
+         setInitialSolvedCount(Object.keys(pastRevealed).length);
          setSelectedOption(null);
          setIsRevealed(false);
          await fetchInitialQuestions(pastRevealed);
@@ -303,6 +307,7 @@ export default function UserQuestionBank() {
      setIsRevealed(true);
      const now = Date.now();
      setSolvedTimestamps(prev => ({ ...prev, [questions[currentIndex].id!]: now }));
+     setRevealedAnswers(prev => ({ ...prev, [questions[currentIndex].id!]: true }));
      
      const currentQ = questions[currentIndex];
      if (userId && currentQ) {
@@ -390,6 +395,7 @@ export default function UserQuestionBank() {
                      setSelectedOptions({});
                      setSolvedTimestamps({});
                      setCurrentIndex(0);
+                     setInitialSolvedCount(0);
                      setIsLoading(false);
                      alert("Your question bank progress has been reset.");
                   }} 
@@ -426,13 +432,13 @@ export default function UserQuestionBank() {
               <div className="mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                  <div className="flex flex-col">
                     <span className="text-slate-400 text-xs font-black uppercase tracking-widest mb-1">Completion Array</span>
-                    <span className="text-2xl font-black text-slate-900">{currentIndex + 1} <span className="text-slate-300 text-lg">/ {totalQuestionsCount !== null ? Math.max(questions.length, totalQuestionsCount - Object.keys(revealedAnswers).length) : questions.length}</span></span>
+                    <span className="text-2xl font-black text-slate-900">{initialSolvedCount + currentIndex + 1} <span className="text-slate-300 text-lg">/ {totalQuestionsCount !== null ? totalQuestionsCount : questions.length}</span></span>
                  </div>
                  
                  <div className="flex-1 sm:max-w-md bg-slate-200 h-2 rounded-full overflow-hidden relative">
                     <div 
                        className="bg-emerald-500 h-full transition-all duration-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]"
-                       style={{ width: `${((currentIndex + 1) / (totalQuestionsCount !== null ? Math.max(questions.length, totalQuestionsCount - Object.keys(revealedAnswers).length) : questions.length)) * 100}%` }}
+                       style={{ width: `${((initialSolvedCount + currentIndex + 1) / (totalQuestionsCount !== null ? totalQuestionsCount : Math.max(questions.length, 1))) * 100}%` }}
                     />
                  </div>
               </div>
@@ -546,7 +552,7 @@ export default function UserQuestionBank() {
                         </button>
 
                         <span className="text-slate-400 text-xs font-black uppercase tracking-widest">
-                           Question {currentIndex + 1} of {totalQuestionsCount !== null ? Math.max(questions.length, totalQuestionsCount - Object.keys(revealedAnswers).length) : questions.length}
+                           Question {initialSolvedCount + currentIndex + 1} of {totalQuestionsCount !== null ? totalQuestionsCount : questions.length}
                         </span>
 
                         <button

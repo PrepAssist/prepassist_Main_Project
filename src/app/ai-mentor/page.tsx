@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { motion, AnimatePresence } from "framer-motion";
 import { getCurrentUser } from "@/lib/auth";
 import { fetchUserProgress, QuizResult } from "@/lib/quiz";
@@ -49,20 +51,6 @@ const saveReadingSession = async (userId: string, dateStr: string, minutes: numb
    }
 };
 
-// Lightweight structural parser for AI Response formatting perfectly mirroring the PrepAssist Markdown engine
-const formatAIResponse = (text: string) => {
-   const segments = text.split(/(\*\*.*?\*\*|###\s.*?$)/gm);
-   return segments.map((seg, idx) => {
-      if (seg.startsWith('**') && seg.endsWith('**')) {
-         return <strong key={idx} className="font-black text-indigo-900 mx-1">{seg.slice(2, -2)}</strong>;
-      }
-      if (seg.startsWith('### ')) {
-         return <h3 key={idx} className="text-xl md:text-2xl font-black text-slate-800 mt-6 mb-3 tracking-tight">{seg.replace('### ', '')}</h3>;
-      }
-      if (seg.trim() === '') return null;
-      return <span key={idx}>{seg.split('\n').map((line, i) => <span key={i}>{line}<br/></span>)}</span>;
-   });
-};
 
 export default function AIMentorPage() {
    const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -509,7 +497,23 @@ export default function AIMentorPage() {
                            : 'bg-white border border-slate-200 text-slate-700 rounded-tl-xs'
                         }
                      `}>
-                        {msg.role === 'user' ? msg.parts[0].text : formatAIResponse(msg.parts[0].text)}
+                        {msg.role === 'user' ? msg.parts[0].text : (
+                           <ReactMarkdown 
+                              remarkPlugins={[remarkGfm]}
+                              components={{
+                                 strong: ({node, ...props}) => <strong className="font-black text-indigo-900 mx-1" {...props} />,
+                                 h3: ({node, ...props}) => <h3 className="text-xl md:text-2xl font-black text-slate-800 mt-6 mb-3 tracking-tight" {...props} />,
+                                 h1: ({node, ...props}) => <h1 className="text-2xl md:text-3xl font-black text-slate-800 mt-6 mb-3 tracking-tight" {...props} />,
+                                 h2: ({node, ...props}) => <h2 className="text-xl md:text-2xl font-black text-slate-800 mt-6 mb-3 tracking-tight" {...props} />,
+                                 p: ({node, ...props}) => <p className="mb-2 last:mb-0 whitespace-pre-wrap" {...props} />,
+                                 ul: ({node, ...props}) => <ul className="list-disc list-outside ml-4 mb-2" {...props} />,
+                                 ol: ({node, ...props}) => <ol className="list-decimal list-outside ml-4 mb-2" {...props} />,
+                                 li: ({node, ...props}) => <li className="mb-1" {...props} />,
+                              }}
+                           >
+                              {msg.parts[0].text}
+                           </ReactMarkdown>
+                        )}
                      </div>
                   </motion.div>
                ))}
