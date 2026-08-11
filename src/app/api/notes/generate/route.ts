@@ -5,7 +5,7 @@ import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export async function POST(req: Request) {
   try {
-    const { topic, subject, top_k } = await req.json();
+    const { topic, subject, top_k, userId } = await req.json();
 
     if (!topic) {
       return NextResponse.json({ error: "No topic provided" }, { status: 400 });
@@ -21,7 +21,7 @@ export async function POST(req: Request) {
       const backendResponse = await fetch(`${apiUrl}/api/notes/generate`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ topic, subject, top_k: top_k || 5 })
+        body: JSON.stringify({ topic, subject, userId, top_k: top_k || 5 })
       });
 
       if (backendResponse.ok) {
@@ -53,13 +53,19 @@ export async function POST(req: Request) {
       const { generateUPSCIdentity } = await import('@/lib/ai/google-embeddings');
       const queryVector = await generateUPSCIdentity(topic);
 
-      // 2. Perform Pinecone Similarity Search
+      // 2. Perform Pinecone Similarity Search (Strictly filtered by userId if provided)
       const { pinecone } = await import('@/lib/pinecone');
       const index = pinecone.index('cloud-vault');
+      const pineconeFilter: Record<string, any> = {};
+      if (userId) {
+        pineconeFilter.userId = { $eq: userId };
+      }
+
       const searchResults = await index.query({
         vector: queryVector,
-        topK: 3,
-        includeMetadata: true
+        topK: top_k || 5,
+        includeMetadata: true,
+        filter: Object.keys(pineconeFilter).length > 0 ? pineconeFilter : undefined
       });
 
       const matches = (searchResults.matches || []).filter(m => (m.score || 0) >= 0.60);

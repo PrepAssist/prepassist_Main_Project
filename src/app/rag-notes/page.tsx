@@ -101,7 +101,7 @@ export default function RAGNotesPage() {
         const res = await fetch('/api/notes/generate', {
            method: 'POST',
            headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({ topic: userQ })
+           body: JSON.stringify({ topic: userQ, userId })
         });
         
         const data = await res.json();
