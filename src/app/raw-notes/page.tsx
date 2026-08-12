@@ -341,7 +341,7 @@ export default function RawNotesPage() {
           
           <div className="flex flex-col md:flex-row items-start md:items-center justify-between mb-8 gap-4">
              <div>
-                <h1 className="text-4xl font-serif font-black text-[#2a2a2a] tracking-tight shrink-0 mb-2">Raw Notes <span className="text-[#f97316]">Staging</span></h1>
+                <h1 className="text-4xl font-serif font-black text-[#2a2a2a] tracking-tight shrink-0 mb-2">Upload to <span className="text-[#f97316]">Cloud</span></h1>
                 <p className="text-[#8b5a2b]/80 font-medium text-sm max-w-xl">
                    Drop PDFs, Docs, or Images here to feed them directly into your assigned Cloud database using explicit dynamic hashtags and structural folders.
                 </p>
