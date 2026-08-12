@@ -240,7 +240,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                <NavLink href="/calendar" icon={CalendarDays} label="Study Calendar" />
                <NavLink href="/ai-mentor" icon={Bot} label="AI Mentor" />
                <NavLink href="/account/billing" icon={CreditCard} label="Billing & Plans" />
-               <NavLink href="/quiz" icon={FileText} label="PDF Extraction" />
+               <NavLink href="/quiz" icon={FileText} label="Test Series to quiz" />
                <ExpandableNavLink
                   icon={ScanText}
                   label="X-Ray Reading"
@@ -263,8 +263,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                <NavLink href="/daily-news" icon={Globe} label="Current Affairs" />
                <NavLink href="/question-bank" icon={ListChecks} label="Prelims Unlimited Question Bank" />
                <NavLink href="/saved-articles" icon={Globe} label="Saved Articles" />
-               <NavLink href="/raw-notes" icon={FolderUp} label="Raw Notes" />
-               <NavLink href="/rag-notes" icon={Cloud} label="RAG Notes AI" />
+               <NavLink href="/raw-notes" icon={FolderUp} label="Upload to Cloud" />
+               <NavLink href="/rag-notes" icon={Cloud} label="Query your Database" />
                <NavLink href="/mindmaps" icon={Network} label="AI Mindmaps" />
                <NavLink href="/notes-tracker" icon={BookOpen} label="Notes Tracker" badgeCount={notesTrackerBadge} />
                <NavLink href="/cloud-vault" icon={Database} label="Cloud Data Vault" />

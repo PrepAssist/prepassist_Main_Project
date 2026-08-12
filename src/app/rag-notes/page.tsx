@@ -220,7 +220,7 @@ export default function RAGNotesPage() {
                <Database className="w-4 h-4" /> Multi-Source Synthesis
             </div>
             <h1 className="text-5xl md:text-6xl font-black tracking-tight text-slate-900 mb-6 drop-shadow-sm font-sans">
-               Retrieval-Augmented Logic
+               Query your Database
             </h1>
             <div className="text-slate-500 font-medium max-w-4xl mx-auto font-sans leading-relaxed bg-white border border-slate-200 rounded-3xl p-8 shadow-sm">
                <p className="text-lg text-slate-700 font-bold mb-6">
