@@ -70,10 +70,8 @@ export default function RawNotesPage() {
                 }
                 
                 let baseLimit = userTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (userTier === 'pro' ? (1024 * 1024 * 1024) : 0);
-                let limit = baseLimit + (profile.storageLimitBytes || 0);
-                if (profile.hasCloudNotes && limit === 0) {
-                    limit = 1024 * 1024 * 1024; // fallback for legacy cloud notes purchase
-                }
+                let extraStorage = profile.storageLimitBytes || (profile.hasCloudNotes ? (1024 * 1024 * 1024) : 0);
+                let limit = baseLimit + extraStorage;
                 
                 if (profile.isUnlimitedStorage) {
                     limit = 100 * 1024 * 1024 * 1024; // 100GB for testing

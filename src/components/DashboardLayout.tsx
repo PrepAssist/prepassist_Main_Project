@@ -14,6 +14,7 @@ import { Engagespot } from "@engagespot/react-component";
 import SupportWidget from "./SupportWidget";
 import ReferralWidget from "./ReferralWidget";
 import CreditLedgerModal from "./CreditLedgerModal";
+import ProfileCompletionModal from "./ProfileCompletionModal";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
    const pathname = usePathname() || "";
@@ -31,6 +32,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    const [subjectViewedAt, setSubjectViewedAt] = useState<Record<string, number>>({});
    const [unreadNotesMap, setUnreadNotesMap] = useState<any[]>([]);
    const [notesTrackerBadge, setNotesTrackerBadge] = useState<number>(0);
+   const [userData, setUserData] = useState<any>(null);
+   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
    useEffect(() => {
       if (!userId) return;
@@ -80,6 +83,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   setCreditBalance(data.credits);
                   if (data.tier) setUserTier(data.tier);
                   setSubjectViewedAt(data.subjectViewedAt || {});
+                  setUserData(data);
+                  
+                  if (!data.fullName || !data.phoneNumber || data.phoneNumber.length < 10) {
+                     setIsProfileModalOpen(true);
+                  } else {
+                     setIsProfileModalOpen(false);
+                  }
                }
             });
 
@@ -324,7 +334,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   <Link href="/cloud-vault" className="flex items-center gap-1.5 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-full hover:bg-emerald-500/20 transition-all group shrink-0">
                      <HardDrive className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110" />
                      <span className="text-[10px] md:text-sm font-black text-emerald-300">
-                        {formatBytes(dataVolumeBytes)}
+                        {(() => {
+                           const tier = (userTier || 'free').toLowerCase();
+                           const baseLimit = tier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (tier === 'pro' ? (1024 * 1024 * 1024) : 0);
+                           const extraStorage = userData?.storageLimitBytes || (userData?.hasCloudNotes ? (1024 * 1024 * 1024) : 0);
+                           const totalLimit = baseLimit + extraStorage;
+                           return totalLimit > 0 ? `${formatBytes(dataVolumeBytes)} / ${formatBytes(totalLimit)}` : `${formatBytes(dataVolumeBytes)} / 0 B`;
+                        })()}
                      </span>
                   </Link>
 
@@ -397,7 +413,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             <SupportWidget />
             <CreditLedgerModal isOpen={isLedgerOpen} onClose={() => setIsLedgerOpen(false)} userId={userId} currentBalance={creditBalance} />
-         </main>
-      </div>
-   );
+         
+         {userId && (
+            <ProfileCompletionModal 
+               userId={userId} 
+               isOpen={isProfileModalOpen} 
+               onComplete={() => setIsProfileModalOpen(false)}
+               currentFullName={userData?.fullName}
+               email={userData?.email}
+            />
+         )}
+      </main>
+   </div>
+);
 }

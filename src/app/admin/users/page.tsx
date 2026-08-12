@@ -9,6 +9,8 @@ import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
 interface PrepUserModel {
    id: string;
    email: string;
+   fullName?: string;
+   phoneNumber?: string;
    credits: number;
    role?: "admin" | "user" | "banned";
    tier?: "free" | "pro" | "ultimate";
@@ -29,20 +31,23 @@ export default function UserManagementCMS() {
 
    const filteredUsers = users.filter((u) => 
       (u.email || "").toLowerCase().includes((searchQuery || "").toLowerCase()) || 
-      (u.id || "").toLowerCase().includes((searchQuery || "").toLowerCase())
+      (u.id || "").toLowerCase().includes((searchQuery || "").toLowerCase()) ||
+      (u.fullName || "").toLowerCase().includes((searchQuery || "").toLowerCase()) ||
+      (u.phoneNumber || "").toLowerCase().includes((searchQuery || "").toLowerCase())
    );
 
    const fetchUsers = async () => {
       setIsLoading(true);
       try {
-         const snap = await getDocs(collection(db, "users"));
-         const incoming: PrepUserModel[] = [];
-         snap.forEach((d) => {
-            incoming.push({ id: d.id, ...d.data() } as PrepUserModel);
-         });
-         setUsers(incoming);
+         const res = await fetch("/api/admin/users");
+         const data = await res.json();
+         if (data.success) {
+            setUsers(data.users as PrepUserModel[]);
+         } else {
+            console.error("Failed to fetch unified users:", data.error);
+         }
       } catch (err) {
-         console.error("Failed to fetch users natively:", err);
+         console.error("Failed to fetch unified users natively:", err);
       }
       setIsLoading(false);
    };
@@ -125,6 +130,8 @@ export default function UserManagementCMS() {
                   <thead className="bg-slate-50 text-slate-500 font-black uppercase tracking-widest text-[10px]">
                      <tr>
                         <th className="px-6 py-5 border-b border-slate-100">Firebase Node ID</th>
+                        <th className="px-6 py-5 border-b border-slate-100">Name</th>
+                        <th className="px-6 py-5 border-b border-slate-100">Phone No</th>
                         <th className="px-6 py-5 border-b border-slate-100">Registered Email</th>
                         <th className="px-6 py-5 border-b border-slate-100">Role</th>
                         <th className="px-6 py-5 border-b border-slate-100">AI Credit Ledger</th>
@@ -133,9 +140,9 @@ export default function UserManagementCMS() {
                   </thead>
                   <tbody>
                      {isLoading ? (
-                        <tr><td colSpan={5} className="text-center py-12 text-black font-bold uppercase tracking-widest">Querying Firebase Arrays...</td></tr>
+                        <tr><td colSpan={7} className="text-center py-12 text-black font-bold uppercase tracking-widest">Querying Firebase Arrays...</td></tr>
                      ) : filteredUsers.length === 0 ? (
-                        <tr><td colSpan={5} className="text-center py-12 text-black font-bold uppercase tracking-widest">No Users Found</td></tr>
+                        <tr><td colSpan={7} className="text-center py-12 text-black font-bold uppercase tracking-widest">No Users Found</td></tr>
                      ) : (
                         filteredUsers.map((u, i) => (
                            <motion.tr 
@@ -146,6 +153,8 @@ export default function UserManagementCMS() {
                               className="border-b border-white/5 hover:bg-white/10 transition-colors group"
                            >
                               <td className="px-6 py-5 font-mono text-[10px] text-slate-400">{u.id}</td>
+                              <td className="px-6 py-5 font-bold text-slate-900">{u.fullName || 'N/A'}</td>
+                              <td className="px-6 py-5 font-bold text-slate-900">{u.phoneNumber || 'N/A'}</td>
                               <td className="px-6 py-5 font-bold text-slate-900">{u.email}</td>
                               <td className="px-6 py-5">
                                  <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] items-baseline font-black uppercase tracking-widest border ${

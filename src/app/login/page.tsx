@@ -114,7 +114,7 @@ export default function LoginPage() {
 
         if (fullName.trim().length < 2) {
            setLoading(false);
-           return setMessage({ text: "Please enter a valid full name.", type: "error" });
+           return setMessage({ text: "Please enter a valid full name (min 2 chars).", type: "error" });
         }
 
         const phoneClean = phoneNumber.trim().replace(/\D/g, "");
@@ -131,7 +131,7 @@ export default function LoginPage() {
 
         const { user } = await createUserWithEmailAndPassword(auth, email, password);
         
-        // Update Firebase Auth Profile
+        // Update Firebase Auth Profile (Use Full Name as Display Name)
         await updateProfile(user, { displayName: fullName });
 
         // Initialize Firestore Profile
@@ -173,7 +173,7 @@ export default function LoginPage() {
       await setDoc(profileRef, {
          userId: user.uid,
          email: user.email,
-         fullName: user.displayName || "",
+         fullName: user.displayName || user.email?.split('@')[0] || "",
          credits: 10,
          tier: "free",
          role: "student",
@@ -387,10 +387,20 @@ export default function LoginPage() {
                  <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="space-y-4 overflow-hidden">
                    {/* Full Name */}
                    <div>
-                     <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-2 ml-1">Full Name</label>
+                     <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-2 ml-1">Full Name *</label>
                      <div className="relative">
                        <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none"><User className="h-4 w-4 text-white/30" /></div>
-                       <input type="text" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={50} className="w-full pl-11 pr-4 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" placeholder="Shruti Sharma" required={!isLogin} />
+                       <input 
+                          type="text" 
+                          value={fullName} 
+                          onChange={(e) => setFullName(e.target.value)} 
+                          onFocus={() => {
+                             if (!fullName && email) setFullName(email.split('@')[0]);
+                          }}
+                          className="w-full pl-11 pr-4 py-3.5 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50" 
+                          placeholder="e.g. Shruti Sharma" 
+                          required={!isLogin} 
+                       />
                      </div>
                    </div>
 
