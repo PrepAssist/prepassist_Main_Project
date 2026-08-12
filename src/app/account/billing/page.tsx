@@ -75,7 +75,9 @@ function AccountBillingContent() {
                  
                  currentTierRef.current = newTier;
                  setCurrentTier(newTier);
-                 setUserStorageLimit(data.storageLimitBytes || 0);
+                 let baseLimit = newTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (newTier === 'pro' ? (1024 * 1024 * 1024) : 0);
+                 let extraStorage = data.storageLimitBytes || (data.hasCloudNotes ? (1024 * 1024 * 1024) : 0);
+                 setUserStorageLimit(baseLimit + extraStorage);
                  isFirstSnapshot = false;
               }
            });
