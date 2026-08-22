@@ -1038,3 +1038,46 @@ exports.notifyOnAdminBroadcast = onDocumentCreated("notifications/{docId}", asyn
         console.error("Error sending FCM Admin broadcast:", error);
     }
 });
+
+// ============================================================================
+// LEADNEST.AI INTEGRATION
+// ============================================================================
+const functions = require("firebase-functions");
+
+exports.syncUserToLeadnest = functions.auth.user().onCreate(async (user) => {
+    try {
+        const leadnestApiKey = process.env.LEADNEST_API_KEY;
+        if (!leadnestApiKey) {
+            console.error("LEADNEST_API_KEY is not set in environment variables.");
+            return;
+        }
+        const apiUrl = "https://api.leadnest.ai/v1/subscribers"; 
+        
+        const payload = {
+            email: user.email || undefined,
+            phone: user.phoneNumber || undefined,
+            first_name: user.displayName || "New User",
+            tags: ["prepassist", "new-user"]
+        };
+
+        const response = await fetch(apiUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${leadnestApiKey}` // Or whichever header they require
+            },
+            body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+            console.error(`Leadnest API error: ${response.status} ${response.statusText}`);
+            const errorText = await response.text();
+            console.error("Leadnest error details:", errorText);
+        } else {
+            console.log(`Successfully synced user ${user.uid} to Leadnest.`);
+        }
+    } catch (error) {
+        // We catch all errors so it never breaks the authentication flow
+        console.error("Failed to sync user to Leadnest (Exception):", error);
+    }
+});

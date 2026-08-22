@@ -61,6 +61,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             { name: 'Promotional Matrix', icon: <Tag className="w-5 h-5" />, href: '/admin/promocodes' },
             { name: 'Push Notifications', icon: <BellRing className="w-5 h-5 text-amber-400" />, href: '/admin/notifications' },
             { name: 'Content Blog', icon: <FileText className="w-5 h-5 text-amber-400" />, href: '/admin/blog' },
+            { name: 'Marketing Reels', icon: <Menu className="w-5 h-5 text-rose-500" />, href: '/admin/reels' },
             { name: 'System Logs', icon: <FileText className="w-5 h-5" />, href: '#' },
           ].map((item, i) => (
             <Link key={i} href={item.href} onClick={() => setIsMobileMenuOpen(false)} className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all ${pathname === item.href ? 'bg-indigo-50 text-indigo-600 border border-indigo-100 shadow-sm' : 'text-slate-500 hover:bg-slate-50 hover:text-indigo-600'}`}>

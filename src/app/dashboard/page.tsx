@@ -8,6 +8,7 @@ import Link from "next/link";
 import { addCredits, logTransaction, unlockCloudVault } from "@/lib/credits";
 import { fetchNotices, Notice } from "@/lib/notices";
 import { fetchFlashcards, Flashcard } from "@/lib/flashcards";
+import { isAdminEmail } from "@/lib/rbac";
 
 function DashboardContent() {
   const [userName, setUserName] = useState<string>("User");
@@ -31,6 +32,22 @@ function DashboardContent() {
      const fetchUser = async () => {
         const user = await getCurrentUser();
         if (user) {
+           // Intercept and redirect to Admin Dashboard if the user is an administrator
+           try {
+              const { doc, getDoc } = await import("firebase/firestore");
+              const { db } = await import("@/lib/firebase");
+              
+              const userDoc = await getDoc(doc(db, "users", user.uid));
+              const userData = userDoc.data();
+              
+              if (userData?.role === "admin" || isAdminEmail(user.email)) {
+                  window.location.href = "/admin";
+                  return;
+              }
+           } catch(e) {
+              console.error("Admin identity check failed", e);
+           }
+
            setUserName(user.displayName || user.email?.split("@")[0] || "User");
            setUserId(user.uid);
            
