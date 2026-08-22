@@ -9,6 +9,8 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1111.0",
+    "@aws-sdk/s3-request-presigner": "^3.1111.0",
     "@capacitor/android": "^8.3.0",
     "@capacitor/core": "^8.3.0",
     "@capacitor/ios": "^8.3.0",
@@ -19,6 +21,10 @@
     "@google-cloud/vision": "^5.3.5",
     "@google/genai": "^1.48.0",
     "@google/generative-ai": "^0.24.1",
+    "@mux/mux-node": "^15.0.0",
+    "@mux/mux-player-react": "^3.13.2",
+    "@mux/mux-video-react": "^0.31.2",
+    "@mux/upchunk": "^3.5.0",
     "@pinecone-database/pinecone": "^7.2.0",
     "@supabase/supabase-js": "^2.105.4",
     "@tailwindcss/typography": "^0.5.20",
@@ -30,6 +36,7 @@
     "firebase-admin": "^10.3.0",
     "firebase-admin-a14c8a5423a75469": "npm:firebase-admin@^13.9.0",
     "framer-motion": "^12.38.0",
+    "hls.js": "^1.7.1",
     "json5": "^2.2.3",
     "lucide-react": "^1.7.0",
     "mammoth": "^1.12.0",
