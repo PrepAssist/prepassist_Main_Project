@@ -337,6 +337,7 @@ function candidateUrls(prid: string): string[] {
   return [
     `https://www.pib.gov.in/PressReleaseIframePage.aspx?PRID=${prid}`,
     `https://www.pib.gov.in/PressReleasePage.aspx?PRID=${prid}`,
+    `https://www.pib.gov.in/PressReleaseDetail.aspx?PRID=${prid}`,
     `https://pib.gov.in/PressReleaseIframePage.aspx?PRID=${prid}`,
     `https://www.pib.gov.in/PressReleseDetail.aspx?PRID=${prid}`,
     `https://www.pib.gov.in/Pressreleaseshare.aspx?PRID=${prid}`,
