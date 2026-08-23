@@ -123,23 +123,51 @@ export async function POST(req: Request) {
     }
 
     // 3. Group and parse releases by Ministry
-    const ministryRegex = /<h3 class=['"]font104['"]>([\s\S]*?)<\/h3>([\s\S]*?)<\/ul>/gi;
-    let minMatch;
     const releases: Array<{ prid: string; title: string; ministry: string; selected?: boolean }> = [];
+    const seenPrids = new Set<string>();
 
-    while ((minMatch = ministryRegex.exec(postHtml)) !== null) {
-      const ministryName = minMatch[1].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
-      const blockContent = minMatch[2];
+    // Strategy A: Split by <h3> tag (PIB groups releases under <h3>Ministry Name</h3>)
+    const ministryBlocks = postHtml.split(/<h3\b[^>]*>/i);
+    for (let i = 1; i < ministryBlocks.length; i++) {
+      const block = ministryBlocks[i];
+      const h3EndPos = block.indexOf('</h3>');
+      if (h3EndPos === -1) continue;
 
-      const linkRegex = /<a\s+[^>]*href=['"]\/PressReleasePage\.aspx\?PRID=(\d+)['"][^>]*>([\s\S]*?)<\/a>/gi;
+      const ministryName = block.substring(0, h3EndPos).replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+      const restOfBlock = block.substring(h3EndPos + 5);
+
+      const linkRegex = /<a\s+[^>]*href=['"]\/(?:PressReleasePage|PressReleaseDetail)\.aspx\?PRID=(\d+)['"][^>]*>([\s\S]*?)<\/a>/gi;
       let linkMatch;
-      while ((linkMatch = linkRegex.exec(blockContent)) !== null) {
-        releases.push({
-          prid: linkMatch[1],
-          title: linkMatch[2].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(),
-          ministry: ministryName,
-          selected: false
-        });
+      while ((linkMatch = linkRegex.exec(restOfBlock)) !== null) {
+        const prid = linkMatch[1];
+        if (!seenPrids.has(prid)) {
+          seenPrids.add(prid);
+          releases.push({
+            prid,
+            title: linkMatch[2].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim(),
+            ministry: ministryName || 'General',
+            selected: false
+          });
+        }
+      }
+    }
+
+    // Strategy B: Fallback if no ministry headers matched
+    if (releases.length === 0) {
+      const globalLinkRegex = /<a\s+[^>]*href=['"][^'"]*PRID=(\d+)[^'"]*['"][^>]*>([\s\S]*?)<\/a>/gi;
+      let match;
+      while ((match = globalLinkRegex.exec(postHtml)) !== null) {
+        const prid = match[1];
+        const title = match[2].replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+        if (title && !seenPrids.has(prid)) {
+          seenPrids.add(prid);
+          releases.push({
+            prid,
+            title,
+            ministry: 'General / PIB Release',
+            selected: false
+          });
+        }
       }
     }
 
