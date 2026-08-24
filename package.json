@@ -34,7 +34,6 @@
     "clsx": "^2.1.1",
     "firebase": "^12.11.0",
     "firebase-admin": "^10.3.0",
-    "firebase-admin-a14c8a5423a75469": "npm:firebase-admin@^13.9.0",
     "framer-motion": "^12.38.0",
     "hls.js": "^1.7.1",
     "json5": "^2.2.3",
@@ -49,7 +48,6 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-markdown": "^10.1.0",
-    "react-mobile-app-button": "^1.0.13",
     "react-quill-new": "^3.7.0",
     "rehype-raw": "^7.0.0",
     "remark-gfm": "^4.0.1",
@@ -68,6 +66,7 @@
     "firebase-tools": "^15.26.0",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
-    "typescript": "^5"
+    "typescript": "^5",
+    "webpack": "^5.109.2"
   }
 }

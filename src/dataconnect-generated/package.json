@@ -26,7 +26,11 @@
     "./package.json": "./package.json"
   },
   "peerDependencies": {
-    "firebase": "^12.11.0",
-    "@tanstack-query-firebase/react": "^2.0.0"
+    "firebase": "^12.11.0"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack-query-firebase/react": {
+      "optional": true
+    }
   }
 }
