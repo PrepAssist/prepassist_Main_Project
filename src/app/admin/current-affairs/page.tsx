@@ -4,9 +4,11 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Database, Plus, Save, Loader2, Search, CheckCircle2, FileText, UploadCloud, BrainCircuit, X, CalendarDays, Layers, Trash2, AlertCircle, Globe, Calendar, Terminal, Sparkles } from "lucide-react";
 import { addCurrentAffair, bulkAddCurrentAffairs, fetchAffairsByDate, deleteCurrentAffair, CurrentAffair } from "@/lib/currentAffairs";
-import { db } from "@/lib/firebase";
+import { db, auth, storage } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy, limit, updateDoc, setDoc, doc } from "firebase/firestore";
+import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { getApiUrl } from "@/lib/api";
+import { getExtractorApiUrl } from "@/lib/extractor-url";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -117,9 +119,7 @@ export default function CurrentAffairsAdmin() {
       setPibLogs([`[PIB Scraper] Fetching release list for date: ${pibDate}...`]);
 
       try {
-         const { getAuth } = await import("firebase/auth");
-         const { app: fbApp } = await import("@/lib/firebase");
-         const token = await getAuth(fbApp).currentUser?.getIdToken();
+         const token = await auth.currentUser?.getIdToken();
          const headers: Record<string, string> = { "Content-Type": "application/json" };
          if (token) headers["Authorization"] = `Bearer ${token}`;
 
@@ -177,9 +177,7 @@ export default function CurrentAffairsAdmin() {
          ]);
 
          try {
-            const { getAuth } = await import("firebase/auth");
-            const { app: fbApp } = await import("@/lib/firebase");
-            const token = await getAuth(fbApp).currentUser?.getIdToken();
+            const token = await auth.currentUser?.getIdToken();
             const headers: Record<string, string> = { "Content-Type": "application/json" };
             if (token) headers["Authorization"] = `Bearer ${token}`;
 
@@ -271,8 +269,6 @@ export default function CurrentAffairsAdmin() {
          }
 
          const cleanName = `${Date.now()}_${bulkFile.name.replace(/[^a-zA-Z0-9.\-_]/g, '_')}`;
-         const { storage, auth } = await import("@/lib/firebase");
-         const { ref, uploadBytes, getDownloadURL } = await import("firebase/storage");
 
          console.log("DEBUG AUTH STATE:", auth.currentUser ? "Logged in as " + auth.currentUser.email : "NOT LOGGED IN");
          console.log("DEBUG FILE:", fileToSend);
@@ -281,7 +277,6 @@ export default function CurrentAffairsAdmin() {
          await uploadBytes(storageRef, fileToSend, { contentType: "application/pdf" });
          const publicUrl = await getDownloadURL(storageRef);
 
-         const { getExtractorApiUrl } = await import("@/lib/extractor-url");
          const targetUrl = `${getExtractorApiUrl()}/api/extract/advanced/newspaper`;
          console.log("Calling Extractor API directly to avoid Firebase Hosting 60s timeout:", targetUrl);
 

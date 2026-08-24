@@ -6,14 +6,15 @@ import { LayoutDashboard, Users, FileText, LogOut, BookOpen, ListChecks, Hash, N
 import Image from "next/image";
 import Link from "next/link";
 
+import { auth } from "@/lib/firebase";
+import { signOut } from "firebase/auth";
+
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname() || "";
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const handleAdminSignOut = async () => {
-     const { auth } = await import("@/lib/firebase");
-     const { signOut } = await import("firebase/auth");
      await signOut(auth);
      router.push("/admin/login");
   };
