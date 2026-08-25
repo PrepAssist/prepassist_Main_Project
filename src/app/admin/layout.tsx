@@ -5,7 +5,6 @@ import { useRouter, usePathname } from "next/navigation";
 import { LayoutDashboard, Users, FileText, LogOut, BookOpen, ListChecks, Hash, Network, FolderCheck, Tag, PenTool, Layers, Database, Menu, X, HeadphonesIcon, CreditCard, BellRing } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-
 import { auth } from "@/lib/firebase";
 import { signOut } from "firebase/auth";
 

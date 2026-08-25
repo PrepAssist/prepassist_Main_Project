@@ -27,9 +27,20 @@ let dbInstance;
 try {
   dbInstance = initializeFirestore(app, { localCache: memoryLocalCache() });
 } catch {
-  dbInstance = getFirestore(app);
+  try {
+    dbInstance = getFirestore(app);
+  } catch (err) {
+    console.error("Failed to initialize Firestore:", err);
+  }
 }
-export const db = dbInstance;
+if (!dbInstance) {
+  try {
+    dbInstance = getFirestore(app);
+  } catch (err) {
+    console.error("Critical Firestore fallback error:", err);
+  }
+}
+export const db = dbInstance!;
 export const adminDb = db;
 
 // Firebase Auth for unified identity management

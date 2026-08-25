@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { getCurrentUser } from "@/lib/auth";
 import { Bell, Loader2, ArrowRight, LayoutList, FileText, CheckCircle2 } from "lucide-react";
 import { motion } from "framer-motion";
+import { db } from "@/lib/firebase";
+import { collection, getDocs, query, orderBy } from "firebase/firestore";
 
 export default function UserNotificationsPage() {
    const [notifications, setNotifications] = useState<any[]>([]);
@@ -12,9 +14,6 @@ export default function UserNotificationsPage() {
    useEffect(() => {
       const fetchNotifications = async () => {
          try {
-            const { collection, getDocs, query, orderBy } = await import("firebase/firestore");
-            const { db } = await import("@/lib/firebase");
-            
             const q = query(collection(db, 'notifications'), orderBy('created_at', 'desc'));
             const querySnapshot = await getDocs(q);
             const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));

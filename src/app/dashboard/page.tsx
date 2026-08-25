@@ -9,6 +9,8 @@ import { addCredits, logTransaction, unlockCloudVault } from "@/lib/credits";
 import { fetchNotices, Notice } from "@/lib/notices";
 import { fetchFlashcards, Flashcard } from "@/lib/flashcards";
 import { isAdminEmail } from "@/lib/rbac";
+import { db } from "@/lib/firebase";
+import { doc, getDoc, collection, getDocs, query, orderBy, limit } from "firebase/firestore";
 
 function DashboardContent() {
   const [userName, setUserName] = useState<string>("User");
@@ -34,9 +36,6 @@ function DashboardContent() {
         if (user) {
            // Intercept and redirect to Admin Dashboard if the user is an administrator
            try {
-              const { doc, getDoc } = await import("firebase/firestore");
-              const { db } = await import("@/lib/firebase");
-              
               const userDoc = await getDoc(doc(db, "users", user.uid));
               const userData = userDoc.data();
               
@@ -52,8 +51,6 @@ function DashboardContent() {
            setUserId(user.uid);
            
            try {
-              const { collection, getDocs, query, orderBy, limit } = await import("firebase/firestore");
-              const { db } = await import("@/lib/firebase");
               const q = query(collection(db, "users", user.uid, "daily_stats"), orderBy("dateStr", "desc"), limit(7));
               const snap = await getDocs(q);
               const data = snap.docs.map(d => ({ dateStr: d.id, studyMinutes: d.data().studyMinutes || 0 }));

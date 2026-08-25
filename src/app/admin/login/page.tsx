@@ -10,6 +10,7 @@ import Link from "next/link";
 
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
@@ -29,7 +30,6 @@ export default function AdminLogin() {
       const user = userCredential.user;
 
       // 2. Cross-reference Firestore users table for assigned Role clearance
-      const { doc, getDoc } = await import("firebase/firestore");
       const userDoc = await getDoc(doc(db, "users", user.uid));
       const userData = userDoc.exists() ? userDoc.data() : null;
       
