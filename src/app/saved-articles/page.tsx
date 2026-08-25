@@ -6,6 +6,7 @@ import { Bookmark, Globe, ArrowRight, Link as LinkIcon, Trash2, X, XCircle, File
 import { getCurrentUser } from "@/lib/auth";
 import { subscribeSavedWebsites, addSavedWebsite, deleteSavedWebsite, updateSavedWebsite, SavedWebsite } from "@/lib/saved_articles";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS } from "@/lib/cloud_notes";
+import { auth } from "@/lib/firebase";
 
 export default function SavedArticlesPage() {
   const [userId, setUserId] = useState<string>("");
@@ -97,9 +98,7 @@ export default function SavedArticlesPage() {
      setIsExtracting(true);
 
      try {
-        const { getAuth } = await import("firebase/auth");
-        const { app: fbApp } = await import("@/lib/firebase");
-        const token = await getAuth(fbApp).currentUser?.getIdToken();
+        const token = await auth.currentUser?.getIdToken();
         const headers: Record<string, string> = { "Content-Type": "application/json" };
         if (token) headers["Authorization"] = `Bearer ${token}`;
 

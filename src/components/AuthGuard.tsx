@@ -5,7 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { isAdminEmail } from "@/lib/rbac";
 import { doc, getDoc } from "firebase/firestore";
-import { adminDb, auth } from "@/lib/firebase";
+import { db, auth } from "@/lib/firebase";
 import { onAuthStateChanged, User } from "firebase/auth";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -66,9 +66,9 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         let userIsAdmin = isAdminEmail(user.email);
         if (!userIsAdmin) {
           try {
-             const userDoc = await getDoc(doc(adminDb, "users", user.uid));
+             const userDoc = await getDoc(doc(db, "users", user.uid));
              if (userDoc.exists() && userDoc.data()?.role === "admin") {
-               userIsAdmin = true;
+                userIsAdmin = true;
              }
           } catch (e) {}
         }

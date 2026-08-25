@@ -7,7 +7,7 @@ import { useState, useEffect } from "react";
 import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap } from "lucide-react";
 import { db, auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
-import { doc, onSnapshot, query, collection, where } from "firebase/firestore";
+import { doc, onSnapshot, query, collection, where, setDoc, increment, getDocs } from "firebase/firestore";
 import { fetchUserProfile } from "@/lib/credits";
 import { fetchCloudNotes, formatBytes } from "@/lib/cloud_notes";
 import { Engagespot } from "@engagespot/react-component";
@@ -108,7 +108,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       // Notification Global Synchronization Array
       const syncNotifications = async () => {
          try {
-            const { getDocs, collection } = await import("firebase/firestore");
             const querySnapshot = await getDocs(collection(db, "notifications"));
             const data = querySnapshot.docs.map(doc => ({ id: doc.id }));
             if (data) {
@@ -128,7 +127,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       const studyInterval = setInterval(async () => {
          if (auth.currentUser && document.visibilityState === "visible") {
             try {
-               const { doc, setDoc, increment } = await import("firebase/firestore");
                const today = new Date();
                const dateStr = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, '0') + "-" + String(today.getDate()).padStart(2, '0');
                const docRef = doc(db, "users", auth.currentUser.uid, "daily_stats", dateStr);

@@ -7,6 +7,8 @@ import { formatUPSC } from "@/lib/formatUPSC";
 import { Loader2, ListChecks, ChevronRight, ChevronLeft, CheckCircle2, XCircle, FileText, BrainCircuit, Lock, X, Zap, History, BarChart2 } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { fetchUserProfile } from "@/lib/credits";
+import { db } from "@/lib/firebase";
+import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, limit, getDocs, getCountFromServer, startAfter } from "firebase/firestore";
 import Link from "next/link";
 
 export default function UserQuestionBank() {
@@ -41,9 +43,6 @@ export default function UserQuestionBank() {
     setIsLoading(true);
     setCurrentIndex(0);
     try {
-      const { db } = await import("@/lib/firebase");
-      const { collection, query, where, limit, getDocs, getCountFromServer } = await import("firebase/firestore");
-      
       const countQuery = query(
         collection(db, "question_bank"),
         where("language", "==", activeLanguage)
@@ -80,7 +79,6 @@ export default function UserQuestionBank() {
         loadedQuestions = [...loadedQuestions, ...unsolved];
 
         if (tempHasMore && tempLastDocSnapshot) {
-          const { startAfter } = await import("firebase/firestore");
           currentQuery = query(
             collection(db, "question_bank"),
             where("language", "==", activeLanguage),
@@ -106,9 +104,6 @@ export default function UserQuestionBank() {
     if (!lastDocSnapshot || loadingNext || !hasMore) return;
     setLoadingNext(true);
     try {
-      const { db } = await import("@/lib/firebase");
-      const { collection, query, where, limit, getDocs, startAfter } = await import("firebase/firestore");
-
       let loadedQuestions: Question[] = [];
       let tempLastDocSnapshot = lastDocSnapshot;
       let tempHasMore: boolean = hasMore;
@@ -168,9 +163,6 @@ export default function UserQuestionBank() {
     setLoadingHistoryQuestions(true);
     setSelectedDateStr(dateStr);
     try {
-      const { db } = await import("@/lib/firebase");
-      const { doc, getDoc } = await import("firebase/firestore");
-
       const ids = Object.keys(solvedTimestamps).filter(qid => {
         const ts = solvedTimestamps[qid];
         const date = new Date(ts);
@@ -230,8 +222,6 @@ export default function UserQuestionBank() {
       let pastSelected: Record<string, string> = {};
       
       if (currentUid) {
-         const { db } = await import("@/lib/firebase");
-         const { doc, getDoc, onSnapshot } = await import("firebase/firestore");
          const progressRef = doc(db, "users", currentUid, "progress", "questionBank");
          const progressSnap = await getDoc(progressRef);
          if (progressSnap.exists()) {
@@ -249,7 +239,6 @@ export default function UserQuestionBank() {
                  }
              }
              if (patched) {
-                 const { setDoc } = await import("firebase/firestore");
                  await setDoc(progressRef, { solvedTimestamps: pastTimestamps }, { merge: true }).catch(() => {});
              }
          }
@@ -312,8 +301,6 @@ export default function UserQuestionBank() {
      const currentQ = questions[currentIndex];
      if (userId && currentQ) {
          try {
-             const { db } = await import("@/lib/firebase");
-             const { doc, setDoc } = await import("firebase/firestore");
              const progressRef = doc(db, "users", userId, "progress", "questionBank");
              await setDoc(progressRef, {
                  revealedAnswers: { [currentQ.id!]: true },
@@ -381,8 +368,6 @@ export default function UserQuestionBank() {
                      setIsLoading(true);
                      if (userId) {
                         try {
-                           const { db } = await import("@/lib/firebase");
-                           const { doc, updateDoc } = await import("firebase/firestore");
                            const progressRef = doc(db, "users", userId, "progress", "questionBank");
                            await updateDoc(progressRef, {
                               revealedAnswers: {},

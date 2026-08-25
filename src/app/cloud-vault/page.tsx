@@ -3,12 +3,11 @@
 import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { fetchCloudNotes, deleteCloudNote, bulkUpdateCloudNotes, saveCloudNote, CloudNote, formatBytes } from "@/lib/cloud_notes";
-import { storage } from "@/lib/firebase";
+import { db, auth, storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
 import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive, Eye, X, BookOpen, Wand2, Sparkles, CheckCircle2, Coins, Check } from "lucide-react";
 import ReactMarkdown from 'react-markdown';
-import { db } from "@/lib/firebase";
-import { doc, onSnapshot } from "firebase/firestore";
+import { doc, onSnapshot, collection, query, where, getDocs } from "firebase/firestore";
 import { normalizeToHTML } from '@/lib/normalize-content';
 import { fetchUserProfile, deductCredit } from "@/lib/credits";
 import Link from 'next/link';
@@ -85,7 +84,6 @@ export default function CloudVaultManager() {
 
    useEffect(() => {
       const initVault = async () => {
-         const { auth } = await import("@/lib/firebase");
          const user = auth.currentUser;
          if (!user) {
             window.location.href = "/login";
@@ -136,26 +134,23 @@ export default function CloudVaultManager() {
       const freedSpace = getWeight(note);
 
       try {
-         if (note.fileUrl) {
-            try {
-               if (note.fileUrl.includes("firebasestorage") || note.fileUrl.includes("google")) {
-                  const { collection, query, where, getDocs } = await import("firebase/firestore");
-                  const { db } = await import("@/lib/firebase");
-                  
-                  const qSameFile = query(collection(db, "cloud_notes"), where("fileUrl", "==", note.fileUrl));
-                  const snap = await getDocs(qSameFile);
-                  
-                  if (snap.docs.length <= 1) {
-                     const fileRef = ref(storage, note.fileUrl);
-                     await deleteObject(fileRef);
-                  } else {
-                     console.log("File is shared by other notes. Skipping physical deletion to preserve access.");
-                  }
-               }
-            } catch (storageError) {
-               console.error("Storage Purge Missed/Skipped:", storageError);
-            }
-         }
+          if (note.fileUrl) {
+             try {
+                if (note.fileUrl.includes("firebasestorage") || note.fileUrl.includes("google")) {
+                   const qSameFile = query(collection(db, "cloud_notes"), where("fileUrl", "==", note.fileUrl));
+                   const snap = await getDocs(qSameFile);
+                   
+                   if (snap.docs.length <= 1) {
+                      const fileRef = ref(storage, note.fileUrl);
+                      await deleteObject(fileRef);
+                   } else {
+                      console.log("File is shared by other notes. Skipping physical deletion to preserve access.");
+                   }
+                }
+             } catch (storageError) {
+                console.error("Storage Purge Missed/Skipped:", storageError);
+             }
+          }
 
          await deleteCloudNote(note);
          setNotes(prev => prev.filter(n => n.id !== note.id));
