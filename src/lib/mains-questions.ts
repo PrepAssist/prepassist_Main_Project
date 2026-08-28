@@ -95,3 +95,60 @@ export async function deleteMainsQuestion(id: string): Promise<void> {
      throw error;
   }
 }
+
+/**
+ * Generates an authentic, domain-tailored UPSC Civil Services Mains question for any given topic/keyword.
+ */
+export function generateUPSCQuestionForTopic(topic: string, paper?: string, variant: number = 0): string {
+  if (!topic || !topic.trim()) return "";
+  const cleanTopic = topic.trim();
+  const lower = cleanTopic.toLowerCase();
+
+  // GS4 Ethics
+  if (paper === "GS4" || lower.includes("ethics") || lower.includes("probity") || lower.includes("integrity") || lower.includes("attitude") || lower.includes("moral")) {
+    const templates = [
+      `Examine the foundational ethical principles and public service values underlying "${cleanTopic}". Discuss how moral leadership, accountability, and institutional safeguards can resolve potential ethical dilemmas in modern governance. (15 Marks, 250 Words)`,
+      `"Probity and integrity are the bedrock of effective administration." In the context of "${cleanTopic}", critically analyze the key moral dilemmas faced by civil servants and suggest practical measures to reinforce ethical decision-making. (15 Marks, 250 Words)`,
+      `How does "${cleanTopic}" influence ethical governance and administrative empathy? Illustrate with suitable real-world case studies from Indian public administration. (10 Marks, 150 Words)`
+    ];
+    return templates[variant % templates.length];
+  }
+
+  // GS2 Polity, Governance, IR, Social Justice
+  if (paper === "GS2" || lower.includes("article") || lower.includes("constitution") || lower.includes("judiciary") || lower.includes("parliament") || lower.includes("governor") || lower.includes("federal") || lower.includes("election") || lower.includes("panchayat") || lower.includes("tribunal") || lower.includes("rights") || lower.includes("bilateral") || lower.includes("treaty") || lower.includes("scheme") || lower.includes("welfare")) {
+    const templates = [
+      `Critically analyze the constitutional, statutory, and institutional framework governing "${cleanTopic}" in India. Discuss the key emerging challenges and propose structural reforms to enhance democratic accountability. (15 Marks, 250 Words)`,
+      `"Institutional effectiveness and democratic decentralization are vital for good governance." In light of this statement, examine the role of "${cleanTopic}" in empowering citizens and reforming administrative delivery. (15 Marks, 250 Words)`,
+      `Examine the major judicial pronouncements and statutory provisions concerning "${cleanTopic}". What policy gaps continue to hinder its effective execution on the ground? (10 Marks, 150 Words)`
+    ];
+    return templates[variant % templates.length];
+  }
+
+  // GS3 Economy, Environment, Agriculture, Sci-Tech, Internal Security
+  if (paper === "GS3" || lower.includes("economy") || lower.includes("gdp") || lower.includes("inflation") || lower.includes("rbi") || lower.includes("fiscal") || lower.includes("agriculture") || lower.includes("biodiversity") || lower.includes("climate") || lower.includes("forest") || lower.includes("ai") || lower.includes("tech") || lower.includes("security") || lower.includes("cyber") || lower.includes("disaster")) {
+    const templates = [
+      `Discuss the strategic and socio-economic significance of "${cleanTopic}" in India's sustainable growth trajectory. Highlight the primary policy bottlenecks and suggest a pragmatic, forward-looking roadmap. (15 Marks, 250 Words)`,
+      `"Technological innovation and sustainable resource management are indispensable for inclusive growth." Critically assess this statement with specific reference to "${cleanTopic}". (15 Marks, 250 Words)`,
+      `Analyze the key challenges confronting "${cleanTopic}" in India. What measures should the government undertake to balance economic development with environmental and security imperatives? (10 Marks, 150 Words)`
+    ];
+    return templates[variant % templates.length];
+  }
+
+  // GS1 History, Geography, Society, Art & Culture
+  if (paper === "GS1" || lower.includes("history") || lower.includes("culture") || lower.includes("art") || lower.includes("temple") || lower.includes("monsoon") || lower.includes("geography") || lower.includes("river") || lower.includes("urban") || lower.includes("women") || lower.includes("society") || lower.includes("caste") || lower.includes("tribal")) {
+    const templates = [
+      `Examine the historical, socio-cultural, and geographical dimensions of "${cleanTopic}". How does it continue to shape contemporary regional patterns and societal dynamics in India? (15 Marks, 250 Words)`,
+      `"India's rich civilizational heritage and geographical diversity reflect continuous adaptation." Elucidate with special reference to "${cleanTopic}". (15 Marks, 250 Words)`,
+      `Discuss the salient characteristics and socio-economic impact of "${cleanTopic}" in India's developmental and cultural landscape. (10 Marks, 150 Words)`
+    ];
+    return templates[variant % templates.length];
+  }
+
+  // General GS Template
+  const defaultTemplates = [
+    `Critically examine the core issues, constitutional significance, and emerging policy challenges surrounding "${cleanTopic}" in India. Suggest actionable measures for effective implementation. (15 Marks, 250 Words)`,
+    `Analyze the key strategic imperatives and structural bottlenecks associated with "${cleanTopic}". How can coordinated institutional action drive sustainable outcomes? (15 Marks, 250 Words)`,
+    `Discuss the multifaceted dimensions of "${cleanTopic}" in contemporary Indian governance and socio-economic transformation. (10 Marks, 150 Words)`
+  ];
+  return defaultTemplates[variant % defaultTemplates.length];
+}

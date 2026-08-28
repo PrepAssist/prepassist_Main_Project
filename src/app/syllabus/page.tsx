@@ -40,8 +40,11 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   fetchAllUpscKeywords,
   fetchUserKeywordAttendanceMap,
+  fetchAssociatedQuestionsForKeyword,
+  AssociatedQuestionItem,
   UserKeywordAttendance,
 } from "@/lib/keywords";
+import { generateUPSCQuestionForTopic } from "@/lib/mains-questions";
 
 interface KeywordGroup {
   id: string;
@@ -94,11 +97,52 @@ export default function SyllabusPage() {
   const [selectedKeyword, setSelectedKeyword] = useState<KeywordItem | null>(
     null,
   );
+  const [associatedQuestions, setAssociatedQuestions] = useState<AssociatedQuestionItem[]>([]);
+  const [loadingQuestions, setLoadingQuestions] = useState(false);
+  const [questionFilter, setQuestionFilter] = useState<"all" | "prelims" | "quiz" | "mains">("all");
   const [isLoading, setIsLoading] = useState(true);
   const [visibleCount, setVisibleCount] = useState(24);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>(
     {},
   );
+
+  // Fetch associated questions when keyword is selected
+  useEffect(() => {
+    if (!selectedKeyword) {
+      setAssociatedQuestions([]);
+      return;
+    }
+    let isMounted = true;
+    setLoadingQuestions(true);
+    setQuestionFilter("all");
+    fetchAssociatedQuestionsForKeyword(selectedKeyword.name, selectedKeyword.topic || selectedKeyword.name)
+      .then((items) => {
+        if (isMounted) {
+          setAssociatedQuestions(items);
+          setLoadingQuestions(false);
+        }
+      })
+      .catch((err) => {
+        console.error("Error loading associated questions:", err);
+        if (isMounted) setLoadingQuestions(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedKeyword]);
+
+  const filteredQuestionsList = useMemo(() => {
+    if (questionFilter === "prelims") {
+      return associatedQuestions.filter((q) => q.source === "prelims_bank");
+    }
+    if (questionFilter === "quiz") {
+      return associatedQuestions.filter((q) => q.source === "quiz_series");
+    }
+    if (questionFilter === "mains") {
+      return associatedQuestions.filter((q) => q.source === "mains_bank");
+    }
+    return associatedQuestions;
+  }, [associatedQuestions, questionFilter]);
 
   const toggleGroup = (groupId: string) => {
     setExpandedGroups((prev) => ({
@@ -1154,7 +1198,7 @@ export default function SyllabusPage() {
                     </Link>
 
                     <Link
-                      href={`/evaluate?question=${encodeURIComponent(`Analyze the key issues and strategic significance of ${selectedKeyword.name} in modern Indian governance and development.`)}`}
+                      href={`/evaluate?question=${encodeURIComponent(generateUPSCQuestionForTopic(selectedKeyword.name, selectedKeyword.paper))}&topic=${encodeURIComponent(selectedKeyword.name)}&paper=${encodeURIComponent(selectedKeyword.paper || '')}`}
                       className="flex items-center justify-center gap-2 py-3.5 px-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-serif font-black text-xs uppercase tracking-widest shadow-[0_0_20px_rgba(6,182,212,0.15)] hover:shadow-[0_0_25px_rgba(6,182,212,0.3)] transition-all text-center hover:scale-[1.02]"
                     >
                       <PenTool className="w-3.5 h-3.5" />
@@ -1219,71 +1263,114 @@ export default function SyllabusPage() {
               </div>
             )}
 
-            {/* WIDGET 2: RELATED CONCEPTS IN THIS CATEGORY */}
+            {/* WIDGET 1.5: ASSOCIATED QUESTIONS INVENTORY & 1-CLICK SOLVER */}
             {selectedKeyword && (
-              <div className="p-5 space-y-3.5">
+              <div className="p-5 space-y-3.5 border-t border-[#e5e0d8] bg-[#f9f7f4]/50">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-serif font-black uppercase tracking-widest text-[#8b5a2b] flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-purple-400" /> Related
-                    Syllabus Items
+                    <HelpCircle className="w-4 h-4 text-[#f97316]" /> Associated Questions
                   </h4>
-                  <span className="text-[9px] text-[#8b5a2b] font-serif font-black uppercase tracking-widest">
-                    Category View
+                  <span className="text-[10px] text-[#f97316] font-mono font-bold px-2 py-0.5 rounded-md bg-[#f97316]/10 border border-[#f97316]/20">
+                    {associatedQuestions.length} Available
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {allKeywords
-                    .filter(
-                      (k) =>
-                        (k.category === selectedKeyword.category ||
-                          k.paper === selectedKeyword.paper) &&
-                        k.id !== selectedKeyword.id,
-                    )
-                    .slice(0, 6)
-                    .map((rel) => {
-                      const relStats = userAttendance[rel.id];
-                      const relSolved = relStats
-                        ? (relStats.prelimsUnlimitedAttended ||
-                            relStats.prelimsAttended ||
-                            0) +
-                          (relStats.aiPrelimsAttended || 0) +
-                          (relStats.quizSeriesAttended || 0) +
-                          (relStats.mainsAttended || 0)
-                        : 0;
-                      const relTotal = rel.totalOccurrences || 1;
-                      const relAttempted = relSolved > 0;
+                {/* Filter Tabs */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                  {(["all", "prelims", "quiz", "mains"] as const).map((tab) => {
+                    const active = questionFilter === tab;
+                    const count =
+                      tab === "all"
+                        ? associatedQuestions.length
+                        : tab === "prelims"
+                        ? associatedQuestions.filter((q) => q.source === "prelims_bank").length
+                        : tab === "quiz"
+                        ? associatedQuestions.filter((q) => q.source === "quiz_series").length
+                        : associatedQuestions.filter((q) => q.source === "mains_bank").length;
+
+                    const label =
+                      tab === "all"
+                        ? `All (${count})`
+                        : tab === "prelims"
+                        ? `Prelims Bank (${count})`
+                        : tab === "quiz"
+                        ? `Quiz Series (${count})`
+                        : `Mains (${count})`;
+
+                    return (
+                      <button
+                        key={tab}
+                        onClick={() => setQuestionFilter(tab)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all whitespace-nowrap ${
+                          active
+                            ? "bg-[#f97316] text-white font-bold shadow-sm"
+                            : "bg-white/80 border border-[#e5e0d8] text-[#8b5a2b] hover:bg-[#fff9f2]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Question List */}
+                {loadingQuestions ? (
+                  <div className="py-6 flex flex-col items-center justify-center gap-2 text-[#8b5a2b]">
+                    <Loader2 className="w-5 h-5 animate-spin text-[#f97316]" />
+                    <span className="text-xs font-medium">Loading syllabus questions...</span>
+                  </div>
+                ) : filteredQuestionsList.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-[#e5e0d8] bg-white/40 text-center text-xs text-[#8b5a2b]">
+                    No questions found in this filter tab. Tap 'AI Prelims Drill' above to generate custom MCQs!
+                  </div>
+                ) : (
+                  <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                    {filteredQuestionsList.map((q, idx) => {
+                      const isPrelims = q.source === "prelims_bank";
+                      const isQuiz = q.source === "quiz_series";
+                      const isMains = q.source === "mains_bank";
+
+                      const href = isPrelims
+                        ? `/question-bank?qid=${q.id}`
+                        : isQuiz
+                        ? `/quiz?qid=${q.id}`
+                        : `/evaluate?question=${encodeURIComponent(q.questionText)}`;
+
+                      const badgeClasses = isPrelims
+                        ? "bg-indigo-500/10 text-indigo-600 border-indigo-500/20"
+                        : isQuiz
+                        ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                        : "bg-cyan-500/10 text-cyan-600 border-cyan-500/20";
 
                       return (
-                        <button
-                          key={rel.id}
-                          onClick={() => {
-                            setSelectedKeyword(rel);
-                            window.scrollTo({ top: 0, behavior: "smooth" });
-                          }}
-                          className={`p-3 rounded-xl border text-left text-xs font-serif font-bold transition-all flex items-center justify-between gap-2.5 ${
-                            relAttempted
-                              ? "bg-emerald-950/10 border-emerald-500/10 hover:border-emerald-400/40 text-emerald-600 hover:bg-emerald-950/20"
-                              : "bg-[#fdfbf7] border-[#e5e0d8] hover:border-indigo-400/30 text-[#8b5a2b] hover:bg-[#fdfbf7]"
-                          }`}
+                        <Link
+                          key={q.id || `q-${idx}`}
+                          href={href}
+                          className="block p-3 rounded-xl bg-white border border-[#e5e0d8] hover:border-[#f97316]/40 hover:bg-[#fffbf7] transition-all group shadow-sm"
                         >
-                          <div className="flex items-center gap-2 truncate">
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
                             <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${relAttempted ? "bg-emerald-400" : "bg-[#fdfbf7]"}`}
-                            />
-                            <span className="truncate font-serif font-black">
-                              {rel.name}
+                              className={`text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${badgeClasses}`}
+                            >
+                              {q.sourceLabel}
+                            </span>
+                            <span className="text-[10px] font-bold text-[#f97316] flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                              {isMains ? "Write Answer" : "Solve MCQ"}
+                              <ChevronRight className="w-3 h-3" />
                             </span>
                           </div>
-                          <span className="text-[10px] font-mono text-[#8b5a2b] shrink-0">
-                            {relSolved}/{relTotal}
-                          </span>
-                        </button>
+                          <p className="text-xs text-[#2a2a2a] line-clamp-2 leading-relaxed font-serif">
+                            {q.questionText}
+                          </p>
+                        </Link>
                       );
                     })}
-                </div>
+                  </div>
+                )}
               </div>
             )}
+
+
 
             {/* WIDGET 3: MACRO GS PAPERS COVERAGE METRICS - FIXED BUGS AND DESIGN */}
             <div className="p-5 space-y-4.5">

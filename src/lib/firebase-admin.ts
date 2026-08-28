@@ -1,8 +1,10 @@
-import * as admin from 'firebase-admin';
+import * as adminModule from 'firebase-admin';
 import fs from 'fs';
 import path from 'path';
 
-if (!admin.apps.length) {
+const admin: any = (adminModule as any).default || adminModule;
+
+if (admin && (!admin.apps || !admin.apps.length)) {
   let credential;
   try {
     const serviceAccountPath = path.resolve(process.cwd(), 'gcp-key.json');
@@ -22,7 +24,7 @@ if (!admin.apps.length) {
     console.warn("Failed to load Firebase credentials manually. Falling back to Application Default Credentials.", err);
   }
 
-  const config: admin.AppOptions = {
+  const config: any = {
     storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
     projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 'prepassist-v2'
   };
@@ -38,14 +40,20 @@ if (!admin.apps.length) {
   }
 }
 
-let adminDb: admin.firestore.Firestore | any = null;
-let adminAuth: admin.auth.Auth | any = null;
-let adminStorage: admin.storage.Storage | any = null;
+let adminDb: any = null;
+let adminAuth: any = null;
+let adminStorage: any = null;
 
 try {
-  adminDb = admin.firestore();
-  adminAuth = admin.auth();
-  adminStorage = admin.storage();
+  if (admin && typeof admin.firestore === 'function') {
+    adminDb = admin.firestore();
+  }
+  if (admin && typeof admin.auth === 'function') {
+    adminAuth = admin.auth();
+  }
+  if (admin && typeof admin.storage === 'function') {
+    adminStorage = admin.storage();
+  }
 } catch (e) {
   console.warn("Firebase Admin failed to initialize during build. Ensure FIREBASE_SERVICE_ACCOUNT_KEY is set in Vercel.");
 }
