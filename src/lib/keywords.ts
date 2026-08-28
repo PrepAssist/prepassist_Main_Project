@@ -11,6 +11,7 @@ import {
   query,
   where,
   limit,
+  onSnapshot,
   writeBatch,
 } from "firebase/firestore";
 
@@ -8598,6 +8599,50 @@ export async function fetchUserKeywordAttendanceMap(
     return {};
   }
 }
+
+/**
+ * Real-time subscription to a user's personal keyword attendance subcollection
+ */
+export function subscribeUserKeywordAttendance(
+  userId: string,
+  callback: (map: Record<string, UserKeywordAttendance>) => void,
+): () => void {
+  if (!userId) {
+    callback({});
+    return () => {};
+  }
+
+  try {
+    const colRef = collection(db, "users", userId, "keyword_attendance");
+    return onSnapshot(
+      colRef,
+      (snap) => {
+        const map: Record<string, UserKeywordAttendance> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data();
+          map[d.id] = {
+            keywordId: d.id,
+            prelimsAttended: data.prelimsAttended || 0,
+            prelimsUnlimitedAttended:
+              data.prelimsUnlimitedAttended || data.prelimsAttended || 0,
+            aiPrelimsAttended: data.aiPrelimsAttended || 0,
+            quizSeriesAttended: data.quizSeriesAttended || 0,
+            mainsAttended: data.mainsAttended || 0,
+            lastAttendedAt: data.lastAttendedAt,
+          };
+        });
+        callback(map);
+      },
+      (err) => {
+        console.error("Error subscribing to user keyword attendance:", err);
+      },
+    );
+  } catch (err) {
+    console.error("Failed to setup keyword attendance subscription:", err);
+    return () => {};
+  }
+}
+
 
 /**
  * Mastery tier and score helper for UPSC keywords
