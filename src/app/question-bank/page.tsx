@@ -10,9 +10,12 @@ import { fetchUserProfile } from "@/lib/credits";
 import { db } from "@/lib/firebase";
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, limit, getDocs, getCountFromServer, startAfter } from "firebase/firestore";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { extractUPSCKeywords, recordUserKeywordAttendance, syncKeywordsToFirestore } from "@/lib/keywords";
 
 export default function UserQuestionBank() {
+  const searchParams = useSearchParams();
+  const targetQid = searchParams?.get("qid");
   const [questions, setQuestions] = useState<Question[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -78,6 +81,18 @@ export default function UserQuestionBank() {
 
         const unsolved = fetched.filter(q => !currentRevealed[q.id!]);
         loadedQuestions = [...loadedQuestions, ...unsolved];
+
+        if (targetQid) {
+          try {
+            const targetSnap = await getDoc(doc(db, "question_bank", targetQid));
+            if (targetSnap.exists()) {
+              const targetQ = { id: targetSnap.id, ...targetSnap.data() } as Question;
+              loadedQuestions = [targetQ, ...loadedQuestions.filter(q => q.id !== targetQid)];
+            }
+          } catch (e) {
+            console.error("Failed to load target question from qid:", e);
+          }
+        }
 
         if (tempHasMore && tempLastDocSnapshot) {
           currentQuery = query(

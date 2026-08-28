@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { UploadCloud, CheckCircle2, FileText, AlertCircle, Loader2, ArrowUpCircle, PenTool, Lightbulb, Flame, Award, BookOpen, Clock, RotateCcw, Image as ImageIcon, Check, XCircle } from "lucide-react";
+import { UploadCloud, CheckCircle2, FileText, AlertCircle, Loader2, ArrowUpCircle, PenTool, Lightbulb, Flame, Award, BookOpen, Clock, RotateCcw, Image as ImageIcon, Check, XCircle, Sparkles, Target, Zap } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
-import { fetchMainsQuestionById } from "@/lib/mains-questions";
+import { fetchMainsQuestionById, generateUPSCQuestionForTopic } from "@/lib/mains-questions";
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 
@@ -24,6 +24,10 @@ function MainsEvaluationContent() {
   const [answerText, setAnswerText] = useState("");
   
   const [question, setQuestion] = useState("");
+  const [activeTopic, setActiveTopic] = useState<string>("");
+  const [activePaper, setActivePaper] = useState<string>("");
+  const [variantIndex, setVariantIndex] = useState<number>(0);
+
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [showAllHistory, setShowAllHistory] = useState(false);
@@ -36,15 +40,27 @@ function MainsEvaluationContent() {
      };
      initAuth();
 
-     // Natively extract routed Core Question via dynamic ID references securely to bypass Raw String URI crashes
+     // Extract routed Core Question or Topic/Keyword from syllabus navigation
      const mainsId = searchParams.get('mains_id');
+     const questionParam = searchParams.get('question');
+     const topicParam = searchParams.get('topic') || searchParams.get('keyword');
+     const paperParam = searchParams.get('paper');
+
+     if (topicParam) setActiveTopic(topicParam);
+     if (paperParam) setActivePaper(paperParam);
+
      if (mainsId) {
         fetchMainsQuestionById(mainsId).then(data => {
            if (data) {
               setQuestion(data.questionText);
-              // Option: Disable word-count toggles slightly? We leave them active so students choose their limit independently. 
+              if (data.topic) setActiveTopic(data.topic);
            }
         });
+     } else if (questionParam && questionParam.trim()) {
+        setQuestion(questionParam);
+     } else if (topicParam && topicParam.trim()) {
+        const generated = generateUPSCQuestionForTopic(topicParam, paperParam || undefined, 0);
+        setQuestion(generated);
      }
   }, [searchParams]);
 
@@ -284,12 +300,44 @@ function MainsEvaluationContent() {
                 <div className="grid md:grid-cols-2 gap-8 mb-8">
                   {/* Question Input */}
                   <div>
-                    <label className="block text-[11px] font-black text-[#8b5a2b] uppercase tracking-widest mb-3">Topic / Question Focus</label>
+                    <div className="flex items-center justify-between mb-2">
+                      <label className="block text-[11px] font-black text-[#8b5a2b] uppercase tracking-widest flex items-center gap-1.5">
+                        <PenTool className="w-3.5 h-3.5 text-[#f97316]" /> Topic / Question Focus
+                      </label>
+                      {activeTopic && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVar = variantIndex + 1;
+                            setVariantIndex(nextVar);
+                            const newQ = generateUPSCQuestionForTopic(activeTopic, activePaper || undefined, nextVar);
+                            setQuestion(newQ);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#f97316]/10 hover:bg-[#f97316]/20 text-[#f97316] text-[10px] font-black uppercase tracking-wider transition-all border border-[#f97316]/20 hover:scale-105 shadow-sm"
+                          title="Generate another authentic UPSC question angle on this topic"
+                        >
+                          <Sparkles className="w-3 h-3 text-[#f97316]" /> Alternate Angle
+                        </button>
+                      )}
+                    </div>
+
+                    {activeTopic && (
+                      <div className="mb-2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#fdf4ed] border border-[#f97316]/20 text-xs text-[#8b5a2b] font-medium">
+                        <Target className="w-3.5 h-3.5 text-[#f97316] shrink-0" />
+                        <span className="truncate">Syllabus Theme: <strong className="text-[#2a2a2a]">{activeTopic}</strong></span>
+                        {activePaper && (
+                          <span className="ml-auto px-2 py-0.5 rounded-md bg-[#f97316]/10 text-[#f97316] font-mono text-[10px] font-black uppercase border border-[#f97316]/20 shrink-0">
+                            {activePaper}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     <textarea 
                       value={question}
                       onChange={(e) => setQuestion(e.target.value)}
-                      placeholder="Paste the exact UPSC Mains question..."
-                      className="w-full bg-white border border-[#e5e0d8] rounded-2xl p-5 text-[#2a2a2a] placeholder-[#d1c8b8] focus:ring-2 focus:ring-[#f97316]/50 outline-none h-44 resize-none transition-all shadow-inner text-sm leading-relaxed"
+                      placeholder="Paste the exact UPSC Mains question or enter a topic..."
+                      className="w-full bg-white border border-[#e5e0d8] rounded-2xl p-4 text-[#2a2a2a] placeholder-[#d1c8b8] focus:ring-2 focus:ring-[#f97316]/50 outline-none h-40 resize-none transition-all shadow-inner text-sm leading-relaxed"
                     />
                   </div>
 

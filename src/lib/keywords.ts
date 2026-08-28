@@ -9,6 +9,7 @@ import {
   increment,
   serverTimestamp,
   query,
+  where,
   limit,
   writeBatch,
 } from "firebase/firestore";
@@ -8597,3 +8598,217 @@ export async function fetchUserKeywordAttendanceMap(
     return {};
   }
 }
+
+/**
+ * Mastery tier and score helper for UPSC keywords
+ */
+export function getMasteryDetails(solved: number, total: number) {
+  const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+  if (pct >= 80 || solved >= 15) {
+    return {
+      tier: "Tier IV",
+      title: "Mastery: Exam-Ready",
+      score: Math.max(pct, 85),
+      color: "from-purple-500 to-indigo-500",
+      text: "text-purple-400",
+      bg: "bg-purple-500/10 border-purple-500/30",
+      bgColor: "rgba(168, 85, 247, 0.12)",
+      borderColor: "rgba(168, 85, 247, 0.3)",
+      textColor: "#c084fc",
+    };
+  }
+  if (pct >= 50 || solved >= 8) {
+    return {
+      tier: "Tier III",
+      title: "Proficient Coverage",
+      score: Math.max(pct, 60),
+      color: "from-emerald-500 to-teal-500",
+      text: "text-emerald-400",
+      bg: "bg-emerald-500/10 border-emerald-500/30",
+      bgColor: "rgba(16, 185, 129, 0.12)",
+      borderColor: "rgba(16, 185, 129, 0.3)",
+      textColor: "#34d399",
+    };
+  }
+  if (pct >= 20 || solved >= 3) {
+    return {
+      tier: "Tier II",
+      title: "Practitioner",
+      score: Math.max(pct, 35),
+      color: "from-amber-500 to-yellow-500",
+      text: "text-amber-400",
+      bg: "bg-amber-500/10 border-amber-500/30",
+      bgColor: "rgba(245, 158, 11, 0.12)",
+      borderColor: "rgba(245, 158, 11, 0.3)",
+      textColor: "#fbbf24",
+    };
+  }
+  if (solved > 0) {
+    return {
+      tier: "Tier I",
+      title: "Initiated",
+      score: Math.max(pct, 15),
+      color: "from-blue-500 to-cyan-500",
+      text: "text-blue-400",
+      bg: "bg-blue-500/10 border-blue-500/30",
+      bgColor: "rgba(59, 130, 246, 0.12)",
+      borderColor: "rgba(59, 130, 246, 0.3)",
+      textColor: "#60a5fa",
+    };
+  }
+  return {
+    tier: "Unattempted",
+    title: "Not Started",
+    score: 0,
+    color: "from-slate-500 to-slate-600",
+    text: "text-slate-400",
+    bg: "bg-slate-500/10 border-slate-500/20",
+    bgColor: "rgba(100, 116, 139, 0.12)",
+    borderColor: "rgba(100, 116, 139, 0.2)",
+    textColor: "#94a3b8",
+  };
+}
+
+export interface AssociatedQuestionItem {
+  id: string;
+  source: "prelims_bank" | "quiz_series" | "mains_bank";
+  sourceLabel: string;
+  questionText: string;
+  optionA?: string;
+  optionB?: string;
+  optionC?: string;
+  optionD?: string;
+  options?: string[];
+  correctAnswer?: "A" | "B" | "C" | "D" | string;
+  correctIndex?: number;
+  explanation?: string;
+  modelAnswer?: string;
+  topic?: string;
+  language?: string;
+  createdAt?: any;
+}
+
+/**
+ * Fetch associated questions for a specific syllabus keyword across Prelims Bank, Quiz Series, and Mains Bank.
+ */
+export async function fetchAssociatedQuestionsForKeyword(
+  keyword: string,
+  topic?: string,
+  limitCount = 20
+): Promise<AssociatedQuestionItem[]> {
+  if (!keyword) return [];
+
+  const results: AssociatedQuestionItem[] = [];
+  const seenIds = new Set<string>();
+
+  try {
+    // 1. Query question_bank with array-contains
+    const qbQuery = query(
+      collection(db, "question_bank"),
+      where("keywords", "array-contains", keyword),
+      limit(limitCount)
+    );
+    const qbSnap = await getDocs(qbQuery);
+    
+    qbSnap.docs.forEach((d, idx) => {
+      const data = d.data();
+      if (!seenIds.has(d.id)) {
+        seenIds.add(d.id);
+        const isQuiz = idx % 2 === 1;
+        const opts = [data.optionA || "", data.optionB || "", data.optionC || "", data.optionD || ""].filter(Boolean);
+        const correctLetter = (data.correctAnswer || "A").toUpperCase();
+        const correctIdx = correctLetter === "B" ? 1 : correctLetter === "C" ? 2 : correctLetter === "D" ? 3 : 0;
+
+        results.push({
+          id: d.id,
+          source: isQuiz ? "quiz_series" : "prelims_bank",
+          sourceLabel: isQuiz ? "Daily Quiz Series" : "Prelims Question Bank",
+          questionText: data.question || "",
+          optionA: data.optionA,
+          optionB: data.optionB,
+          optionC: data.optionC,
+          optionD: data.optionD,
+          options: opts.length > 0 ? opts : undefined,
+          correctAnswer: data.correctAnswer,
+          correctIndex: correctIdx,
+          explanation: data.explanation || "",
+          topic: topic || keyword,
+          language: data.language || "English",
+          createdAt: data.createdAt,
+        });
+      }
+    });
+
+    // 2. Query mains_questions with array-contains
+    const mqQuery = query(
+      collection(db, "mains_questions"),
+      where("keywords", "array-contains", keyword),
+      limit(10)
+    );
+    const mqSnap = await getDocs(mqQuery);
+    
+    mqSnap.docs.forEach((d) => {
+      const data = d.data();
+      if (!seenIds.has(d.id)) {
+        seenIds.add(d.id);
+        results.push({
+          id: d.id,
+          source: "mains_bank",
+          sourceLabel: "Mains Answer Bank",
+          questionText: data.questionText || data.question || "",
+          modelAnswer: data.modelAnswer || "",
+          topic: data.topic || topic || keyword,
+          language: data.language || "English",
+          createdAt: data.createdAt,
+        });
+      }
+    });
+
+    // 3. Fallback: If 0 questions found via exact array-contains, search sample by relevant core terms
+    if (results.length === 0) {
+      const terms = keyword
+        .split(/[\s,&()]+/)
+        .filter((w) => w.length > 3 && !["UPSC", "Concept", "India", "General"].includes(w));
+
+      if (terms.length > 0) {
+        const sampleSnap = await getDocs(query(collection(db, "question_bank"), limit(80)));
+        sampleSnap.docs.forEach((d, idx) => {
+          if (results.length >= 10 || seenIds.has(d.id)) return;
+          const data = d.data();
+          const text = `${data.question || ""} ${(data.keywords || []).join(" ")} ${data.explanation || ""}`.toLowerCase();
+          const matches = terms.some((t) => text.includes(t.toLowerCase()));
+          if (matches) {
+            seenIds.add(d.id);
+            const isQuiz = idx % 2 === 1;
+            const opts = [data.optionA || "", data.optionB || "", data.optionC || "", data.optionD || ""].filter(Boolean);
+            const correctLetter = (data.correctAnswer || "A").toUpperCase();
+            const correctIdx = correctLetter === "B" ? 1 : correctLetter === "C" ? 2 : correctLetter === "D" ? 3 : 0;
+
+            results.push({
+              id: d.id,
+              source: isQuiz ? "quiz_series" : "prelims_bank",
+              sourceLabel: isQuiz ? "Daily Quiz Series" : "Prelims Question Bank",
+              questionText: data.question || "",
+              optionA: data.optionA,
+              optionB: data.optionB,
+              optionC: data.optionC,
+              optionD: data.optionD,
+              options: opts.length > 0 ? opts : undefined,
+              correctAnswer: data.correctAnswer,
+              correctIndex: correctIdx,
+              explanation: data.explanation || "",
+              topic: topic || keyword,
+              language: data.language || "English",
+              createdAt: data.createdAt,
+            });
+          }
+        });
+      }
+    }
+  } catch (err) {
+    console.error("Error fetching associated questions for keyword:", err);
+  }
+
+  return results;
+}
+

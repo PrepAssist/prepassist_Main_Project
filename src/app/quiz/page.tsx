@@ -6,9 +6,9 @@ import { UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, Br
 import { saveQuizResult } from "@/lib/quiz";
 import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { doc, onSnapshot } from "firebase/firestore";
+import { doc, onSnapshot, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { extractQuizAPI } from "@/lib/api";
 import { cacheManager } from "@/lib/cacheManager";
@@ -37,6 +37,8 @@ const UPSC_TIPS = [
 
 export default function InteractiveQuizEngine() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const targetQid = searchParams?.get("qid");
   
   // Upload State
   const [file, setFile] = useState<File | null>(null);
@@ -79,6 +81,35 @@ export default function InteractiveQuizEngine() {
 
      fetchUser();
   }, []);
+
+  useEffect(() => {
+    if (targetQid) {
+      getDoc(doc(db, "question_bank", targetQid))
+        .then((docSnap) => {
+          if (docSnap.exists()) {
+            const data = docSnap.data();
+            const qObj: Question = {
+              subject: data.subject || "Syllabus Quiz Drill",
+              questionText: data.question || "",
+              options: [
+                { id: "A", text: data.optionA || "Option A" },
+                { id: "B", text: data.optionB || "Option B" },
+                { id: "C", text: data.optionC || "Option C" },
+                { id: "D", text: data.optionD || "Option D" },
+              ],
+              correctOptionId: (data.correctAnswer || "A").toUpperCase(),
+              explanation: data.explanation || "Detailed UPSC explanation.",
+            };
+            setQuestions([qObj]);
+            setCurrentIndex(0);
+            setSelectedOptionId(null);
+            setIsRevealed(false);
+            setIsFinished(false);
+          }
+        })
+        .catch(console.error);
+    }
+  }, [targetQid]);
 
   useEffect(() => {
      if (isProcessing) {

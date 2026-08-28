@@ -40,6 +40,17 @@ export default function UserManagementCMS() {
       setIsLoading(true);
       try {
          const res = await fetch("/api/admin/users");
+         if (!res.ok) {
+            const text = await res.text();
+            let errMsg = `HTTP ${res.status}`;
+            try {
+               const parsed = JSON.parse(text);
+               if (parsed.error) errMsg = parsed.error;
+            } catch (_) {}
+            console.error("Failed to fetch unified users:", errMsg);
+            setIsLoading(false);
+            return;
+         }
          const data = await res.json();
          if (data.success) {
             setUsers(data.users as PrepUserModel[]);
