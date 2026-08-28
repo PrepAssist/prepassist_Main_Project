@@ -4,7 +4,9 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle2, XCircle, ChevronRight, Loader2, Target, Activity, Zap, Sparkles } from "lucide-react";
 import { saveQuizResult } from "@/lib/quiz";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
+import { extractUPSCKeywords, recordUserKeywordAttendance } from "@/lib/keywords";
 
 interface QuizOption {
   id: string;
@@ -53,6 +55,19 @@ export default function AIPrelimsEngine() {
   const [userAnswers, setUserAnswers] = useState<Record<number, boolean>>({});
   const [isFinished, setIsFinished] = useState(false);
   const [tipIndex, setTipIndex] = useState(0);
+  const [userId, setUserId] = useState<string | null>(null);
+
+  const searchParams = useSearchParams();
+
+  useEffect(() => {
+     const urlTopic = searchParams.get("topic");
+     if (urlTopic) {
+        setTopic(urlTopic);
+     }
+     getCurrentUser().then(u => {
+        if (u) setUserId(u.uid);
+     }).catch(() => {});
+  }, [searchParams]);
 
   useEffect(() => {
      if (typeof window !== "undefined") {
@@ -200,6 +215,16 @@ export default function AIPrelimsEngine() {
      
      if (isCorrect) setCorrectCount(prev => prev + 1);
      else setWrongCount(prev => prev + 1);
+
+     if (userId && questions[currentIndex]) {
+       const q = questions[currentIndex];
+       const kws = (q as any).keywords && (q as any).keywords.length > 0
+         ? (q as any).keywords
+         : extractUPSCKeywords(q.questionText || "", (q.options || []).map((o: any) => o.text).join(" "), q.explanation || "", topic, 3);
+       if (kws.length > 0) {
+         recordUserKeywordAttendance(userId, kws, 'ai_prelims').catch(e => console.error("Record keyword attendance error:", e));
+       }
+     }
   };
 
   const handeNextQuestion = async () => {
@@ -281,10 +306,33 @@ export default function AIPrelimsEngine() {
                          type="text"
                          value={topic}
                          onChange={e => setTopic(e.target.value)}
-                         placeholder="e.g., Ocean Currents, DPSP, Monetary Policy..."
+                         placeholder="e.g., Fundamental Rights, Deforestation, Mughals currency..."
                          className="w-full bg-black/40 border-2 border-white/10 rounded-2xl p-6 text-xl font-bold text-white placeholder-white/20 focus:outline-none focus:border-amber-400/50 transition-all shadow-inner"
                       />
                       <Sparkles className="absolute right-6 top-1/2 -translate-y-1/2 w-6 h-6 text-amber-400/50 pointer-events-none" />
+                   </div>
+
+                   {/* Example Topics Quick Pills */}
+                   <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-black uppercase tracking-widest text-amber-400/70 mr-1 flex items-center gap-1">
+                         <Sparkles className="w-3 h-3 text-amber-400" /> Example Topics:
+                      </span>
+                      {[
+                         "Fundamental Rights",
+                         "Deforestation",
+                         "Directive Principles of State Policy",
+                         "Mughals contribution on Irrigation",
+                         "Mughals currency"
+                      ].map((exampleTopic, idx) => (
+                         <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setTopic(exampleTopic)}
+                            className="px-3.5 py-1.5 rounded-xl bg-white/5 hover:bg-amber-500/20 text-slate-300 hover:text-amber-300 border border-white/10 hover:border-amber-500/30 text-xs font-semibold transition-all shadow-sm"
+                         >
+                            {exampleTopic}
+                         </button>
+                      ))}
                    </div>
                 </div>
 

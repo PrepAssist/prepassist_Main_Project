@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect } from "react";
-import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap } from "lucide-react";
+import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap, Hash } from "lucide-react";
 import { db, auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, onSnapshot, query, collection, where, setDoc, increment, getDocs } from "firebase/firestore";
@@ -261,6 +261,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                <NavLink href="/daily-news" icon={Globe} label="Current Affairs" />
                <NavLink href="/question-bank" icon={ListChecks} label="Prelims Unlimited Question Bank" />
                <NavLink href="/saved-articles" icon={Globe} label="Saved Articles" />
+               <NavLink href="/syllabus" icon={Hash} label="Syllabus" />
                <NavLink href="/raw-notes" icon={FolderUp} label="Upload to Cloud" />
                <NavLink href="/rag-notes" icon={Cloud} label="Query your Database" />
                <NavLink href="/mindmaps" icon={Network} label="AI Mindmaps" />
@@ -293,7 +294,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          </aside>
 
          {/* Main Execution Content Layer */}
-         <main className="flex-1 md:ml-72 flex flex-col min-h-screen relative overflow-x-hidden text-white selection:bg-indigo-500/30 w-full">
+         <main className="flex-1 md:ml-72 flex flex-col min-h-screen relative text-white selection:bg-indigo-500/30 max-w-full overflow-x-hidden">
             {/* Top Glass Header - Hardened for Notches */}
             <header className="sticky top-0 h-auto min-h-[5rem] py-2 bg-[#020617]/60 backdrop-blur-xl border-b border-white/5 z-30 px-4 md:px-8 flex flex-col md:flex-row items-center justify-between shadow-2xl gap-2 pt-[env(safe-area-inset-top,0.5rem)]">
                <div className="flex items-center justify-between w-full md:w-auto">
@@ -381,7 +382,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </header>
 
             {/* Internal Payload Engine */}
-            <div className="flex-1 relative pb-40 md:pb-20 mt-6 overflow-y-auto px-4 md:px-8">
+            <div className="flex-1 relative pb-40 md:pb-20 mt-6 px-4 md:px-8">
                {children}
             </div>
 

@@ -11,20 +11,36 @@ export interface Question {
   optionD: string;
   correctAnswer: 'A' | 'B' | 'C' | 'D';
   explanation: string;
+  keywords?: string[];
   createdAt?: Date | any;
 }
 
 export async function addQuestion(data: Omit<Question, 'id' | 'createdAt'>) {
+  const { extractUPSCKeywords, syncKeywordsToFirestore } = await import("./keywords");
+  const extractedKeywords = data.keywords || extractUPSCKeywords(
+    data.question,
+    `${data.optionA} ${data.optionB} ${data.optionC} ${data.optionD}`,
+    data.explanation
+  );
+
   const docRef = await addDoc(collection(db, "question_bank"), {
     ...data,
+    keywords: extractedKeywords,
     createdAt: Timestamp.now()
   });
+
+  if (extractedKeywords.length > 0) {
+    syncKeywordsToFirestore(extractedKeywords.map(k => ({ keyword: k })), 'prelims').catch(console.error);
+  }
+
   return docRef.id;
 }
 
 export async function bulkAddQuestions(questions: Omit<Question, 'id' | 'createdAt'>[]) {
+  const { extractUPSCKeywords, syncKeywordsToFirestore } = await import("./keywords");
   // Firestore Batch limit is 500 operations. We chunk the array to prevent crashes.
   const CHUNK_SIZE = 450; 
+  const allExtractedKeywords: Array<{ keyword: string }> = [];
   
   for (let i = 0; i < questions.length; i += CHUNK_SIZE) {
     const chunk = questions.slice(i, i + CHUNK_SIZE);
@@ -33,11 +49,21 @@ export async function bulkAddQuestions(questions: Omit<Question, 'id' | 'created
     
     chunk.forEach(q => {
       const docRef = doc(colRef);
-      batch.set(docRef, { ...q, createdAt: Timestamp.now() });
+      const kws = q.keywords || extractUPSCKeywords(
+        q.question,
+        `${q.optionA} ${q.optionB} ${q.optionC} ${q.optionD}`,
+        q.explanation
+      );
+      kws.forEach(k => allExtractedKeywords.push({ keyword: k }));
+      batch.set(docRef, { ...q, keywords: kws, createdAt: Timestamp.now() });
     });
 
     await batch.commit();
     console.log(`Injected chunk ${i / CHUNK_SIZE + 1} of ${Math.ceil(questions.length / CHUNK_SIZE)}`);
+  }
+
+  if (allExtractedKeywords.length > 0) {
+    syncKeywordsToFirestore(allExtractedKeywords, 'prelims').catch(console.error);
   }
 }
 
@@ -129,4 +155,47 @@ export async function deleteQuestion(id: string): Promise<void> {
      console.error("Deletion protocol severed:", e);
      throw e;
   }
+}
+
+/**
+ * Backfills 3 keywords for every existing question in the Question Bank
+ * and syncs all unique keywords to Firestore `upsc_keywords`.
+ */
+export async function syncAllQuestionBankKeywords(): Promise<number> {
+  const { extractUPSCKeywords, syncKeywordsToFirestore } = await import("./keywords");
+  const snap = await getDocs(collection(db, "question_bank"));
+  if (snap.empty) return 0;
+
+  const allKeywords: Array<{ keyword: string; category?: string }> = [];
+  const CHUNK_SIZE = 400;
+  const docs = snap.docs;
+
+  for (let i = 0; i < docs.length; i += CHUNK_SIZE) {
+    const chunk = docs.slice(i, i + CHUNK_SIZE);
+    const batch = writeBatch(db);
+
+    chunk.forEach(d => {
+      const data = d.data();
+      const kws = data.keywords && data.keywords.length === 3 
+        ? data.keywords 
+        : extractUPSCKeywords(
+            data.question || "",
+            `${data.optionA || ""} ${data.optionB || ""} ${data.optionC || ""} ${data.optionD || ""}`,
+            data.explanation || "",
+            data.language || "Prelims",
+            3
+          );
+      
+      kws.forEach((kw: string) => allKeywords.push({ keyword: kw, category: data.language || "Prelims" }));
+      batch.update(d.ref, { keywords: kws });
+    });
+
+    await batch.commit();
+  }
+
+  if (allKeywords.length > 0) {
+    await syncKeywordsToFirestore(allKeywords, 'prelims');
+  }
+
+  return allKeywords.length;
 }

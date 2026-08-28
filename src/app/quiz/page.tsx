@@ -12,6 +12,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { extractQuizAPI } from "@/lib/api";
 import { cacheManager } from "@/lib/cacheManager";
+import { extractUPSCKeywords, syncKeywordsToFirestore, recordUserKeywordAttendance } from "@/lib/keywords";
 
 interface QuizOption {
   id: string;
@@ -228,6 +229,19 @@ export default function InteractiveQuizEngine() {
        setIsFinished(false);
        setSelectedOptionId(null);
        setIsRevealed(false);
+
+       // Async sync extracted UPSC keywords to Firestore
+       try {
+         const extractedKeywords = results.flatMap((q: any) => {
+           const kws = extractUPSCKeywords(q.questionText || "", (q.options || []).map((o: any) => o.text).join(" "), q.explanation || "", q.subject || file.name);
+           return kws.map(kw => ({ keyword: kw, category: q.subject }));
+         });
+         if (extractedKeywords.length > 0) {
+           syncKeywordsToFirestore(extractedKeywords, 'quiz_series').catch(e => console.error("Keyword sync error:", e));
+         }
+       } catch (kErr) {
+         console.warn("Keyword extraction error:", kErr);
+       }
        
        const t1 = performance.now();
        const timeTaken = ((t1 - t0) / 1000).toFixed(1);
@@ -266,6 +280,15 @@ export default function InteractiveQuizEngine() {
      
      if (isCorrect) setCorrectCount(prev => prev + 1);
      else setWrongCount(prev => prev + 1);
+
+     // Record attendance on the question's keywords for the user
+     if (userId && questions[currentIndex]) {
+       const q = questions[currentIndex];
+       const kws = extractUPSCKeywords(q.questionText || "", (q.options || []).map((o: any) => o.text).join(" "), q.explanation || "", q.subject);
+       if (kws.length > 0) {
+         recordUserKeywordAttendance(userId, kws, 'quiz_series').catch(e => console.error("Record keyword attendance error:", e));
+       }
+     }
   };
 
   const handeNextQuestion = async () => {
