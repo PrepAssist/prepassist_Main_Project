@@ -40,6 +40,7 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   fetchAllUpscKeywords,
   fetchUserKeywordAttendanceMap,
+  subscribeUserKeywordAttendance,
   fetchAssociatedQuestionsForKeyword,
   AssociatedQuestionItem,
   UserKeywordAttendance,
@@ -92,7 +93,7 @@ export default function SyllabusPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [selectedPaper, setSelectedPaper] = useState<string>("All");
   const [filterCoverage, setFilterCoverage] = useState<
-    "all" | "attempted" | "unattempted"
+    "all" | "covered" | "pending" | "unattempted"
   >("all");
   const [selectedKeyword, setSelectedKeyword] = useState<KeywordItem | null>(
     null,
@@ -157,18 +158,11 @@ export default function SyllabusPage() {
   }, [searchQuery, selectedCategory, selectedPaper, filterCoverage]);
 
   // Load dynamic keywords and user attendance
+  // Load dynamic syllabus keywords from Firestore
   const loadKeywords = async () => {
     try {
       setIsLoading(true);
-      const [user, firestoreKws] = await Promise.all([
-        getCurrentUser().catch(() => null),
-        fetchAllUpscKeywords(),
-      ]);
-
-      if (user) {
-        const attendanceMap = await fetchUserKeywordAttendanceMap(user.uid);
-        setUserAttendance(attendanceMap);
-      }
+      const firestoreKws = await fetchAllUpscKeywords();
 
       if (firestoreKws && firestoreKws.length > 0) {
         const mapped: KeywordItem[] = firestoreKws.map((k) => {
@@ -206,6 +200,24 @@ export default function SyllabusPage() {
     loadKeywords();
   }, []);
 
+  // Real-time live synchronization for user keyword attendance
+  useEffect(() => {
+    let unsubscribe: () => void = () => {};
+    getCurrentUser()
+      .then((user) => {
+        if (user) {
+          unsubscribe = subscribeUserKeywordAttendance(user.uid, (attendanceMap) => {
+            setUserAttendance(attendanceMap);
+          });
+        }
+      })
+      .catch(console.error);
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
   // Filter keywords
   const filteredKeywords = useMemo(() => {
     return allKeywords.filter((k) => {
@@ -218,10 +230,12 @@ export default function SyllabusPage() {
         (stats.aiPrelimsAttended || 0) +
         (stats.quizSeriesAttended || 0) +
         (stats.mainsAttended || 0);
-      const isAttempted = totalSolved > 0;
+      const avail = k.totalOccurrences || 1;
+      const pct = avail > 0 ? (totalSolved / avail) * 100 : 0;
 
-      if (filterCoverage === "attempted" && !isAttempted) return false;
-      if (filterCoverage === "unattempted" && isAttempted) return false;
+      if (filterCoverage === "covered" && pct < 90) return false;
+      if (filterCoverage === "pending" && (totalSolved === 0 || pct >= 90)) return false;
+      if (filterCoverage === "unattempted" && totalSolved > 0) return false;
 
       const matchesCategory =
         selectedCategory === "All" || k.category === selectedCategory;
@@ -324,15 +338,17 @@ export default function SyllabusPage() {
     return finalGroups.sort((a, b) => b.totalAvailable - a.totalAvailable);
   }, [filteredKeywords, userAttendance]);
 
-  // Attendance summary metrics
+  // Attendance summary metrics (Covered >=90%, Pending >0 and <90%, Not Attempted == 0)
   const metrics = useMemo(() => {
-    let attempted = 0;
-    let unattempted = 0;
+    let covered = 0;
+    let pending = 0;
+    let notAttempted = 0;
     let totalQuestionsSolved = 0;
     let totalAvailableInBank = 0;
 
     allKeywords.forEach((k) => {
-      totalAvailableInBank += k.totalOccurrences || 1;
+      const avail = k.totalOccurrences || 1;
+      totalAvailableInBank += avail;
       const stats = userAttendance[k.id];
       const total = stats
         ? (stats.prelimsUnlimitedAttended || stats.prelimsAttended || 0) +
@@ -340,23 +356,30 @@ export default function SyllabusPage() {
           (stats.quizSeriesAttended || 0) +
           (stats.mainsAttended || 0)
         : 0;
-      if (total > 0) {
-        attempted++;
-        totalQuestionsSolved += total;
+
+      totalQuestionsSolved += total;
+      const pct = (total / avail) * 100;
+      if (pct >= 90) {
+        covered++;
+      } else if (total > 0) {
+        pending++;
       } else {
-        unattempted++;
+        notAttempted++;
       }
     });
 
     const coveragePct =
       allKeywords.length > 0
-        ? Math.round((attempted / allKeywords.length) * 100)
+        ? Math.round((covered / allKeywords.length) * 100)
         : 0;
 
     return {
       total: allKeywords.length,
-      attempted,
-      unattempted,
+      covered,
+      pending,
+      notAttempted,
+      attempted: covered,
+      unattempted: notAttempted,
       totalQuestionsSolved,
       totalAvailableInBank,
       coveragePct,
@@ -367,41 +390,54 @@ export default function SyllabusPage() {
     switch (paper) {
       case "GS1":
         return {
+          glow: "group-hover:border-rose-500/30",
           badge: "bg-rose-500/10 text-rose-600 border-rose-500/20",
-          border: "border-l-rose-500/80",
-          glow: "shadow-rose-500/10",
-          gradient: "from-rose-500 to-red-500",
+          border: "border-rose-500/30",
+          dot: "bg-rose-500",
         };
       case "GS2":
         return {
-          badge: "bg-amber-500/10 text-amber-600 border-amber-500/20",
-          border: "border-l-amber-500/80",
-          glow: "shadow-amber-500/10",
-          gradient: "from-amber-500 to-orange-500",
+          glow: "group-hover:border-indigo-500/30",
+          badge: "bg-indigo-500/10 text-indigo-600 border-indigo-500/20",
+          border: "border-indigo-500/30",
+          dot: "bg-indigo-500",
         };
       case "GS3":
         return {
-          badge: "bg-emerald-500/10 text-emerald-600 border-emerald-500/20",
-          border: "border-l-emerald-500/80",
-          glow: "shadow-emerald-500/10",
-          gradient: "from-emerald-500 to-teal-500",
+          glow: "group-hover:border-amber-500/30",
+          badge: "bg-amber-500/10 text-amber-600 border-amber-500/20",
+          border: "border-amber-500/30",
+          dot: "bg-amber-500",
         };
       case "GS4":
         return {
-          badge: "bg-purple-500/10 text-purple-300 border-purple-500/20",
-          border: "border-l-purple-500/80",
-          glow: "shadow-purple-500/10",
-          gradient: "from-purple-500 to-indigo-500",
+          glow: "group-hover:border-purple-500/30",
+          badge: "bg-purple-500/10 text-purple-600 border-purple-500/20",
+          border: "border-purple-500/30",
+          dot: "bg-purple-500",
         };
       default:
         return {
-          badge: "bg-indigo-500/10 text-indigo-600 border-indigo-500/20",
-          border: "border-l-indigo-500/80",
-          glow: "shadow-indigo-500/10",
-          gradient: "from-indigo-500 to-blue-500",
+          glow: "group-hover:border-cyan-500/30",
+          badge: "bg-cyan-500/10 text-cyan-600 border-cyan-500/20",
+          border: "border-cyan-500/30",
+          dot: "bg-cyan-500",
         };
     }
   };
+
+  const getRatioBadgeClasses = (solved: number, total: number) => {
+    const pct = total > 0 ? (solved / total) * 100 : 0;
+    if (pct >= 90) {
+      return "bg-emerald-500/10 text-emerald-600 border-emerald-500/20";
+    }
+    if (solved > 0) {
+      return "bg-red-500/10 text-red-600 border-red-500/25";
+    }
+    return "bg-slate-100 text-slate-500 border-slate-300";
+  };
+
+
 
     let prelimsUnlimitedCount = 0;
   let aiPrelimsCount = 0;
@@ -562,8 +598,9 @@ export default function SyllabusPage() {
               </p>
             </div>
 
-            {/* Premium Stat Cards - Fully Responsive */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3.5 w-full 2xl:w-auto shrink-0">
+            {/* Premium Stat Cards - Fully Responsive 5-Card Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5 sm:gap-3 w-full 2xl:w-auto shrink-0">
+              {/* Total Topics */}
               <div className="bg-[#fdfbf7] border border-[#e5e0d8] hover:border-[#d5d0c8] rounded-2xl p-3 sm:p-4 text-center transition-all shadow-sm flex flex-col justify-center">
                 <div className="text-xl sm:text-2xl xl:text-3xl font-serif font-black text-[#333333] font-mono truncate">
                   {metrics.total}
@@ -573,9 +610,10 @@ export default function SyllabusPage() {
                 </div>
               </div>
 
+              {/* Covered (>=90%) */}
               <div className="bg-[#f2f8f5] border border-emerald-500/20 hover:border-emerald-500/30 rounded-2xl p-3 sm:p-4 text-center transition-all shadow-sm flex flex-col justify-center">
                 <div className="text-xl sm:text-2xl xl:text-3xl font-serif font-black text-emerald-600 font-mono truncate">
-                  {metrics.attempted}
+                  {metrics.covered}
                 </div>
                 <div className="text-[9px] font-serif font-black uppercase tracking-widest text-emerald-700 mt-1 flex items-center justify-center gap-1.5 truncate">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />{" "}
@@ -583,17 +621,30 @@ export default function SyllabusPage() {
                 </div>
               </div>
 
-              <div className="bg-[#fdf2f2] border border-rose-500/20 hover:border-rose-500/30 rounded-2xl p-3 sm:p-4 text-center transition-all shadow-sm flex flex-col justify-center">
-                <div className="text-xl sm:text-2xl xl:text-3xl font-serif font-black text-rose-500 font-mono truncate">
-                  {metrics.unattempted}
+              {/* Pending (>0 and <90%) */}
+              <div className="bg-[#fdf2f2] border border-red-500/20 hover:border-red-500/30 rounded-2xl p-3 sm:p-4 text-center transition-all shadow-sm flex flex-col justify-center">
+                <div className="text-xl sm:text-2xl xl:text-3xl font-serif font-black text-red-600 font-mono truncate">
+                  {metrics.pending}
                 </div>
-                <div className="text-[9px] font-serif font-black uppercase tracking-widest text-rose-700 mt-1 flex items-center justify-center gap-1.5 truncate">
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />{" "}
+                <div className="text-[9px] font-serif font-black uppercase tracking-widest text-red-700 mt-1 flex items-center justify-center gap-1.5 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />{" "}
                   Pending
                 </div>
               </div>
 
-              <div className="bg-[#fdfbf7] border border-[#e5e0d8] hover:border-[#d5d0c8] rounded-2xl p-3 sm:p-4 text-center transition-all shadow-sm flex flex-col justify-center">
+              {/* Not Attempted (==0) */}
+              <div className="bg-[#f8fafc] border border-slate-300 hover:border-slate-400 rounded-2xl p-3 sm:p-4 text-center transition-all shadow-sm flex flex-col justify-center">
+                <div className="text-xl sm:text-2xl xl:text-3xl font-serif font-black text-slate-600 font-mono truncate">
+                  {metrics.notAttempted}
+                </div>
+                <div className="text-[9px] font-serif font-black uppercase tracking-widest text-slate-500 mt-1 flex items-center justify-center gap-1.5 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />{" "}
+                  Not Attempted
+                </div>
+              </div>
+
+              {/* Topic-Wise Questions */}
+              <div className="bg-[#fdfbf7] border border-[#e5e0d8] hover:border-[#d5d0c8] rounded-2xl p-3 sm:p-4 text-center transition-all shadow-sm flex flex-col justify-center col-span-2 sm:col-span-1">
                 <div className="text-lg sm:text-xl xl:text-2xl font-serif font-black text-[#8b5a2b] font-mono truncate">
                   {metrics.totalQuestionsSolved} / {metrics.totalAvailableInBank}
                 </div>
@@ -638,17 +689,20 @@ export default function SyllabusPage() {
                 value={filterCoverage}
                 onChange={(e) =>
                   setFilterCoverage(
-                    e.target.value as "all" | "attempted" | "unattempted",
+                    e.target.value as "all" | "covered" | "pending" | "unattempted",
                   )
                 }
                 className="w-full px-4 py-2.5 rounded-xl bg-[#fdfbf7] border border-[#e5e0d8] text-xs font-serif font-bold text-[#333333] focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-500/10 shadow-sm appearance-none cursor-pointer pr-10"
               >
                 <option value="all">Status: All ({metrics.total})</option>
-                <option value="attempted">
-                  Status: Covered ({metrics.attempted})
+                <option value="covered">
+                  Status: Covered ({metrics.covered})
+                </option>
+                <option value="pending">
+                  Status: Pending ({metrics.pending})
                 </option>
                 <option value="unattempted">
-                  Status: Pending ({metrics.unattempted})
+                  Status: Not Attempted ({metrics.notAttempted})
                 </option>
               </select>
               <div className="absolute inset-y-0 right-0 flex items-center pr-3 pointer-events-none">
@@ -768,11 +822,10 @@ export default function SyllabusPage() {
                             </h4>
                           </div>
                           <span
-                            className={`px-2.5 py-0.5 rounded-lg text-xs font-serif font-black border font-mono shrink-0 ${
-                              group.isAttempted
-                                ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                                : "bg-[#fdf4ed] text-[#8b5a2b] border-[#e5e0d8]"
-                            }`}
+                            className={`px-2.5 py-0.5 rounded-lg text-xs font-serif font-black border font-mono shrink-0 ${getRatioBadgeClasses(
+                              group.totalSolved,
+                              group.totalAvailable,
+                            )}`}
                           >
                             {group.totalSolved}/{group.totalAvailable}
                           </span>
@@ -832,11 +885,10 @@ export default function SyllabusPage() {
                                       </h4>
                                     </div>
                                     <span
-                                      className={`px-2 py-0.5 rounded-md text-[10px] font-serif font-black border font-mono shrink-0 ${
-                                        isAttempted
-                                          ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
-                                          : "bg-[#fdf4ed] text-[#8b5a2b] border-[#e5e0d8]"
-                                      }`}
+                                      className={`px-2 py-0.5 rounded-md text-[10px] font-serif font-black border font-mono shrink-0 ${getRatioBadgeClasses(
+                                        totalSolved,
+                                        totalAvailable,
+                                      )}`}
                                     >
                                       {totalSolved}/{totalAvailable}
                                     </span>
@@ -894,18 +946,29 @@ export default function SyllabusPage() {
 
                     <span
                       className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-serif font-black uppercase border shadow-sm ${
-                        isSelectedAttempted
-                          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                          : "bg-indigo-500/10 text-indigo-600 border-indigo-500/20"
+                        completionPercentage >= 90
+                          ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                          : totalSolvedForSelected > 0
+                          ? "bg-red-500/10 text-red-600 border-red-500/25"
+                          : "bg-slate-100 text-slate-500 border-slate-300"
                       }`}
                     >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${isSelectedAttempted ? "bg-emerald-400 animate-pulse" : "bg-indigo-400"}`}
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          completionPercentage >= 90
+                            ? "bg-emerald-500 animate-pulse"
+                            : totalSolvedForSelected > 0
+                            ? "bg-red-500"
+                            : "bg-slate-400"
+                        }`}
                       />
-                      {isSelectedAttempted
+                      {completionPercentage >= 90
                         ? "Topic Covered"
-                        : "Ready to Practice"}
+                        : totalSolvedForSelected > 0
+                        ? "Pending Practice"
+                        : "Not Attempted"}
                     </span>
+
                   </div>
 
                   <h3 className="text-lg xs:text-xl sm:text-2xl font-serif font-black text-[#333333] leading-tight text-[#2a2a2a]">
