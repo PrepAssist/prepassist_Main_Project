@@ -10,6 +10,7 @@ import { fetchUserProfile } from "@/lib/credits";
 import { db } from "@/lib/firebase";
 import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, limit, getDocs, getCountFromServer, startAfter } from "firebase/firestore";
 import Link from "next/link";
+import { extractUPSCKeywords, recordUserKeywordAttendance, syncKeywordsToFirestore } from "@/lib/keywords";
 
 export default function UserQuestionBank() {
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -307,6 +308,15 @@ export default function UserQuestionBank() {
                  selectedOptions: { [currentQ.id!]: selectedOption },
                  solvedTimestamps: { [currentQ.id!]: now }
              }, { merge: true });
+
+             // Async keyword attendance tracking (Prelims Unlimited)
+             const kws = currentQ.keywords && currentQ.keywords.length > 0
+               ? currentQ.keywords
+               : extractUPSCKeywords(currentQ.question || "", `${currentQ.optionA} ${currentQ.optionB} ${currentQ.optionC} ${currentQ.optionD}`, currentQ.explanation || "", undefined, 3);
+             
+             if (kws.length > 0) {
+               recordUserKeywordAttendance(userId, kws, 'prelims_unlimited').catch(console.error);
+             }
          } catch(e) {
              console.error("Failed to save progress", e);
          }

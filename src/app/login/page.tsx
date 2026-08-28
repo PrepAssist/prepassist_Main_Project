@@ -96,14 +96,15 @@ export default function LoginPage() {
     setMessage({ text: "", type: "" });
     
     try {
+      const cleanEmail = email.trim().toLowerCase();
       if (isLogin) {
-        if (isAdminEmail(email)) {
+        if (isAdminEmail(cleanEmail)) {
            setLoading(false);
            return setMessage({ text: "System Conflict: Administrative accounts must exclusively authenticate via the dedicated Admin Gateway.", type: "error" });
         }
 
         // Direct Authentication Array via Firebase
-        await signInWithEmailAndPassword(auth, email, password);
+        await signInWithEmailAndPassword(auth, cleanEmail, password);
         window.location.href = "/dashboard";
       } else {
         // Deep Structural Registration Logic passing Metadata instantly
@@ -129,7 +130,7 @@ export default function LoginPage() {
            return setMessage({ text: "Password must contain Upper Case, Lower Case, a Number, and a Special Character (min 8 chars).", type: "error" });
         }
 
-        const { user } = await createUserWithEmailAndPassword(auth, email, password);
+        const { user } = await createUserWithEmailAndPassword(auth, cleanEmail, password);
         
         // Update Firebase Auth Profile (Use Full Name as Display Name)
         await updateProfile(user, { displayName: fullName });

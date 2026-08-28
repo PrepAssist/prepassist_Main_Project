@@ -159,6 +159,16 @@ function MainsEvaluationContent() {
 
       setResult(data);
       
+      // Async Mains Keyword Attendance Tracking
+      if (userId && question) {
+        import("@/lib/keywords").then(({ extractUPSCKeywords, recordUserKeywordAttendance, syncKeywordsToFirestore }) => {
+          const kws = extractUPSCKeywords(question, answerText, data.feedback || "", undefined, 3);
+          if (kws.length > 0) {
+            recordUserKeywordAttendance(userId, kws, 'mains').catch(console.error);
+          }
+        }).catch(console.error);
+      }
+
       setHistory(prev => [{
         id: Date.now(),
         title: question || "General Essay Evaluation",

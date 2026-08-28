@@ -103,6 +103,25 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Failed to generate AI questions. Parsing engine crashed natively." }, { status: 500 });
     }
 
+    // Async extraction of strictly 7 UPSC keywords per MCQ to Firestore
+    try {
+      const { extractUPSCKeywords, syncKeywordsToFirestore } = await import("@/lib/keywords");
+      const extractedKeywords: Array<{ keyword: string; category?: string }> = [];
+
+      generatedQuestions.forEach((q: any) => {
+        const kws = extractUPSCKeywords(q.questionText || "", (q.options || []).map((o: any) => o.text).join(" "), q.explanation || "", topic || q.subject);
+        q.keywords = kws; // strictly 7 keywords attached to each question
+        kws.forEach(kw => extractedKeywords.push({ keyword: kw, category: topic || q.subject }));
+      });
+
+      if (extractedKeywords.length > 0) {
+        // Fire and forget without blocking response
+        syncKeywordsToFirestore(extractedKeywords, 'prelims').catch(e => console.error("Async keyword sync error:", e));
+      }
+    } catch (kErr) {
+      console.warn("Keyword extraction warning:", kErr);
+    }
+
     return NextResponse.json({ results: generatedQuestions });
 
   } catch (err: any) {
