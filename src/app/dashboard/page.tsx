@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, Suspense } from "react";
+import useSWR from "swr";
 import { getCurrentUser } from "@/lib/auth";
 import { motion } from "framer-motion";
 import { FileText, Target, Activity, ArrowRight, BrainCircuit, PenTool, Globe, Cloud, Network, Megaphone, ShieldAlert, Layers } from "lucide-react";
@@ -15,11 +16,13 @@ import { doc, getDoc, collection, getDocs, query, orderBy, limit } from "firebas
 function DashboardContent() {
   const [userName, setUserName] = useState<string>("User");
   const [userId, setUserId] = useState<string | null>(null);
-  const [notices, setNotices] = useState<Notice[]>([]);
+  // SWR Caching: Cache these global static resources across the session to stop expensive Firebase Egress
+  const { data: notices = [] } = useSWR("dashboard_notices", () => fetchNotices(3), { revalidateOnFocus: false, dedupingInterval: 300000 });
+  const { data: flashcards = [] } = useSWR("dashboard_flashcards", () => fetchFlashcards("English", 10), { revalidateOnFocus: false, dedupingInterval: 300000 });
+  
   const [weeklyStudyData, setWeeklyStudyData] = useState<{ dateStr: string, studyMinutes: number }[]>([]);
   
   // Flashcard Constraints
-  const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
   const [flippedCards, setFlippedCards] = useState<string[]>([]);
 
   const toggleFlip = (id: string) => {
@@ -61,8 +64,6 @@ function DashboardContent() {
         }
      };
      fetchUser();
-     fetchNotices(3).then(setNotices);
-     fetchFlashcards("English", 10).then(setFlashcards);
   }, []);
 
   return (

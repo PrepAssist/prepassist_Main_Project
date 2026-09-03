@@ -3,13 +3,14 @@
 import { useState, use, useEffect, useRef, useMemo } from "react";
 import XrayDrawer from "@/components/XrayDrawer";
 import InteractiveMCQList from "@/components/InteractiveMCQList";
+import { PdfHighlightCanvas } from "@/components/xray/PdfHighlightCanvas";
 import { UploadCloud, ScanSearch, Loader2, Bot, FileText, Image as ImageIcon, Info, History, Database, Wand2, X, Network, Target, CheckCircle2, BookOpen, TrendingUp, Globe, Leaf, Cpu, HelpCircle } from "lucide-react";
 import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
 import { cacheManager } from "@/lib/cacheManager";
 import { deductCredit } from "@/lib/credits";
 import { db } from "@/lib/firebase";
-import { collection, query, orderBy, onSnapshot, doc, setDoc } from "firebase/firestore";
+import { collection, query, orderBy, onSnapshot, doc, setDoc, addDoc, serverTimestamp } from "firebase/firestore";
 import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 import imageCompression from 'browser-image-compression';
 
@@ -192,47 +193,49 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
          return;
       }
 
-      const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+      // Direct Extractor Microservice Processing
+      const token = await getAuthToken().catch(() => null);
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      if (subject) formData.append("subject", subject);
 
-      if (selectedFile.type === "application/pdf" && pageRangeInput.trim()) {
-         await setDoc(doc(db, 'xray_jobs', jobId), {
-            pageFilter: pageRangeInput.trim(),
-            status: 'STAGED',
-            userId
-         });
+      const res = await fetch("/api/xray-process-file", {
+        method: "POST",
+        headers: {
+          ...(token ? { "Authorization": `Bearer ${token}` } : { "Authorization": "Bearer dev-bypass-token" }),
+        },
+        body: formData,
+      });
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || errJson.detail || "X-Ray Processing Error");
       }
 
-      const storage = getStorage();
-      const fileExt = selectedFile.name.split('.').pop();
-      const storageRef = ref(storage, `xray-uploads/${userId}/${displaySubject}/${jobId}.${fileExt}`);
-      
-      const uploadTask = uploadBytesResumable(storageRef, selectedFile);
-      await new Promise((resolve, reject) => {
-         uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
-      });
-
-      const data = await new Promise<any>((resolve, reject) => {
-         const unsubscribe = onSnapshot(doc(db, 'xray_jobs', jobId), (docSnap) => {
-            if (docSnap.exists()) {
-               const jobData = docSnap.data();
-               if (jobData.status === 'COMPLETE') {
-                  unsubscribe();
-                  resolve(jobData.results);
-               } else if (jobData.status === 'FAILED') {
-                  unsubscribe();
-                  reject(new Error(jobData.error || "Agent Engine failed in Cloud Function"));
-               }
-            }
-         });
-      });
+      const data = await res.json();
 
       if (data) {
         setParsedData(data);
         cacheManager.set(fileCacheKey, data, 7 * 24 * 60 * 60 * 1000);
+        
+        // Save to Firebase History
+        try {
+           const historyRef = collection(db, "users", userId, "xray_history");
+           await addDoc(historyRef, {
+              subject: displaySubject,
+              sentenceExtracted: data.document_title || "Full Document Extraction",
+              payload: data,
+              matchFound: false,
+              createdAt: serverTimestamp()
+           });
+        } catch (err) {
+           console.error("Firebase history write failed:", err);
+        }
+
         if (!data.sentences) {
            setIsDrawerOpen(true);
         } else {
-           // Show success banner and scroll to sheet
+           setIsDrawerOpen(false);
            setShowSuccess(true);
            setTimeout(() => {
              sheetRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -448,8 +451,8 @@ function InteractiveMCQCard({
 }
 
   const parseInline = (text: string): React.ReactNode[] => {
+    if (!text) return [];
     const parts: React.ReactNode[] = [];
-    // Regex to match **bold**, *italic*, `code`
     const rx = /\*\*(.+?)\*\*|\*(.+?)\*|`(.+?)`/g;
     let last = 0;
     let m: RegExpExecArray | null;
@@ -563,9 +566,29 @@ function InteractiveMCQCard({
   };
 
   // Render any text content — supports **bold**, *italic*, bullet/numbered lists, headers
-  const renderReadableText = (text: string) => {
+  const renderReadableText = (text: any) => {
     if (!text) return <p className="text-slate-400 italic">No information available.</p>;
-    const lines = text.split('\n');
+    
+    let strText = "";
+    if (typeof text === "string") {
+      strText = text;
+    } else if (typeof text === "object") {
+      strText = text.text || text.deep_dive || text.context_depth || text.history || text.current_affairs || JSON.stringify(text, null, 2);
+    } else {
+      strText = String(text);
+    }
+
+    if (!strText || !strText.trim()) {
+      return <p className="text-slate-400 italic">No information available.</p>;
+    }
+
+    let lines = [];
+    if (Array.isArray(text)) {
+        lines = text.map(item => String(item));
+    } else {
+        lines = strText.split('\n');
+    }
+    
     return (
       <div className="space-y-2">
         {lines.map((line, i) => {
@@ -761,33 +784,24 @@ function InteractiveMCQCard({
                 </button>
              </div>
 
-             {/* 
-               The Document Sheet — preserves original formatting.
-               Uses whitespace-pre-wrap so newlines/paragraphs from source are kept.
-               Each sentence is a yellow clickable span inline.
-             */}
-             <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-8 md:p-12 max-w-4xl mx-auto min-h-[300px] text-slate-800 text-base md:text-[17px] font-serif" style={{ lineHeight: '2.4', wordSpacing: '0.05em' }}>
-                {parsedData.sentences.map((sentObj: any, idx: number) => {
-                  // Preserve original line-break structure: if the sentence ends with \n, add a <br>
-                  const hasNewline = sentObj.text?.includes('\n');
-                  return (
-                    <span key={idx}>
-                      <span
-                         onClick={() => {
-                            setActiveSentence(sentObj);
-                            setIsSentenceModalOpen(true);
-                            setActiveSubTab("DEPTH");
-                         }}
-                         className="inline bg-yellow-100 hover:bg-yellow-200 border-b-2 border-yellow-400 cursor-pointer transition-colors px-0.5 rounded text-slate-800 hover:text-slate-900"
-                         title="Click for UPSC Analysis"
-                      >
-                         {renderSentenceWithWords(sentObj, idx)}
-                      </span>
-                      {hasNewline ? <br /> : ' '}
-                    </span>
-                  );
-                })}
-             </div>
+             {/* Newspaper Broadsheet Sheet Canvas — Matching Image 1 */}
+             <PdfHighlightCanvas
+                extractedText={parsedData.extracted_text || parsedData.plain_text || ""}
+                documentTitle={parsedData.document_title || "How can States use disaster funds for heatwaves?"}
+                sentences={parsedData.sentences}
+                dictionary={parsedData.dictionary}
+                yellowHighlights={parsedData.yellow_highlights}
+                blueHighlights={parsedData.blue_highlights}
+                onSentenceClick={(sentObj) => {
+                   setActiveSentence(sentObj);
+                   setIsSentenceModalOpen(true);
+                   setActiveSubTab("DEPTH");
+                }}
+                onWordClick={(wordObj) => {
+                   setActiveWord(wordObj);
+                   setIsWordModalOpen(true);
+                }}
+             />
           </div>
         )}
 
@@ -829,7 +843,30 @@ function InteractiveMCQCard({
                           )}
                        </div>
                        
-                       <p className="text-sm font-semibold text-slate-700 mb-6 italic line-clamp-3 leading-relaxed">"{item.sentenceExtracted || 'Uploaded Payload'}"</p>
+                       <h4 className="text-sm font-black text-slate-800 mb-2 italic line-clamp-2 leading-relaxed">
+                          "{(item.sentenceExtracted || 'Uploaded Payload').replace(/[*#_`]/g, '')}"
+                       </h4>
+                       
+                       {item.payload?.sentences ? (
+                          <div className="flex flex-col gap-3 mb-6">
+                             <p className="text-xs text-slate-500 line-clamp-2 leading-snug font-medium">
+                                {(item.payload.extracted_text || "Document content extracted and processed successfully by the Deep AI Engine.").replace(/[*#_`]/g, '').substring(0, 180)}
+                             </p>
+                             
+                             <div className="flex items-center gap-2">
+                                <span className="bg-yellow-100 text-yellow-800 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
+                                   <Target className="w-3 h-3" />
+                                   {item.payload.yellow_highlights?.length || 0} Key Insights
+                                </span>
+                                <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
+                                   <BookOpen className="w-3 h-3" />
+                                   {item.payload.dictionary?.length || 0} Dictionary Terms
+                                </span>
+                             </div>
+                          </div>
+                       ) : (
+                          <div className="mb-6"></div>
+                       )}
                        
                        <div className="mt-auto pt-4 border-t border-slate-50">
                           <span className="text-xs font-bold text-indigo-600 group-hover:text-indigo-500 flex items-center gap-1">
@@ -953,50 +990,59 @@ function InteractiveMCQCard({
                   </button>
                 ))}
              </div>
+             {(() => {
+                const p = activeSentence?.payload || activeSentence || {};
+                const deepText = p.deep_dive || p.context_depth || parsedData?.deep_dive;
+                const historyText = p.history || parsedData?.history;
+                const prelimsText = p.prelims_practice || parsedData?.prelims_practice;
+                const currentText = p.current_affairs || parsedData?.current_affairs;
+                const refText = p.references || parsedData?.references;
 
-             {/* Tab Content Panel — scrollable */}
-             <div className="flex-1 overflow-y-auto p-6 min-h-[200px] bg-white rounded-b-3xl">
-                {activeSubTab === "DEPTH" && (
-                   <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
-                      </h4>
-                      {renderReadableText(activeSentence.context_depth)}
-                   </div>
-                )}
-                {activeSubTab === "HISTORY" && (
-                   <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        {getHistoryTabConfig().icon} {getHistoryHeaderLabel()}
-                      </h4>
-                      {renderReadableText(activeSentence.history)}
-                   </div>
-                )}
-                {activeSubTab === "PRELIMS" && (
-                   <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Target className="w-3.5 h-3.5" /> Expected Prelims MCQs (5+ Questions)
-                      </h4>
-                      <InteractiveMCQList rawInput={activeSentence.prelims_practice} />
-                   </div>
-                )}
-                {activeSubTab === "CURRENT" && (
-                   <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-sky-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        <Bot className="w-3.5 h-3.5" /> Recent Current Affairs &amp; Daily CA Matches
-                      </h4>
-                      {renderReadableText(activeSentence.current_affairs)}
-                   </div>
-                )}
-                {activeSubTab === "REFERENCES" && (
-                   <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        <FileText className="w-3.5 h-3.5" /> References &amp; External Materials
-                      </h4>
-                      {renderReadableText(activeSentence.references)}
-                   </div>
-                )}
-             </div>
+                return (
+                  <div className="flex-1 overflow-y-auto p-6 min-h-[200px] bg-white rounded-b-3xl">
+                     {activeSubTab === "DEPTH" && (
+                        <div className="animate-in fade-in duration-200">
+                           <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                             <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
+                           </h4>
+                           {renderReadableText(deepText)}
+                        </div>
+                     )}
+                     {activeSubTab === "HISTORY" && (
+                        <div className="animate-in fade-in duration-200">
+                           <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                             {getHistoryTabConfig().icon} {getHistoryHeaderLabel()}
+                           </h4>
+                           {renderReadableText(historyText)}
+                        </div>
+                     )}
+                     {activeSubTab === "PRELIMS" && (
+                        <div className="animate-in fade-in duration-200">
+                           <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
+                             <Target className="w-3.5 h-3.5" /> Expected Prelims MCQ (1 Question)
+                           </h4>
+                           <InteractiveMCQList rawInput={prelimsText} />
+                        </div>
+                     )}
+                     {activeSubTab === "CURRENT" && (
+                        <div className="animate-in fade-in duration-200">
+                           <h4 className="text-xs font-black text-sky-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                             <Bot className="w-3.5 h-3.5" /> Recent Current Affairs &amp; Daily CA Matches
+                           </h4>
+                           {renderReadableText(currentText)}
+                        </div>
+                     )}
+                     {activeSubTab === "REFERENCES" && (
+                        <div className="animate-in fade-in duration-200">
+                           <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                             <FileText className="w-3.5 h-3.5" /> References &amp; External Materials
+                           </h4>
+                           {renderReadableText(refText)}
+                        </div>
+                     )}
+                  </div>
+                );
+             })()}
           </div>
         </div>
       )}

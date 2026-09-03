@@ -142,3 +142,19 @@ button, a {
 
 .ql-snow .ql-picker.ql-font .ql-picker-label[data-value="verdana"]::before,
 .ql-snow .ql-picker.ql-font .ql-picker-item[data-value="verdana"]::before { content: 'Verdana'; font-family: Verdana, Geneva, sans-serif; }
+
+mark.yellow-insight {
+  background-color: #fde047; /* Tailwind yellow-300 */
+  color: #1e293b;
+  padding: 0.1rem 0.2rem;
+  border-radius: 0.2rem;
+  cursor: pointer;
+}
+
+mark.blue-term {
+  background-color: #93c5fd; /* Tailwind blue-300 */
+  color: #1e293b;
+  padding: 0.1rem 0.2rem;
+  border-radius: 0.2rem;
+  cursor: pointer;
+}
