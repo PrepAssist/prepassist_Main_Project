@@ -1,9 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Prevent Next.js from bundling native node modules like firebase-admin
-  // Also include the hashed alias that Firebase CLI forcefully injects during deployment
-  serverExternalPackages: ["pdf-parse", "@napi-rs/canvas", "firebase-admin", "firebase-admin-a14c8a5423a75469"],
+  serverExternalPackages: ["pdf-parse", "@napi-rs/canvas", "firebase-admin"],
   
   typescript: {
     ignoreBuildErrors: true,
