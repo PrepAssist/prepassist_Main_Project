@@ -1,9 +1,23 @@
-import * as adminModule from 'firebase-admin';
 import fs from 'fs';
 import path from 'path';
 
-const admin: any = (adminModule as any).default || adminModule;
+// Bypass Next.js static analysis and Firebase CLI regex replacement bug
+let adminModule: any = null;
+try {
+  // We use string concatenation to prevent build-tools from detecting the exact string
+  const moduleName = 'firebase' + '-admin';
+  const req = typeof require !== 'undefined' ? require : (null as any);
+  if (req) {
+    adminModule = req(moduleName);
+  } else {
+    // Fallback for modern environments if needed
+    adminModule = require('firebase-admin'); 
+  }
+} catch (e) {
+  console.warn("Failed to dynamically import firebase-admin:", e);
+}
 
+const admin: any = (adminModule as any)?.default || adminModule;
 if (admin && (!admin.apps || !admin.apps.length)) {
   let credential;
   try {
