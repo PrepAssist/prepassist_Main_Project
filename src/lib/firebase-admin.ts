@@ -1,20 +1,19 @@
 import fs from 'fs';
 import path from 'path';
 
-// Bypass Next.js static analysis and Firebase CLI regex replacement bug
+// Dual-Environment Fix: Webpack needs static require() locally, but Firebase CLI breaks static requires on production
 let adminModule: any = null;
 try {
-  // We use string concatenation to prevent build-tools from detecting the exact string
-  const moduleName = 'firebase' + '-admin';
-  const req = typeof require !== 'undefined' ? require : (null as any);
-  if (req) {
-    adminModule = req(moduleName);
+  if (process.env.NODE_ENV === 'development') {
+    adminModule = require('firebase-admin'); // Keeps Webpack happy
   } else {
-    // Fallback for modern environments if needed
-    adminModule = require('firebase-admin'); 
+    const req = typeof require !== 'undefined' ? require : (null as any);
+    if (req) {
+      adminModule = req('firebase' + '-admin'); // Bypasses Firebase CLI regex
+    }
   }
 } catch (e) {
-  console.warn("Failed to dynamically import firebase-admin:", e);
+  console.warn("Failed to load firebase-admin:", e);
 }
 
 const admin: any = (adminModule as any)?.default || adminModule;
