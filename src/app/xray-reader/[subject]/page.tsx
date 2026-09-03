@@ -199,7 +199,12 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       formData.append("file", selectedFile);
       if (subject) formData.append("subject", subject);
 
-      const res = await fetch("/api/xray-process-file", {
+      // Use NEXT_PUBLIC_API_URL to construct the direct Python API URL.
+      // Fallback to localhost if not set (for local dev without .env).
+      const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+      const directUrl = `${baseUrl.replace(/\/+$/, '')}/xray/process-file`;
+
+      const res = await fetch(directUrl, {
         method: "POST",
         headers: {
           ...(token ? { "Authorization": `Bearer ${token}` } : { "Authorization": "Bearer dev-bypass-token" }),
