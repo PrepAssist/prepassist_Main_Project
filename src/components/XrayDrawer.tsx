@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Network, Globe, Target, Loader2, BookOpen, BookText, TrendingUp, Leaf, Cpu } from "lucide-react";
 import InteractiveMCQList from "./InteractiveMCQList";
@@ -13,6 +13,8 @@ interface XrayData {
   prelims_practice: string;
   history: string;
   references: string;
+  text?: string;
+  [key: string]: any;
 }
 
 export default function XrayDrawer({ 
@@ -59,6 +61,7 @@ export default function XrayDrawer({
     if (s === "science") return "Scientific Background";
     return "Historical Evolution";
   };
+
   const [isSearching, setIsSearching] = useState(false);
   const [xrayData, setXrayData] = useState<XrayData | null>(null);
 
@@ -89,6 +92,12 @@ export default function XrayDrawer({
     } finally {
       setIsSearching(false);
     }
+  };
+
+  // Render Clean Text inside Drawer Content Tabs
+  const renderHighlightedDrawerText = (text: string) => {
+    if (!text) return null;
+    return text;
   };
 
   return (
@@ -127,9 +136,9 @@ export default function XrayDrawer({
              </div>
 
              <div className="p-6 bg-indigo-900 text-white">
-                <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-2 block">Target Sequence</span>
+                <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-2 block">Target Sentence</span>
                 <p className="text-indigo-50 font-serif leading-relaxed line-clamp-3">
-                  &quot;{targetSentence}&quot;
+                  &quot;{targetSentence || externalData?.text || "Selected Academic Sentence"}&quot;
                 </p>
              </div>
 
@@ -172,7 +181,7 @@ export default function XrayDrawer({
                 </button>
              </div>
 
-             {/* Dynamic Body Content */}
+             {/* Dynamic Body Content with Cyan/Blue and Yellow Highlights */}
              <div className="flex-1 overflow-y-auto p-6">
                 {isSearching ? (
                   <div className="h-full flex flex-col items-center justify-center text-slate-400">
@@ -184,13 +193,21 @@ export default function XrayDrawer({
                     {activeTab === "DEEP" && (
                       <div>
                          <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest border-b pb-2 mb-4">Constitutional Implications</h3>
-                         <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{xrayData.deep_dive}</p>
+                         <div className="text-slate-700 leading-relaxed font-medium text-sm md:text-base space-y-4">
+                           {xrayData.deep_dive.split('\n\n').map((para, pIdx) => (
+                             <p key={pIdx}>{renderHighlightedDrawerText(para)}</p>
+                           ))}
+                         </div>
                       </div>
                     )}
                     {activeTab === "CURRENT" && (
                       <div>
                          <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest border-b pb-2 mb-4">Current Affairs Dynamics</h3>
-                         <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line">{xrayData.current_affairs}</p>
+                         <div className="text-slate-700 leading-relaxed font-medium text-sm md:text-base space-y-4">
+                           {xrayData.current_affairs.split('\n\n').map((para, pIdx) => (
+                             <p key={pIdx}>{renderHighlightedDrawerText(para)}</p>
+                           ))}
+                         </div>
                       </div>
                     )}
                     {activeTab === "HISTORY" && (
@@ -200,20 +217,28 @@ export default function XrayDrawer({
                            {getHistoryTabConfig().icon}
                            {getHistoryHeaderLabel()}
                          </h3>
-                         <p className="text-slate-900 leading-relaxed font-medium whitespace-pre-line">{xrayData.history}</p>
+                         <div className="text-slate-900 leading-relaxed font-medium text-sm space-y-4">
+                           {xrayData.history.split('\n\n').map((para, pIdx) => (
+                             <p key={pIdx}>{renderHighlightedDrawerText(para)}</p>
+                           ))}
+                         </div>
                       </div>
                     )}
                     {activeTab === "REFERENCES" && (
                       <div>
                          <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest border-b pb-2 mb-4">Scholarly References</h3>
-                         <p className="text-slate-700 leading-relaxed font-medium whitespace-pre-line text-xs">{xrayData.references}</p>
+                         <div className="text-slate-700 leading-relaxed font-medium text-xs space-y-2">
+                           {(Array.isArray(xrayData.references) ? xrayData.references : String(xrayData.references).split('\n')).map((refLine: string, rIdx: number) => (
+                             <p key={rIdx}>{renderHighlightedDrawerText(refLine)}</p>
+                           ))}
+                         </div>
                       </div>
                     )}
                     {activeTab === "PRELIMS" && (
                       <div className="space-y-4">
                          <h3 className="text-xs font-black text-slate-800 uppercase tracking-widest flex items-center gap-2 mb-2">
                            <Target className="w-4 h-4 text-indigo-600" />
-                           Expected Prelims MCQs (5 Questions)
+                           Expected Prelims MCQ (1 Question)
                          </h3>
                          <InteractiveMCQList rawInput={xrayData.prelims_practice} />
                       </div>

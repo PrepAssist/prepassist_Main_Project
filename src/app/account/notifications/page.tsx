@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import useSWR from "swr";
 import { getCurrentUser } from "@/lib/auth";
 import { Bell, Loader2, ArrowRight, LayoutList, FileText, CheckCircle2 } from "lucide-react";
 import { motion } from "framer-motion";
@@ -8,36 +9,25 @@ import { db } from "@/lib/firebase";
 import { collection, getDocs, query, orderBy } from "firebase/firestore";
 
 export default function UserNotificationsPage() {
-   const [notifications, setNotifications] = useState<any[]>([]);
-   const [loading, setLoading] = useState(true);
-
-   useEffect(() => {
-      const fetchNotifications = async () => {
-         try {
-            const q = query(collection(db, 'notifications'), orderBy('created_at', 'desc'));
-            const querySnapshot = await getDocs(q);
-            const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-                
-            setNotifications(data || []);
-            
-            // Mark all physically extracted arrays as explicitly "Local Read" natively bypassing DB state
-            if (typeof window !== 'undefined') {
-                const readSet = new Set(JSON.parse(localStorage.getItem('prepassist_read_notifs') || '[]'));
-                data?.forEach((n: any) => readSet.add(n.id));
-                localStorage.setItem('prepassist_read_notifs', JSON.stringify(Array.from(readSet)));
-                
-                // Dispatch event explicitly dropping the Bell counter
-                window.dispatchEvent(new Event('dashboard_notifs_read'));
-            }
-         } catch (e) {
-            console.error("Transmission Extraction Failed:", e);
-         } finally {
-            setLoading(false);
-         }
-      };
+   const fetcher = async () => {
+      const q = query(collection(db, 'notifications'), orderBy('created_at', 'desc'));
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       
-      fetchNotifications();
-   }, []);
+      if (typeof window !== 'undefined') {
+          const readSet = new Set(JSON.parse(localStorage.getItem('prepassist_read_notifs') || '[]'));
+          data?.forEach((n: any) => readSet.add(n.id));
+          localStorage.setItem('prepassist_read_notifs', JSON.stringify(Array.from(readSet)));
+          window.dispatchEvent(new Event('dashboard_notifs_read'));
+      }
+      return data;
+   };
+
+   // Use SWR to heavily cache these global notifications to save Firestore egress & reads
+   const { data: notifications = [], isLoading: loading } = useSWR("global_notifications", fetcher, {
+       revalidateOnFocus: false,
+       dedupingInterval: 300000, // 5 minutes cache
+   });
 
    return (
       <div className="relative w-full">
