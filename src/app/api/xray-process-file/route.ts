@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getExtractorApiUrl } from "@/lib/extractor-url";
 
 export const maxDuration = 900; // Allow 15 minutes max processing time for massive PDFs
 
@@ -7,8 +8,9 @@ export async function POST(req: NextRequest) {
     const formData = await req.formData();
     const authHeader = req.headers.get("authorization") || "Bearer dev-bypass-token";
     
-    // Forward to FastAPI Extractor service running on port 8000 with Authorization header
-    const extractorUrl = "http://127.0.0.1:8000/xray/process-file";
+    // Forward to FastAPI Extractor service
+    const baseUrl = getExtractorApiUrl();
+    const extractorUrl = `${baseUrl}/xray/process-file`;
     
     // Create an abort controller with a 15-minute timeout (900000 ms)
     const controller = new AbortController();
