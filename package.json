@@ -34,6 +34,7 @@
     "clsx": "^2.1.1",
     "firebase": "12.16.0",
     "firebase-admin": "^10.3.0",
+    "firebase-admin-a14c8a5423a75469": "npm:firebase-admin@^10.3.0",
     "framer-motion": "^12.38.0",
     "hls.js": "^1.7.1",
     "json5": "^2.2.3",
