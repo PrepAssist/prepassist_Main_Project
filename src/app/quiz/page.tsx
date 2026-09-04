@@ -285,7 +285,17 @@ export default function InteractiveQuizEngine() {
 
         if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
         
-        results = results.slice(0, 100);
+        const cleanQuestionText = (text: string) => {
+          return (text || "")
+            .replace(/^(?:Question|Que\.?|Q\.?)\s*#?\d+[\s.:)-]+\s*/i, "")
+            .replace(/^\d+[\s.:)-]+\s*/, "")
+            .trim();
+        };
+
+        results = results.slice(0, 100).map((q: any) => ({
+          ...q,
+          questionText: cleanQuestionText(q.questionText)
+        }));
         setQuestions(results);
        setCurrentIndex(0);
        setCorrectCount(0);
@@ -608,7 +618,7 @@ export default function InteractiveQuizEngine() {
 
                 <h2 className="text-lg md:text-xl font-bold text-slate-800 leading-relaxed mb-8 whitespace-pre-wrap">
                    <span className="font-black text-indigo-400 mr-2 text-xl md:text-2xl">Q{currentIndex + 1}.</span> 
-                   {questions[currentIndex].questionText}
+                   {(questions[currentIndex].questionText || "").replace(/^(?:Question|Que\.?|Q\.?)\s*#?\d+[\s.:)-]+\s*/i, "").replace(/^\d+[\s.:)-]+\s*/, "").trim()}
                 </h2>
 
                 <div className="space-y-3 relative z-10">

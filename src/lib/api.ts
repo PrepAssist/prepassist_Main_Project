@@ -217,7 +217,7 @@ export async function extractQuizChunkedAPI(
 
     const totalSections = Math.max(1, initData?.totalSections || 5);
     const resolvedJobId = initData?.jobId || actualJobId;
-    let collectedQuestions: any[] = [];
+    const sectionBuckets: any[][] = new Array(totalSections).fill(null).map(() => []);
 
     onProgress?.(18, "Synthesizing UPSC questions & analytical solutions...");
 
@@ -248,7 +248,7 @@ export async function extractQuizChunkedAPI(
                     const secData = await secRes.json();
                     const qs = Array.isArray(secData.questions) ? secData.questions : [];
                     completedSectionsCount++;
-                    collectedQuestions.push(...qs);
+                    sectionBuckets[sectionIndex] = qs;
                     const progressStep = Math.min(88, 18 + Math.round((completedSectionsCount / totalSections) * 70));
                     onProgress?.(
                         progressStep,
@@ -283,6 +283,12 @@ export async function extractQuizChunkedAPI(
     await Promise.all(sectionTasks);
 
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+
+    // Reassemble strictly in chronological section order (Section 0 -> Section 1 -> Section 2 -> ...)
+    const collectedQuestions: any[] = [];
+    for (let i = 0; i < totalSections; i++) {
+        collectedQuestions.push(...(sectionBuckets[i] || []));
+    }
 
     // PHASE 3: Finalize & Compile Exactly 100 Questions
     onProgress?.(90, "Verifying syllabus coverage & calibrating answer keys...");
