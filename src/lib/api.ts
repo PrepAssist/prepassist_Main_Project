@@ -5,9 +5,11 @@ export function getApiUrl(path: string) {
     let base = "";
     if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
         base = `http://${window.location.hostname}:8000`;
+    } else if (typeof window === 'undefined' && process.env.NODE_ENV !== 'production') {
+        base = (process.env.EXTRACTOR_API_URL || "http://127.0.0.1:8000").trim();
     } else {
         base = (process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || "").trim();
-        if (!base) {
+        if (!base || base.includes("localhost") || base.includes("127.0.0.1")) {
             base = "https://prepassist-extractor-848376794933.europe-west1.run.app";
         }
     }
@@ -23,6 +25,9 @@ export function getAdminUrl(path: string = "") {
         base = `http://${window.location.hostname}:3001`;
     } else {
         base = (process.env.NEXT_PUBLIC_ADMIN_URL || "https://admin.prepassist.in").trim();
+        if (!base || base.includes("localhost") || base.includes("127.0.0.1")) {
+            base = "https://admin.prepassist.in";
+        }
     }
     base = base.replace(/\/+$/, "");
     let cleanPath = path ? path.replace(/^\/+/, "") : "";
@@ -33,7 +38,7 @@ export function getAdminUrl(path: string = "") {
 export async function uploadDocumentAPI(file: File) {
     const auth = getAuth(app);
     const token = await auth.currentUser?.getIdToken();
-    
+
     if (!token) {
         throw new Error("You must be logged in to upload documents.");
     }
@@ -67,7 +72,7 @@ export async function evaluateMainsAPI(payload: {
 }) {
     const auth = getAuth(app);
     const token = await auth.currentUser?.getIdToken();
-    
+
     if (!token) {
         throw new Error("You must be logged in to evaluate answers.");
     }
@@ -93,7 +98,7 @@ export async function extractQuizAPI(file: File, language: string = "English", j
     console.log(`[extractQuizAPI] Starting extraction for file: ${file.name}, language: ${language}`);
     const auth = getAuth(app);
     const token = await auth.currentUser?.getIdToken();
-    
+
     if (!token) {
         console.error("[extractQuizAPI] Missing authentication token");
         throw new Error("You must be logged in to extract a quiz.");
@@ -107,7 +112,7 @@ export async function extractQuizAPI(file: File, language: string = "English", j
     }
 
     console.log(`[extractQuizAPI] Sending request to ${getApiUrl("/quiz/process-pdf")}...`);
-    
+
     try {
         const response = await fetch(getApiUrl("/quiz/process-pdf"), {
             method: "POST",

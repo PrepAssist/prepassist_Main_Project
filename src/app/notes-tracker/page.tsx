@@ -9,7 +9,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeRaw from 'rehype-raw';
-import { normalizeToHTML } from '@/lib/normalize-content';
+import { normalizeToHTML, sanitizeXrayMarkdown } from '@/lib/normalize-content';
 
 import { getCurrentUser } from "@/lib/auth";
 import { uploadDocumentAPI, getApiUrl } from "@/lib/api";
@@ -29,6 +29,8 @@ import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 function getPlainPreview(content: string | undefined): string {
   if (!content || content.length < 2) return '';
   let t = content;
+  // Fix hyphenated line breaks first
+  t = t.replace(/-\s*\n\s*/g, '');
   // Unescape literal \n, \t, \r stored from double-escaped JSON
   t = t.replace(/\\n/g, ' ').replace(/\\t/g, ' ').replace(/\\r/g, '');
   // Strip HTML tags
@@ -39,7 +41,7 @@ function getPlainPreview(content: string | undefined): string {
   t = t.replace(/'([^']{1,80})'\s*:/g, '$1:');
   t = t.replace(/"([^"]{1,80})"\s*:/g, '$1:');
   // Strip leftover markdown symbols
-  t = t.replace(/[#*`_]/g, '');
+  t = t.replace(/[#*`_>~]/g, '');
   // Collapse multiple spaces/newlines into single space
   t = t.replace(/\s{2,}/g, ' ');
   return t.trim();
@@ -133,6 +135,65 @@ const formatUpdateTitle = (title: string, source?: string) => {
    }
 };
 
+export function cleanRawFilenameToTitle(filename: string): string {
+   if (!filename) return "Study Note";
+   let t = filename.replace(/\.[^/.]+$/, ""); // strip extension
+   t = t.replace(/^\[(Extracted|Vault Data)\]\s*/i, "");
+   t = t.replace(/[-_]+/g, " ");
+   t = t.replace(/[\(\)\[\]\{\}]/g, " ");
+   t = t.replace(/\b(19|20)\d{2}\b/g, ""); // strip years like 2026, 2025
+   t = t.replace(/\b(book|notes|pdf|document|scanned|converted|download|untitled)\b/gi, "");
+   t = t.replace(/\bLakshmikant\b/gi, "Laxmikanth");
+   t = t.replace(/\bPolit\b/gi, "Polity");
+   t = t.replace(/\s+/g, " ").trim();
+   return t.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substring(1).toLowerCase()) || "Study Note";
+}
+
+export function deriveAiNoteTitleFromContent(content: string, fallbackFilename?: string): string {
+   if (!content) return fallbackFilename ? cleanRawFilenameToTitle(fallbackFilename) : "Study Note";
+
+   // Look for prominent Markdown headings (# or ## or ###)
+   const headingMatches = content.match(/#{1,3}\s+([^\n#]+)/g);
+   if (headingMatches && headingMatches.length > 0) {
+      for (const h of headingMatches) {
+         let title = h.replace(/^#{1,3}\s+/, "").trim();
+         // Strip leading numbers or section identifiers (e.g. "1. ", "A. ", "Chapter 4: ")
+         title = title.replace(/^(?:\d+[\.\)]\s*|[A-Z][\.\)]\s*|Chapter\s+\d+[:\-]?\s*|Part\s+[IVXLCDM]+[:\-]?\s*)/i, "").trim();
+         // Strip Markdown bold or italics
+         title = title.replace(/[\*_`]/g, "").trim();
+         if (title.length >= 5 && title.length <= 90) {
+            if (fallbackFilename) {
+               const fn = fallbackFilename.toLowerCase();
+               if ((fn.includes("lakshmikant") || fn.includes("polit")) && !title.toLowerCase().includes("polit")) {
+                  return `${title} (Polity)`;
+               }
+               if (fn.includes("economy") && !title.toLowerCase().includes("economy")) {
+                  return `${title} (Economy)`;
+               }
+               if (fn.includes("history") && !title.toLowerCase().includes("history")) {
+                  return `${title} (History)`;
+               }
+               if (fn.includes("geography") && !title.toLowerCase().includes("geography")) {
+                  return `${title} (Geography)`;
+               }
+            }
+            return title;
+         }
+      }
+   }
+
+   // Secondary fallback: Look for bold title line
+   const boldMatches = content.match(/\*\*([^*]{5,80})\*\*/g);
+   if (boldMatches && boldMatches.length > 0) {
+      let candidate = boldMatches[0].replace(/\*\*/g, "").replace(/[:\-]$/, "").trim();
+      if (candidate.length >= 5 && candidate.length <= 80) {
+         return candidate;
+      }
+   }
+
+   return fallbackFilename ? cleanRawFilenameToTitle(fallbackFilename) : "Study Note";
+}
+
 const formatNoteTitle = (title: string) => {
    if (!title) return "Untitled";
    
@@ -148,7 +209,7 @@ const formatNoteTitle = (title: string) => {
        isSystemGenerated = true;
    }
    
-   if (cleanTitle.includes("_")) {
+   if (cleanTitle.includes("_") || cleanTitle.includes("(") || cleanTitle.includes(")")) {
        isSystemGenerated = true;
    }
 
@@ -159,14 +220,12 @@ const formatNoteTitle = (title: string) => {
            subject = parts[1];
            cleanTitle = parts[0];
        }
-       cleanTitle = cleanTitle.replace(/[-_]/g, " "); // Replace underscores/dashes with spaces
-       // Title Case
-       cleanTitle = cleanTitle.replace(
-         /\w\S*/g,
-         (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase()
-       );
+       cleanTitle = cleanRawFilenameToTitle(cleanTitle);
        if (subject) {
-           cleanTitle = `${cleanTitle} (${subject})`;
+           const cleanSub = subject.replace(/[-_]/g, " ").trim();
+           if (!cleanTitle.toLowerCase().includes(cleanSub.toLowerCase())) {
+               cleanTitle = `${cleanTitle} (${cleanSub})`;
+           }
        }
    }
    
@@ -395,8 +454,11 @@ export default function NotesTracker() {
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
      if (e.target.files && e.target.files[0]) {
-        setActiveFile(e.target.files[0]);
-        if (!noteTitle) setNoteTitle(e.target.files[0].name.split('.')[0]);
+        const file = e.target.files[0];
+        setActiveFile(file);
+        if (!noteTitle || noteTitle === "Untitled" || noteTitle.includes("_")) {
+           setNoteTitle(cleanRawFilenameToTitle(file.name));
+        }
      }
   };
 
@@ -685,7 +747,12 @@ export default function NotesTracker() {
                 setExtractionProgress(data.progress || 0);
                 if (data.state === "Completed") {
                     if (data.extracted_text) {
-                        setNoteContent(data.extracted_text);
+                        const cleaned = sanitizeXrayMarkdown(data.extracted_text);
+                        setNoteContent(cleaned);
+                        const aiTitle = data.extracted_title || data.title || deriveAiNoteTitleFromContent(cleaned, cleanRawFilenameToTitle(activeFile.name));
+                        if (aiTitle) {
+                           setNoteTitle(aiTitle);
+                        }
                     }
                     setIsProcessing(false);
                     setExtractionProgress(0);
@@ -752,7 +819,12 @@ export default function NotesTracker() {
                 setExtractionProgress(data.progress || 0);
                 if (data.state === "Completed") {
                     if (data.extracted_text) {
-                        setNoteContent(data.extracted_text);
+                        const cleaned = sanitizeXrayMarkdown(data.extracted_text);
+                        setNoteContent(cleaned);
+                        const aiTitle = data.extracted_title || data.title || deriveAiNoteTitleFromContent(cleaned, cleanRawFilenameToTitle(activeFile.name));
+                        if (aiTitle) {
+                           setNoteTitle(aiTitle);
+                        }
                     }
                     setIsProcessing(false);
                     setExtractionProgress(0);
@@ -839,48 +911,87 @@ export default function NotesTracker() {
         try {
            // Generate a job_id so backend can push real progress to Firestore
            const splitJobId = `split_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-           setSavingStatus("Uploading to AI Engine...");
+           setSavingStatus("Uploading to AI Engine...");            
+           // Subscribe to real backend progress via Firestore with resilience for slow/dropping networks across India
+            const { doc: fsDoc, onSnapshot: fsOnSnapshot } = await import("firebase/firestore");
+            const { db: fsDb } = await import("@/lib/firebase");
+            const jobRef = fsDoc(fsDb, "extraction_jobs", splitJobId);
 
-           // Subscribe to real backend progress via Firestore
-           const { doc: fsDoc, onSnapshot: fsOnSnapshot } = await import("firebase/firestore");
-           const { db: fsDb } = await import("@/lib/firebase");
-           const jobRef = fsDoc(fsDb, "extraction_jobs", splitJobId);
-           let unsubSplitProgress = fsOnSnapshot(jobRef, (snap) => {
-              if (!snap.exists()) return;
-              const d = snap.data();
-              if (d?.status) setSavingStatus(`${d.status}${typeof d.progress === 'number' ? ` (${d.progress}%)` : ''}`);
-           });
+            let firestoreChunks: any = null;
+            let firestoreError: string | null = null;
+            let resolveFirestoreJob: ((c: any) => void) | null = null;
+            let rejectFirestoreJob: ((err: Error) => void) | null = null;
 
-           const formData = new FormData();
-           formData.append("pdf", pdfSplitFile);
-           formData.append("job_id", splitJobId);
-           const combinedSubjects = [...CORE_SUBJECTS, ...(customCoreSubjects || [])];
-           formData.append("allowed_subjects", combinedSubjects.join(", "));
+            const firestorePromise = new Promise<any>((resolve, reject) => {
+               resolveFirestoreJob = resolve;
+               rejectFirestoreJob = reject;
+            });
 
-           abortControllerRef.current = new AbortController();
-           const apiUrl = getApiUrl("");
-           let response: Response;
-           try {
-              response = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
-                 method: "POST",
-                 body: formData,
-                 signal: abortControllerRef.current.signal
-              });
-           } finally {
-              unsubSplitProgress();
-           }
+            const unsubSplitProgress = fsOnSnapshot(jobRef, (snap) => {
+               if (!snap.exists()) return;
+               const d = snap.data();
+               if (d?.status) setSavingStatus(`${d.status}${typeof d.progress === 'number' ? ` (${d.progress}%)` : ''}`);
+               if (d?.state === "Completed" && d?.chunks && Object.keys(d.chunks).length > 0) {
+                  firestoreChunks = d.chunks;
+                  if (resolveFirestoreJob) resolveFirestoreJob(d.chunks);
+               } else if (d?.state === "Failed") {
+                  firestoreError = d?.status || "AI extraction failed on server.";
+                  if (rejectFirestoreJob) rejectFirestoreJob(new Error(firestoreError));
+               }
+            });
 
-           if (!response.ok) {
-              const errData = await response.json().catch(() => ({}));
-              throw new Error(errData.detail || "AI PDF Extraction failed.");
-           }
+            const formData = new FormData();
+            formData.append("pdf", pdfSplitFile);
+            formData.append("job_id", splitJobId);
+            const combinedSubjects = [...CORE_SUBJECTS, ...(customCoreSubjects || [])];
+            formData.append("allowed_subjects", combinedSubjects.join(", "));
 
-           data = await response.json();
-           chunks = data.chunks || {};
+            abortControllerRef.current = new AbortController();
+            const apiUrl = getApiUrl("");
 
-           if (data && chunks && Object.keys(chunks).length > 0) {
-             await cacheManager.set(splitCacheKey, data, 7 * 24 * 60 * 60 * 1000);
-           }
+            try {
+               const httpPromise = fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
+                  method: "POST",
+                  body: formData,
+                  signal: abortControllerRef.current.signal
+               }).then(async (res) => {
+                  if (!res.ok) {
+                     const errData = await res.json().catch(() => ({}));
+                     throw new Error(errData.detail || `Server returned status ${res.status}`);
+                  }
+                  return await res.json();
+               });
+
+               // Wait for either direct HTTP response or real-time Firestore completion payload
+               try {
+                  const result = await Promise.race([httpPromise, firestorePromise]);
+                  if (result?.chunks) {
+                     chunks = result.chunks;
+                  } else if (typeof result === "object" && !result.chunks) {
+                     chunks = result;
+                  }
+               } catch (raceErr: any) {
+                  // If HTTP request dropped/timed out but user hasn't cancelled and Firestore is still active, wait on Firestore
+                  if (abortControllerRef.current?.signal.aborted) {
+                     throw raceErr;
+                  }
+                  console.warn("[Notes Tracker] HTTP fetch connection dropped or proxy timed out. Falling back to persistent Firestore extraction channel...", raceErr);
+                  setSavingStatus("Network proxy reconnecting... waiting for AI completion via secure cloud channel...");
+                  const fsFallbackResult = await Promise.race([
+                     firestorePromise,
+                     new Promise((_, reject) => setTimeout(() => reject(new Error("Extraction timed out after connection drop.")), 300_000))
+                  ]);
+                  chunks = (fsFallbackResult as any)?.chunks || fsFallbackResult;
+               }
+            } finally {
+               unsubSplitProgress();
+            }
+
+            data = { chunks };
+
+            if (data && chunks && Object.keys(chunks).length > 0) {
+              await cacheManager.set(splitCacheKey, data, 7 * 24 * 60 * 60 * 1000);
+            }
         } catch (err: any) {
            setIsProcessing(false);
            setSavingStatus("");
@@ -912,8 +1023,9 @@ export default function NotesTracker() {
         setSavingStatus("Creating & Vectorizing Extracted Subject Notes...");
         const newNotes: CloudNote[] = [];
         for (const subject of Object.keys(chunks)) {
-           const content = chunks[subject];
-           const title = `[Extracted] ${pdfSplitFile.name.split('.')[0]} - ${subject}`;
+           const content = sanitizeXrayMarkdown(chunks[subject]);
+           const smartSubjectTitle = deriveAiNoteTitleFromContent(content, `${cleanRawFilenameToTitle(pdfSplitFile.name)} - ${subject}`);
+           const title = `[Extracted] ${smartSubjectTitle}`;
            
            const notePayload: CloudNote = {
               userId,
@@ -1820,7 +1932,7 @@ export default function NotesTracker() {
                       )}
                       
                       <div
-                         className="prose prose-orange max-w-none text-[#333] font-sans leading-loose text-base [&_h1]:text-3xl [&_h1]:font-black [&_h1]:mb-6 [&_h1]:text-[#2a2a2a] [&_h2]:text-2xl [&_h2]:font-black [&_h2]:mb-5 [&_h2]:text-[#2a2a2a] [&_h3]:text-xl [&_h3]:font-black [&_h3]:mb-4 [&_h3]:text-[#2a2a2a] [&_h4]:text-lg [&_h4]:font-black [&_h4]:mb-3 [&_h4]:text-[#2a2a2a] [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-4 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-4 [&_li]:mb-1 [&_strong]:font-black [&_strong]:text-[#2a2a2a] [&_hr]:my-6 [&_hr]:border-orange-200"
+                         className="prose prose-orange max-w-none text-slate-800 font-sans leading-relaxed text-[15px] md:text-base [&_h1]:text-xl md:[&_h1]:text-2xl [&_h1]:font-serif [&_h1]:font-black [&_h1]:mb-3 [&_h1]:mt-6 [&_h1]:text-slate-900 [&_h1]:border-b [&_h1]:border-slate-200 [&_h1]:pb-2 [&_h2]:text-base md:[&_h2]:text-lg [&_h2]:font-serif [&_h2]:font-bold [&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-slate-900 [&_h2]:tracking-tight [&_h3]:text-[15px] md:[&_h3]:text-base [&_h3]:font-bold [&_h3]:mb-1.5 [&_h3]:mt-3.5 [&_h3]:text-slate-800 [&_h3]:tracking-tight [&_h4]:text-sm [&_h4]:font-bold [&_h4]:mb-1 [&_h4]:mt-2.5 [&_h4]:text-slate-700 [&_p]:mb-3.5 [&_p]:leading-relaxed [&_p]:text-slate-700 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:mb-3.5 [&_ul]:space-y-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:mb-3.5 [&_ol]:space-y-1 [&_li]:leading-relaxed [&_li]:text-slate-700 [&_strong]:font-bold [&_strong]:text-slate-900 [&_blockquote]:border-l-4 [&_blockquote]:border-[#f97316] [&_blockquote]:pl-4 [&_blockquote]:italic [&_blockquote]:bg-orange-50/50 [&_blockquote]:py-2 [&_blockquote]:rounded-r-lg [&_hr]:my-5 [&_hr]:border-slate-200"
                          dangerouslySetInnerHTML={{ __html: normalizeToHTML(viewingNote.content) }}
                       />
 

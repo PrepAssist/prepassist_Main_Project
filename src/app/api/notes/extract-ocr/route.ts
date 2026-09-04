@@ -20,8 +20,8 @@ export async function POST(req: Request) {
     });
 
     if (!backendResponse.ok) {
-        const errText = await backendResponse.text();
-        throw new Error(`OCR API failed: ${backendResponse.statusText} - ${errText}`);
+      const errText = await backendResponse.text();
+      throw new Error(`OCR API failed: ${backendResponse.statusText} - ${errText}`);
     }
 
     const responseData = await backendResponse.json();

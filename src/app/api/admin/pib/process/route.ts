@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const authHeader = req.headers.get('Authorization') || '';
-    
+
     const backendRes = await fetch(`${getBackendUrl()}/admin/pib/process`, {
       method: 'POST',
       headers: {
@@ -35,15 +35,15 @@ export async function POST(req: Request) {
       },
       body: JSON.stringify(body)
     });
-    
+
     if (!backendRes.ok) {
-       const errorText = await backendRes.text();
-       let errorJson;
-       try { errorJson = JSON.parse(errorText); } catch(e) {}
-       const errorMsg = errorJson?.detail || errorJson?.error || errorText || "Unknown Backend Error";
-       return NextResponse.json({ error: errorMsg }, { status: backendRes.status });
+      const errorText = await backendRes.text();
+      let errorJson;
+      try { errorJson = JSON.parse(errorText); } catch (e) { }
+      const errorMsg = errorJson?.detail || errorJson?.error || errorText || "Unknown Backend Error";
+      return NextResponse.json({ error: errorMsg }, { status: backendRes.status });
     }
-    
+
     const data = await backendRes.json();
     return NextResponse.json(data);
   } catch (error: unknown) {
