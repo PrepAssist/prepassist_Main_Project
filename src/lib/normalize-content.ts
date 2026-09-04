@@ -200,29 +200,103 @@ export function cleanPythonDictOrJsonToMarkdown(raw: string): string {
   return raw;
 }
 
+/**
+ * sanitizeXrayMarkdown — X-Ray reading engine standard cleaner
+ * Cleans OCR hyphenations, prevents accidental code blocks from leading indentation,
+ * cleans OCR stuttering/hallucinations, and ensures broadsheet paragraph flow.
+ */
+export function sanitizeXrayMarkdown(content: string): string {
+  if (!content || typeof content !== 'string') return '';
+
+  let md = content;
+
+  // 1. Unescape literal \n, \t, \r sequences from double-escaped JSON/storage
+  md = md.replace(/\\n/g, '\n').replace(/\\t/g, '  ').replace(/\\r/g, '');
+
+  // 2. Fix hyphenated line breaks from OCR/column layouts (e.g. "offi-\ncer" -> "officer")
+  md = md.replace(/([a-zA-Z])-\s*\n\s*([a-zA-Z])/g, '$1$2');
+
+  // 3. Strip LLM conversational preambles (e.g. "Here are the cleaned-up study notes...")
+  md = md.replace(/^(?:(?:Here (?:is|are|have been)|Below (?:is|are)|Sure!?|Certainly!?)[^\n]*\n+)+/i, '');
+  md = md.replace(/^---+\s*\n+/i, '');
+
+  // 3b. Strip redundant top-level module/chapter duplicate banner if present
+  md = md.replace(/^#\s*(?:MODULE|CHAPTER|PART)\s+\d+[^:\n]*[:\-]?\s*[^\n]*\n+/i, '');
+
+  // 4. Strip accidental code blocks from leading 4+ spaces on non-list paragraphs, while preserving list indentation
+  md = md.replace(/^[ \t]{4,}(?![-*•]|\d+[.)])/gm, '');
+
+  // 5. Strip any rogue HTML <mark> tags or hallucinated headline markers
+  md = md.replace(/<\/?mark[^>]*>/gi, '');
+  md = md.replace(/^--#\s*/gm, '');
+
+  // 6. Demote numbered micro-headings (e.g. ## 1.1 Title -> ### 1.1 Title) so they don't overpower body text
+  md = md.replace(/^(#{1,2})\s+(\d+\.\d+\s+.*)/gm, (m, p1, p2) => `### ${p2}`);
+
+  // 6b. Demote deep headers (####, #####) to clean ### subheadings
+  md = md.replace(/^(#{4,})\s+/gm, '### ');
+
+  // 7. Fix broken numbered list items (e.g. "1.\nText" -> "1. Text")
+  md = md.replace(/^(\d+\.)\s*\n\s*/gm, '$1 ');
+
+  // 8. Remove single word stuttering from OCR (e.g. "the the" -> "the")
+  md = md.replace(/\b(\w+)\s+\1\b/gi, '$1');
+
+  // 9. Paragraph continuity: preserve real paragraphs (\n\n) but merge single line-breaks
+  // that don't belong to list items, headers, blockquotes, tables, or code fences into spaces
+  const lines = md.split('\n');
+  const normalizedLines: string[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const curr = lines[i];
+    const trimmed = curr.trim();
+
+    // Check if this line is a header, bullet list, numbered list, blockquote, table row, or code fence
+    const isSpecial = /^#{1,6}\s|^[-*•]\s|^\d+[.)]\s|^>\s|^---|^\s*\||^\s*```/.test(trimmed);
+
+    if (i > 0) {
+      const prev = lines[i - 1];
+      const prevTrimmed = prev.trim();
+      const prevIsSpecial = /^#{1,6}\s|^[-*•]\s|^\d+[.)]\s|^>\s|^---|^\s*\||^\s*```/.test(prevTrimmed);
+
+      // If neither previous nor current is empty, and neither is special, merge with space
+      if (prevTrimmed && trimmed && !prevIsSpecial && !isSpecial) {
+        normalizedLines[normalizedLines.length - 1] += ' ' + trimmed;
+        continue;
+      }
+    }
+
+    normalizedLines.push(curr);
+  }
+
+  return normalizedLines.join('\n').trim();
+}
+
 export function normalizeToHTML(content: string): string {
   if (!content) return '';
 
   // Step 0a: Unescape literal \n and \t sequences that were double-escaped during JSON storage.
-  // This fixes the "\n-" bug where AI returns strings with \\n instead of real newlines.
   let normalized = content
     .replace(/\\n/g, '\n')
     .replace(/\\t/g, '  ')
     .replace(/\\r/g, '');
 
-  // Step 0b. Clean any raw Python dict strings or JSON structures before rendering
+  // Step 0b: Clean any raw Python dict strings or JSON structures before rendering
   const cleanedContent = cleanPythonDictOrJsonToMarkdown(normalized);
 
+  // Step 0c: Apply X-Ray clean markdown sanitization
+  const sanitized = sanitizeXrayMarkdown(cleanedContent);
+
   // Already clean HTML — render as-is
-  if (HAS_HTML.test(cleanedContent) && !HAS_RAW_MARKDOWN.test(cleanedContent)) {
-    return cleanedContent;
+  if (HAS_HTML.test(sanitized) && !HAS_RAW_MARKDOWN.test(sanitized)) {
+    return sanitized;
   }
 
   // Mixed HTML + markdown, or pure markdown — strip HTML wrappers and parse markdown
-  let plainMarkdown = cleanedContent;
+  let plainMarkdown = sanitized;
 
-  if (HAS_HTML.test(cleanedContent)) {
-    plainMarkdown = cleanedContent
+  if (HAS_HTML.test(sanitized)) {
+    plainMarkdown = sanitized
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/p>/gi, '\n\n')
       .replace(/<\/div>/gi, '\n')
@@ -241,3 +315,4 @@ export function normalizeToHTML(content: string): string {
   // Convert markdown → HTML
   return marked.parse(plainMarkdown) as string;
 }
+

@@ -61,12 +61,12 @@ export const uploadNoteStorage = async (file: File, userId: string): Promise<str
    return publicUrl;
 };
 
-import { cleanPythonDictOrJsonToMarkdown } from "@/lib/normalize-content";
+import { cleanPythonDictOrJsonToMarkdown, sanitizeXrayMarkdown } from "@/lib/normalize-content";
 
 export const saveCloudNote = async (note: CloudNote): Promise<string> => {
   try {
     const noteId = note.id || "local_" + Date.now().toString(36);
-    const sanitizedContent = cleanPythonDictOrJsonToMarkdown(note.content || "");
+    const sanitizedContent = sanitizeXrayMarkdown(cleanPythonDictOrJsonToMarkdown(note.content || ""));
     
     const normalizedTags = (note.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
     

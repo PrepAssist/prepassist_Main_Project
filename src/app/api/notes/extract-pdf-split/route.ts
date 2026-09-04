@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getExtractorApiUrl } from '@/lib/extractor-url';
 
 export const runtime = 'nodejs';
-export const maxDuration = 300; 
+export const maxDuration = 900; // Allow 15 minutes for massive PDFs
 
 export async function POST(req: Request) {
   try {
@@ -17,12 +17,18 @@ export async function POST(req: Request) {
     const headers: Record<string, string> = {};
     if (authHeader) headers["Authorization"] = authHeader;
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 900_000); // 15 min timeout
+
     const apiUrl = getExtractorApiUrl();
     const backendResponse = await fetch(`${apiUrl}/api/extract/advanced/pdf-split`, {
       method: "POST",
       headers,
       body: formData,
+      signal: controller.signal,
     });
+
+    clearTimeout(timeoutId);
 
     if (!backendResponse.ok) {
         const errText = await backendResponse.text();

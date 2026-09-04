@@ -50,15 +50,15 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
   // Clear states when switching between different agents/subjects to prevent stale overlays
   useEffect(() => {
-     setParsedData(null);
-     setSelectedFile(null);
-     setFilePreview(null);
-     setShowSuccess(false);
-     setPageRangeInput("");
-     setActiveSentence(null);
-     setIsSentenceModalOpen(false);
-     setActiveWord(null);
-     setIsWordModalOpen(false);
+    setParsedData(null);
+    setSelectedFile(null);
+    setFilePreview(null);
+    setShowSuccess(false);
+    setPageRangeInput("");
+    setActiveSentence(null);
+    setIsSentenceModalOpen(false);
+    setActiveWord(null);
+    setIsWordModalOpen(false);
   }, [subject]);
 
   // Dynamic tab configuration based on active subject/agent
@@ -94,52 +94,52 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
   // Load Real-time Firebase Extraction History with SWR Cache
   useEffect(() => {
-     let unsub = () => {};
-     const loadHistory = async () => {
-        const user = await getCurrentUser();
-        if (user) {
-           cacheManager.get<any[]>(`xray_history_${user.uid}_${displaySubject}`).then(cached => {
-             if (cached && cached.length > 0) setHistory(cached);
-           });
-           const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
-           unsub = onSnapshot(q, (snap) => {
-              const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-              const filtered = docs.filter((d: any) => d.subject === displaySubject);
-              setHistory(filtered);
-              cacheManager.set(`xray_history_${user.uid}_${displaySubject}`, filtered);
-           });
-        }
-     };
-     loadHistory();
-     return () => unsub();
+    let unsub = () => { };
+    const loadHistory = async () => {
+      const user = await getCurrentUser();
+      if (user) {
+        cacheManager.get<any[]>(`xray_history_${user.uid}_${displaySubject}`).then(cached => {
+          if (cached && cached.length > 0) setHistory(cached);
+        });
+        const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
+        unsub = onSnapshot(q, (snap) => {
+          const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          const filtered = docs.filter((d: any) => d.subject === displaySubject);
+          setHistory(filtered);
+          cacheManager.set(`xray_history_${user.uid}_${displaySubject}`, filtered);
+        });
+      }
+    };
+    loadHistory();
+    return () => unsub();
   }, [displaySubject]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       let file = e.target.files[0];
-      
+
       if (file.type === "application/pdf" && file.size > 100 * 1024 * 1024) {
-         alert("Architecture Limit: Maximum allowed PDF size is 100MB. Please upload a smaller snippet or page.");
-         return;
+        alert("Architecture Limit: Maximum allowed PDF size is 100MB. Please upload a smaller snippet or page.");
+        return;
       }
 
       if (file.type.startsWith("image/")) {
-         try {
-            const options = {
-               maxSizeMB: 1,
-               maxWidthOrHeight: 1920,
-               useWebWorker: true
-            };
-            file = await imageCompression(file, options) as File;
-         } catch (error) {
-            console.warn("Client-side Image compression failed, proceeding with original:", error);
-         }
+        try {
+          const options = {
+            maxSizeMB: 1,
+            maxWidthOrHeight: 1920,
+            useWebWorker: true
+          };
+          file = await imageCompression(file, options) as File;
+        } catch (error) {
+          console.warn("Client-side Image compression failed, proceeding with original:", error);
+        }
       }
 
       setSelectedFile(file);
       setParsedData(null);
       setShowSuccess(false);
-      
+
       if (file.type.startsWith("image/")) {
         const reader = new FileReader();
         reader.onloadend = () => {
@@ -157,13 +157,13 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     setIsUploading(true);
     setParsedData(null);
     setShowSuccess(false);
-    
+
     try {
       const user = await getCurrentUser();
       if (!user) {
-         alert("Secure User Token missing. Please reload your dashboard.");
-         setIsUploading(false);
-         return;
+        alert("Secure User Token missing. Please reload your dashboard.");
+        setIsUploading(false);
+        return;
       }
       const userId = user.uid;
 
@@ -171,26 +171,26 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       const fileCacheKey = `xray_file_web_analysis_${userId}_${selectedFile.name}_${selectedFile.size}_${displaySubject}`;
       const cachedData = await cacheManager.get<any>(fileCacheKey);
       if (cachedData) {
-         setParsedData(cachedData);
-         if (!cachedData.sentences) {
-            setIsDrawerOpen(true);
-         } else {
-            setShowSuccess(true);
-         }
-         setIsUploading(false);
-         return;
+        setParsedData(cachedData);
+        if (!cachedData.sentences) {
+          setIsDrawerOpen(true);
+        } else {
+          setShowSuccess(true);
+        }
+        setIsUploading(false);
+        return;
       }
 
       try {
-         await deductCredit(userId, 5, `X-Ray Reading Analysis (${displaySubject})`);
+        await deductCredit(userId, 5, `X-Ray Reading Analysis (${displaySubject})`);
       } catch (err: any) {
-         setIsUploading(false);
-         if (err.message === "INSUFFICIENT_CREDITS") {
-            alert("Insufficient AI Credits. Please purchase more credits in the Billing Panel.");
-         } else {
-            alert("Credit ledger transaction failure.");
-         }
-         return;
+        setIsUploading(false);
+        if (err.message === "INSUFFICIENT_CREDITS") {
+          alert("Insufficient AI Credits. Please purchase more credits in the Billing Panel.");
+        } else {
+          alert("Credit ledger transaction failure.");
+        }
+        return;
       }
 
       // Direct Extractor Microservice Processing
@@ -222,30 +222,30 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       if (data) {
         setParsedData(data);
         cacheManager.set(fileCacheKey, data, 7 * 24 * 60 * 60 * 1000);
-        
+
         // Save to Firebase History
         try {
-           const historyRef = collection(db, "users", userId, "xray_history");
-           await addDoc(historyRef, {
-              subject: displaySubject,
-              sentenceExtracted: data.document_title || "Full Document Extraction",
-              payload: data,
-              matchFound: false,
-              createdAt: serverTimestamp()
-           });
+          const historyRef = collection(db, "users", userId, "xray_history");
+          await addDoc(historyRef, {
+            subject: displaySubject,
+            sentenceExtracted: data.document_title || "Full Document Extraction",
+            payload: data,
+            matchFound: false,
+            createdAt: serverTimestamp()
+          });
         } catch (err) {
-           console.error("Firebase history write failed:", err);
+          console.error("Firebase history write failed:", err);
         }
 
         if (!data.sentences) {
-           setIsDrawerOpen(true);
+          setIsDrawerOpen(true);
         } else {
-           setIsDrawerOpen(false);
-           setShowSuccess(true);
-           setTimeout(() => {
-             sheetRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-           }, 300);
-           setTimeout(() => setShowSuccess(false), 5000);
+          setIsDrawerOpen(false);
+          setShowSuccess(true);
+          setTimeout(() => {
+            sheetRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }, 300);
+          setTimeout(() => setShowSuccess(false), 5000);
         }
       }
     } catch (e: any) {
@@ -257,18 +257,18 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   };
 
   const openHistoryItem = (itemPayload: any) => {
-     setParsedData(itemPayload);
-     if (itemPayload && !itemPayload.sentences) {
-        setIsDrawerOpen(true);
-     }
+    setParsedData(itemPayload);
+    if (itemPayload && !itemPayload.sentences) {
+      setIsDrawerOpen(true);
+    }
   };
 
   const handleExecuteClick = () => {
-     if (selectedFile?.type === "application/pdf") {
-        setIsPageModalOpen(true);
-     } else {
-        triggerCrewAIEngine();
-     }
+    if (selectedFile?.type === "application/pdf") {
+      setIsPageModalOpen(true);
+    } else {
+      triggerCrewAIEngine();
+    }
   };
 
   // Pre-compute ONCE which sentence index each dictionary word should be highlighted in.
@@ -297,163 +297,163 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   }, [parsedData]);
 
   const renderSentenceWithWords = (sentObj: any, sentIdx: number) => {
-     const text = sentObj.text || '';
-     if (!parsedData?.dictionary?.length) return text;
+    const text = sentObj.text || '';
+    if (!parsedData?.dictionary?.length) return text;
 
-     // Only highlight words that belong to THIS sentence index
-     const wordsForThisSentence = wordHighlightMap.get(sentIdx);
-     if (!wordsForThisSentence || wordsForThisSentence.length === 0) return text;
+    // Only highlight words that belong to THIS sentence index
+    const wordsForThisSentence = wordHighlightMap.get(sentIdx);
+    if (!wordsForThisSentence || wordsForThisSentence.length === 0) return text;
 
-     const dictWords = parsedData.dictionary.filter((d: any) =>
-       wordsForThisSentence.includes(d.word.toLowerCase())
-     ).sort((a: any, b: any) => b.word.length - a.word.length);
+    const dictWords = parsedData.dictionary.filter((d: any) =>
+      wordsForThisSentence.includes(d.word.toLowerCase())
+    ).sort((a: any, b: any) => b.word.length - a.word.length);
 
-     const escapedWords = dictWords.map((d: any) => d.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
-     const regex = new RegExp(`\\b(${escapedWords.join('|')})\\b`, 'gi');
-     const parts = text.split(regex);
-     if (parts.length === 1) return text;
+    const escapedWords = dictWords.map((d: any) => d.word.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&'));
+    const regex = new RegExp(`\\b(${escapedWords.join('|')})\\b`, 'gi');
+    const parts = text.split(regex);
+    if (parts.length === 1) return text;
 
-     return parts.map((part: string, i: number) => {
-        const matchedWord = dictWords.find((d: any) => d.word.toLowerCase() === part.toLowerCase());
-        if (matchedWord) {
-           return (
-              <span
-                 key={i}
-                 onClick={(e) => {
-                    e.stopPropagation();
-                    setActiveWord(matchedWord);
-                    setIsWordModalOpen(true);
-                 }}
-                 className="text-sky-600 font-bold bg-sky-50 px-1 rounded hover:bg-sky-100 cursor-pointer underline transition-all duration-150 inline-block mx-0.5"
-                 title={`Dictionary: ${matchedWord.word}`}
-              >
-                 {part}
-              </span>
-           );
-        }
-        return part;
-     });
+    return parts.map((part: string, i: number) => {
+      const matchedWord = dictWords.find((d: any) => d.word.toLowerCase() === part.toLowerCase());
+      if (matchedWord) {
+        return (
+          <span
+            key={i}
+            onClick={(e) => {
+              e.stopPropagation();
+              setActiveWord(matchedWord);
+              setIsWordModalOpen(true);
+            }}
+            className="text-sky-600 font-bold bg-sky-50 px-1 rounded hover:bg-sky-100 cursor-pointer underline transition-all duration-150 inline-block mx-0.5"
+            title={`Dictionary: ${matchedWord.word}`}
+          >
+            {part}
+          </span>
+        );
+      }
+      return part;
+    });
   };
 
   // Parse inline markdown: **bold**, *italic*, `code`
-function InteractiveMCQCard({
-  idx,
-  questionText,
-  options,
-  answerText,
-  explanationText,
-  parseInline
-}: {
-  idx: number;
-  questionText: string;
-  options: { letter: string; text: string }[];
-  answerText: string;
-  explanationText: string;
-  parseInline: (t: string) => any;
-}) {
-  const [selectedOption, setSelectedOption] = useState<string | null>(null);
-  const [showAnswer, setShowAnswer] = useState<boolean>(false);
+  function InteractiveMCQCard({
+    idx,
+    questionText,
+    options,
+    answerText,
+    explanationText,
+    parseInline
+  }: {
+    idx: number;
+    questionText: string;
+    options: { letter: string; text: string }[];
+    answerText: string;
+    explanationText: string;
+    parseInline: (t: string) => any;
+  }) {
+    const [selectedOption, setSelectedOption] = useState<string | null>(null);
+    const [showAnswer, setShowAnswer] = useState<boolean>(false);
 
-  const correctLetterMatch = answerText.match(/\b([A-D])\b/i) || answerText.match(/[\(\[]?([A-D])[\)\]\.]/i);
-  const correctLetter = correctLetterMatch ? correctLetterMatch[1].toUpperCase() : null;
+    const correctLetterMatch = answerText.match(/\b([A-D])\b/i) || answerText.match(/[\(\[]?([A-D])[\)\]\.]/i);
+    const correctLetter = correctLetterMatch ? correctLetterMatch[1].toUpperCase() : null;
 
-  const handleSelectOption = (letter: string) => {
-    setSelectedOption(letter);
-    setShowAnswer(true);
-  };
+    const handleSelectOption = (letter: string) => {
+      setSelectedOption(letter);
+      setShowAnswer(true);
+    };
 
-  return (
-    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-200">
-      {/* Question Header */}
-      <div className="bg-slate-50 px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
-        <div className="flex gap-3 items-start">
-          <span className="bg-indigo-600 text-white text-xs font-black px-2.5 py-1 rounded-lg flex-shrink-0">
-            Q{idx + 1}
-          </span>
-          <p className="font-bold text-slate-800 text-sm md:text-[15px] leading-relaxed">
-            {parseInline(questionText)}
-          </p>
+    return (
+      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-all duration-200">
+        {/* Question Header */}
+        <div className="bg-slate-50 px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
+          <div className="flex gap-3 items-start">
+            <span className="bg-indigo-600 text-white text-xs font-black px-2.5 py-1 rounded-lg flex-shrink-0">
+              Q{idx + 1}
+            </span>
+            <p className="font-bold text-slate-800 text-sm md:text-[15px] leading-relaxed">
+              {parseInline(questionText)}
+            </p>
+          </div>
         </div>
-      </div>
 
-      {/* Options List */}
-      {options.length > 0 && (
-        <div className="px-6 py-4 bg-white grid grid-cols-1 gap-2.5">
-          {options.map((opt, oi) => {
-            const isSelected = selectedOption === opt.letter;
-            const isCorrect = correctLetter && opt.letter === correctLetter;
-            
-            let btnStyle = "bg-slate-50 hover:bg-indigo-50/50 border-slate-200 text-slate-700 hover:border-indigo-300";
-            let badgeStyle = "bg-slate-200 text-slate-700";
+        {/* Options List */}
+        {options.length > 0 && (
+          <div className="px-6 py-4 bg-white grid grid-cols-1 gap-2.5">
+            {options.map((opt, oi) => {
+              const isSelected = selectedOption === opt.letter;
+              const isCorrect = correctLetter && opt.letter === correctLetter;
 
-            if (showAnswer) {
-              if (isCorrect) {
-                btnStyle = "bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold ring-2 ring-emerald-200";
-                badgeStyle = "bg-emerald-600 text-white font-bold";
-              } else if (isSelected && !isCorrect) {
-                btnStyle = "bg-rose-50 border-rose-400 text-rose-900 ring-2 ring-rose-200";
-                badgeStyle = "bg-rose-600 text-white font-bold";
+              let btnStyle = "bg-slate-50 hover:bg-indigo-50/50 border-slate-200 text-slate-700 hover:border-indigo-300";
+              let badgeStyle = "bg-slate-200 text-slate-700";
+
+              if (showAnswer) {
+                if (isCorrect) {
+                  btnStyle = "bg-emerald-50 border-emerald-500 text-emerald-900 font-semibold ring-2 ring-emerald-200";
+                  badgeStyle = "bg-emerald-600 text-white font-bold";
+                } else if (isSelected && !isCorrect) {
+                  btnStyle = "bg-rose-50 border-rose-400 text-rose-900 ring-2 ring-rose-200";
+                  badgeStyle = "bg-rose-600 text-white font-bold";
+                }
+              } else if (isSelected) {
+                btnStyle = "bg-indigo-50 border-indigo-400 text-indigo-900 ring-2 ring-indigo-200";
+                badgeStyle = "bg-indigo-600 text-white";
               }
-            } else if (isSelected) {
-              btnStyle = "bg-indigo-50 border-indigo-400 text-indigo-900 ring-2 ring-indigo-200";
-              badgeStyle = "bg-indigo-600 text-white";
-            }
 
-            return (
-              <button
-                key={oi}
-                type="button"
-                onClick={() => handleSelectOption(opt.letter)}
-                className={`w-full text-left flex gap-3 items-start border rounded-xl px-4 py-3 transition-all duration-150 cursor-pointer ${btnStyle}`}
-              >
-                <span className={`text-xs font-black w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${badgeStyle}`}>
-                  {opt.letter}
-                </span>
-                <span className="text-sm md:text-[14.5px] leading-relaxed font-medium pt-0.5">
-                  {parseInline(opt.text)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Show Answer Toggle / Answer & Explanation Box */}
-      {(answerText || explanationText) && (
-        <div className="px-6 py-4 bg-slate-50 border-t border-slate-100">
-          {!showAnswer ? (
-            <button
-              type="button"
-              onClick={() => setShowAnswer(true)}
-              className="text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-            >
-              <HelpCircle className="w-3.5 h-3.5" /> Reveal Correct Answer & Explanation
-            </button>
-          ) : (
-            <div className="space-y-3">
-              {answerText && (
-                <div className="flex items-center gap-2 font-bold text-sm bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl text-emerald-900 shadow-xs">
-                  <span className="bg-emerald-600 text-white text-[10px] uppercase font-black px-1.5 py-0.5 rounded">
-                    Correct Answer
+              return (
+                <button
+                  key={oi}
+                  type="button"
+                  onClick={() => handleSelectOption(opt.letter)}
+                  className={`w-full text-left flex gap-3 items-start border rounded-xl px-4 py-3 transition-all duration-150 cursor-pointer ${btnStyle}`}
+                >
+                  <span className={`text-xs font-black w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${badgeStyle}`}>
+                    {opt.letter}
                   </span>
-                  <span>{parseInline(answerText)}</span>
-                </div>
-              )}
-              {explanationText && (
-                <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
-                  <p className="text-xs font-black text-slate-400 uppercase tracking-wider mb-1">Explanation</p>
-                  <p className="text-slate-600 text-sm leading-relaxed italic">
-                    {parseInline(explanationText)}
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
+                  <span className="text-sm md:text-[14.5px] leading-relaxed font-medium pt-0.5">
+                    {parseInline(opt.text)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Show Answer Toggle / Answer & Explanation Box */}
+        {(answerText || explanationText) && (
+          <div className="px-6 py-4 bg-slate-50 border-t border-slate-100">
+            {!showAnswer ? (
+              <button
+                type="button"
+                onClick={() => setShowAnswer(true)}
+                className="text-xs font-bold text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <HelpCircle className="w-3.5 h-3.5" /> Reveal Correct Answer & Explanation
+              </button>
+            ) : (
+              <div className="space-y-3">
+                {answerText && (
+                  <div className="flex items-center gap-2 font-bold text-sm bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl text-emerald-900 shadow-xs">
+                    <span className="bg-emerald-600 text-white text-[10px] uppercase font-black px-1.5 py-0.5 rounded">
+                      Correct Answer
+                    </span>
+                    <span>{parseInline(answerText)}</span>
+                  </div>
+                )}
+                {explanationText && (
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
+                    <p className="text-xs font-black text-slate-400 uppercase tracking-wider mb-1">Explanation</p>
+                    <p className="text-slate-600 text-sm leading-relaxed italic">
+                      {parseInline(explanationText)}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const parseInline = (text: string): React.ReactNode[] => {
     if (!text) return [];
@@ -573,7 +573,7 @@ function InteractiveMCQCard({
   // Render any text content — supports **bold**, *italic*, bullet/numbered lists, headers
   const renderReadableText = (text: any) => {
     if (!text) return <p className="text-slate-400 italic">No information available.</p>;
-    
+
     let strText = "";
     if (typeof text === "string") {
       strText = text;
@@ -589,11 +589,11 @@ function InteractiveMCQCard({
 
     let lines = [];
     if (Array.isArray(text)) {
-        lines = text.map(item => String(item));
+      lines = text.map(item => String(item));
     } else {
-        lines = strText.split('\n');
+      lines = strText.split('\n');
     }
-    
+
     return (
       <div className="space-y-2">
         {lines.map((line, i) => {
@@ -640,7 +640,7 @@ function InteractiveMCQCard({
   return (
     <div className="min-h-screen bg-white p-6 md:p-10">
       <div className="w-full space-y-8">
-        
+
         <header className="flex flex-col gap-2">
           <div className="flex items-center gap-4">
             <div className="bg-indigo-600 p-4 rounded-3xl shadow-lg shadow-indigo-200 ring-4 ring-white relative overflow-hidden">
@@ -649,10 +649,10 @@ function InteractiveMCQCard({
             </div>
             <div>
               <div className="flex items-center gap-2 mb-1">
-                 <span className="bg-indigo-100 text-indigo-700 uppercase tracking-widest text-[10px] font-black px-2 py-1 rounded border border-indigo-200">
-                    Smart Scanner Tool
-                 </span>
-                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                <span className="bg-indigo-100 text-indigo-700 uppercase tracking-widest text-[10px] font-black px-2 py-1 rounded border border-indigo-200">
+                  Smart Scanner Tool
+                </span>
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               </div>
               <h1 className="text-4xl font-black text-slate-900 tracking-tight">
                 {displaySubject} X-Ray Matrix
@@ -664,89 +664,89 @@ function InteractiveMCQCard({
 
         {/* Dynamic Instructional / Concept Module */}
         <section className="bg-gradient-to-br from-indigo-900 via-indigo-800 to-indigo-950 border border-white/10 rounded-3xl p-8 relative overflow-hidden text-white shadow-xl shadow-indigo-900/20">
-           <div className="absolute top-0 right-[-10%] w-96 h-96 bg-indigo-500/20 rounded-full blur-3xl"></div>
-           <div className="absolute bottom-0 left-[-10%] w-64 h-64 bg-sky-500/20 rounded-full blur-3xl"></div>
-           
-           <h2 className="text-lg font-black tracking-widest uppercase text-indigo-300 flex items-center gap-2 mb-4 relative z-10">
-              <Info className="w-5 h-5 text-indigo-400" /> How to Use the X-Ray Reader
-           </h2>
-           <div className="grid grid-cols-1 md:grid-cols-2 gap-8 relative z-10 text-sm leading-relaxed text-indigo-100/80">
-              <div className="space-y-4">
-                 <p className="font-bold text-white text-base">This tool is specifically designed to demystify complex paragraphs from your standard NCERT and Advanced UPSC textbooks.</p>
-                 <ul className="space-y-3 list-none">
-                    <li className="flex gap-3">
-                        <ScanSearch className="w-5 h-5 text-indigo-400 flex-shrink-0" />
-                        <span><strong className="text-white">Step 1: Capture Source Material.</strong> Simply take a clear smartphone photo of the exact book page you are reading, or isolate a snippet from a standard PDF document.</span>
-                    </li>
-                    <li className="flex gap-3">
-                        <Database className="w-5 h-5 text-sky-400 flex-shrink-0" />
-                        <span><strong className="text-white">Step 2: Intelligent Extraction.</strong> Our advanced semantic system will read the dense text perfectly and compare it dynamically against verified reference materials to find the exact context of what you are studying.</span>
-                    </li>
-                 </ul>
+          <div className="absolute top-0 right-[-10%] w-96 h-96 bg-indigo-500/20 rounded-full blur-3xl"></div>
+          <div className="absolute bottom-0 left-[-10%] w-64 h-64 bg-sky-500/20 rounded-full blur-3xl"></div>
+
+          <h2 className="text-lg font-black tracking-widest uppercase text-indigo-300 flex items-center gap-2 mb-4 relative z-10">
+            <Info className="w-5 h-5 text-indigo-400" /> How to Use the X-Ray Reader
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 relative z-10 text-sm leading-relaxed text-indigo-100/80">
+            <div className="space-y-4">
+              <p className="font-bold text-white text-base">This tool is specifically designed to demystify complex paragraphs from your standard NCERT and Advanced UPSC textbooks.</p>
+              <ul className="space-y-3 list-none">
+                <li className="flex gap-3">
+                  <ScanSearch className="w-5 h-5 text-indigo-400 flex-shrink-0" />
+                  <span><strong className="text-white">Step 1: Capture Source Material.</strong> Simply take a clear smartphone photo of the exact book page you are reading, or isolate a snippet from a standard PDF document.</span>
+                </li>
+                <li className="flex gap-3">
+                  <Database className="w-5 h-5 text-sky-400 flex-shrink-0" />
+                  <span><strong className="text-white">Step 2: Intelligent Extraction.</strong> Our advanced semantic system will read the dense text perfectly and compare it dynamically against verified reference materials to find the exact context of what you are studying.</span>
+                </li>
+              </ul>
+            </div>
+            <div className="space-y-4 border-l-2 border-indigo-500/30 pl-6 border-dashed bg-white/5 rounded-2xl p-6 backdrop-blur-sm border-r border-y">
+              <div className="flex items-center gap-2 text-rose-300 font-black mb-2 uppercase tracking-widest text-xs">
+                <Wand2 className="w-4 h-4" /> The Master Mentor Concept
               </div>
-              <div className="space-y-4 border-l-2 border-indigo-500/30 pl-6 border-dashed bg-white/5 rounded-2xl p-6 backdrop-blur-sm border-r border-y">
-                 <div className="flex items-center gap-2 text-rose-300 font-black mb-2 uppercase tracking-widest text-xs">
-                    <Wand2 className="w-4 h-4" /> The Master Mentor Concept
-                 </div>
-                 <p>Sometimes, textbook paragraphs lack broad context. The X-Ray Matrix engine connects static text to dynamic <strong>Current Affairs</strong>, dives deeply into the <strong>Historical Background</strong>, and generates actionable <strong>Prelims Practice</strong> questions.</p>
-                 <p>If explicit notes matching your snippet are missing from our centralized library, our highly advanced AI Assistant seamlessly steps in to comprehensively write the analysis from scratch, ensuring you never miss a study beat!</p>
-              </div>
-           </div>
+              <p>Sometimes, textbook paragraphs lack broad context. The X-Ray Matrix engine connects static text to dynamic <strong>Current Affairs</strong>, dives deeply into the <strong>Historical Background</strong>, and generates actionable <strong>Prelims Practice</strong> questions.</p>
+              <p>If explicit notes matching your snippet are missing from our centralized library, our highly advanced AI Assistant seamlessly steps in to comprehensively write the analysis from scratch, ensuring you never miss a study beat!</p>
+            </div>
+          </div>
         </section>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mt-8">
-           {/* Upload Area */}
-           <div className="bg-white border border-slate-200 shadow-sm rounded-3xl p-12 flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50 hover:border-indigo-300 group">
-             <div className="bg-slate-50 p-6 rounded-full mb-6 relative border border-slate-100 group-hover:bg-indigo-50 transition-colors">
-                 <div className="absolute -top-1 -right-1 bg-white p-1 rounded-full shadow-sm">
-                   <ImageIcon className="w-4 h-4 text-indigo-400" />
-                 </div>
-                <UploadCloud className="w-12 h-12 text-slate-400 group-hover:text-indigo-500 transition-colors" />
-             </div>
-             
-             <h3 className="text-2xl font-bold text-slate-800 mb-2">Deploy Source Material</h3>
-             <p className="text-slate-500 max-w-sm mx-auto mb-8 font-medium">Accepts standard PDF references or photographic Camera Snippets (.jpg, .png)</p>
-             
-             <label className="relative cursor-pointer bg-slate-900 hover:bg-slate-800 transition-colors shadow-lg shadow-slate-900/20 text-white px-8 py-4 rounded-2xl font-bold flex items-center gap-2">
-                 <input type="file" accept="application/pdf,image/*" className="hidden" onChange={handleFileUpload} />
-                 {selectedFile ? selectedFile.name : "Select Image or PDF Document"}
-             </label>
+          {/* Upload Area */}
+          <div className="bg-white border border-slate-200 shadow-sm rounded-3xl p-12 flex flex-col items-center justify-center text-center transition-all hover:bg-slate-50 hover:border-indigo-300 group">
+            <div className="bg-slate-50 p-6 rounded-full mb-6 relative border border-slate-100 group-hover:bg-indigo-50 transition-colors">
+              <div className="absolute -top-1 -right-1 bg-white p-1 rounded-full shadow-sm">
+                <ImageIcon className="w-4 h-4 text-indigo-400" />
+              </div>
+              <UploadCloud className="w-12 h-12 text-slate-400 group-hover:text-indigo-500 transition-colors" />
+            </div>
 
-             {selectedFile && (
-               <button 
-                 onClick={handleExecuteClick}
-                 disabled={isUploading}
-                 className="mt-6 w-full max-w-xs bg-indigo-600 hover:bg-indigo-700 text-white px-12 py-4 rounded-2xl font-bold shadow-xl shadow-indigo-200 transition-all flex justify-center items-center gap-2 relative overflow-hidden"
-               >
-                 {isUploading && <div className="absolute top-0 left-0 w-full h-full bg-indigo-700/50 animate-pulse"></div>}
-                 {isUploading ? <Loader2 className="w-5 h-5 animate-spin relative z-10" /> : <ScanSearch className="w-5 h-5 relative z-10" />}
-                 <span className="relative z-10">{isUploading ? "Constructing Matrix (-5 AI Credits)..." : "Execute Analysis"}</span>
-               </button>
-             )}
-           </div>
+            <h3 className="text-2xl font-bold text-slate-800 mb-2">Deploy Source Material</h3>
+            <p className="text-slate-500 max-w-sm mx-auto mb-8 font-medium">Accepts standard PDF references or photographic Camera Snippets (.jpg, .png)</p>
 
-           {/* Preview Area */}
-           <div className="bg-slate-100 border border-slate-200 rounded-3xl p-8 flex flex-col items-center justify-center shadow-inner relative overflow-hidden h-[500px]">
-              {filePreview ? (
-                 <div className="w-full h-full relative rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
-                    <div className="absolute top-4 left-4 bg-white/90 backdrop-blur px-3 py-1.5 rounded-lg text-xs font-bold text-indigo-600 shadow-sm flex items-center gap-2 z-10 border border-indigo-100">
-                       <ScanSearch className="w-3 h-3 text-emerald-500" /> Target Isolated
-                    </div>
-                    <Image src={filePreview} alt="Target Document" fill className="object-contain p-4" />
-                 </div>
-              ) : selectedFile && selectedFile.type === "application/pdf" ? (
-                 <div className="w-full h-full bg-white rounded-xl border border-slate-200 flex flex-col items-center justify-center text-slate-400 gap-4 shadow-sm relative overflow-hidden">
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-slate-50 rounded-bl-full"></div>
-                    <FileText className="w-16 h-16 text-slate-300 relative z-10" />
-                    <span className="font-bold tracking-widest uppercase text-xs relative z-10">PDF Document Staged</span>
-                 </div>
-              ) : (
-                 <div className="w-full h-full bg-white/50 rounded-xl border border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-400 gap-4">
-                    <ImageIcon className="w-8 h-8 text-slate-300" />
-                    <span className="font-bold tracking-widest uppercase text-[10px] text-slate-400 text-center px-8">Image Preview Window</span>
-                 </div>
-              )}
-           </div>
+            <label className="relative cursor-pointer bg-slate-900 hover:bg-slate-800 transition-colors shadow-lg shadow-slate-900/20 text-white px-8 py-4 rounded-2xl font-bold flex items-center gap-2">
+              <input type="file" accept="application/pdf,image/*" className="hidden" onChange={handleFileUpload} />
+              {selectedFile ? selectedFile.name : "Select Image or PDF Document"}
+            </label>
+
+            {selectedFile && (
+              <button
+                onClick={handleExecuteClick}
+                disabled={isUploading}
+                className="mt-6 w-full max-w-xs bg-indigo-600 hover:bg-indigo-700 text-white px-12 py-4 rounded-2xl font-bold shadow-xl shadow-indigo-200 transition-all flex justify-center items-center gap-2 relative overflow-hidden"
+              >
+                {isUploading && <div className="absolute top-0 left-0 w-full h-full bg-indigo-700/50 animate-pulse"></div>}
+                {isUploading ? <Loader2 className="w-5 h-5 animate-spin relative z-10" /> : <ScanSearch className="w-5 h-5 relative z-10" />}
+                <span className="relative z-10">{isUploading ? "Constructing Matrix (-5 AI Credits)..." : "Execute Analysis"}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Preview Area */}
+          <div className="bg-slate-100 border border-slate-200 rounded-3xl p-8 flex flex-col items-center justify-center shadow-inner relative overflow-hidden h-[500px]">
+            {filePreview ? (
+              <div className="w-full h-full relative rounded-xl overflow-hidden border border-slate-200 bg-white shadow-sm">
+                <div className="absolute top-4 left-4 bg-white/90 backdrop-blur px-3 py-1.5 rounded-lg text-xs font-bold text-indigo-600 shadow-sm flex items-center gap-2 z-10 border border-indigo-100">
+                  <ScanSearch className="w-3 h-3 text-emerald-500" /> Target Isolated
+                </div>
+                <Image src={filePreview} alt="Target Document" fill className="object-contain p-4" />
+              </div>
+            ) : selectedFile && selectedFile.type === "application/pdf" ? (
+              <div className="w-full h-full bg-white rounded-xl border border-slate-200 flex flex-col items-center justify-center text-slate-400 gap-4 shadow-sm relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-32 h-32 bg-slate-50 rounded-bl-full"></div>
+                <FileText className="w-16 h-16 text-slate-300 relative z-10" />
+                <span className="font-bold tracking-widest uppercase text-xs relative z-10">PDF Document Staged</span>
+              </div>
+            ) : (
+              <div className="w-full h-full bg-white/50 rounded-xl border border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-400 gap-4">
+                <ImageIcon className="w-8 h-8 text-slate-300" />
+                <span className="font-bold tracking-widest uppercase text-[10px] text-slate-400 text-center px-8">Image Preview Window</span>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* SUCCESS BANNER */}
@@ -763,132 +763,132 @@ function InteractiveMCQCard({
         {/* STEP 3: Full-Width Extracted Text Sheet */}
         {parsedData && parsedData.sentences && (
           <div className="mt-6 scroll-mt-8" ref={sheetRef}>
-             {/* Sheet Header */}
-             <div className="flex items-center justify-between mb-4">
-                <div>
-                   <h3 className="text-2xl font-black text-slate-800 flex items-center gap-3">
-                      <BookOpen className="w-6 h-6 text-indigo-500" />
-                      Extracted Text — Interactive Sheet
-                   </h3>
-                   <p className="text-slate-500 text-sm mt-1 font-medium">
-                      Click any <span className="bg-yellow-100 border-b-2 border-yellow-400 px-1 rounded text-slate-800 font-bold">yellow sentence</span> for detailed UPSC analysis 
-                      &nbsp;·&nbsp; Click any <span className="text-sky-600 font-bold bg-sky-50 px-1 rounded underline">blue word</span> for dictionary meaning
-                   </p>
-                </div>
-                <button 
-                   onClick={() => {
-                      setParsedData(null);
-                      setSelectedFile(null);
-                      setFilePreview(null);
-                      setPageRangeInput("");
-                      setShowSuccess(false);
-                   }}
-                   className="text-xs font-bold text-rose-500 hover:text-rose-600 bg-rose-50 px-4 py-2 rounded-xl border border-rose-100 transition-colors flex-shrink-0"
-                >
-                   Reset
-                </button>
-             </div>
+            {/* Sheet Header */}
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-2xl font-black text-slate-800 flex items-center gap-3">
+                  <BookOpen className="w-6 h-6 text-indigo-500" />
+                  Extracted Text — Interactive Sheet
+                </h3>
+                <p className="text-slate-500 text-sm mt-1 font-medium">
+                  Click any <span className="bg-yellow-100 border-b-2 border-yellow-400 px-1 rounded text-slate-800 font-bold">yellow sentence</span> for detailed UPSC analysis
+                  &nbsp;·&nbsp; Click any <span className="text-sky-600 font-bold bg-sky-50 px-1 rounded underline">blue word</span> for dictionary meaning
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setParsedData(null);
+                  setSelectedFile(null);
+                  setFilePreview(null);
+                  setPageRangeInput("");
+                  setShowSuccess(false);
+                }}
+                className="text-xs font-bold text-rose-500 hover:text-rose-600 bg-rose-50 px-4 py-2 rounded-xl border border-rose-100 transition-colors flex-shrink-0"
+              >
+                Reset
+              </button>
+            </div>
 
-             {/* Newspaper Broadsheet Sheet Canvas — Matching Image 1 */}
-             <PdfHighlightCanvas
-                extractedText={parsedData.extracted_text || parsedData.plain_text || ""}
-                documentTitle={parsedData.document_title || "How can States use disaster funds for heatwaves?"}
-                sentences={parsedData.sentences}
-                dictionary={parsedData.dictionary}
-                yellowHighlights={parsedData.yellow_highlights}
-                blueHighlights={parsedData.blue_highlights}
-                onSentenceClick={(sentObj) => {
-                   setActiveSentence(sentObj);
-                   setIsSentenceModalOpen(true);
-                   setActiveSubTab("DEPTH");
-                }}
-                onWordClick={(wordObj) => {
-                   setActiveWord(wordObj);
-                   setIsWordModalOpen(true);
-                }}
-             />
+            {/* Newspaper Broadsheet Sheet Canvas — Matching Image 1 */}
+            <PdfHighlightCanvas
+              extractedText={parsedData.extracted_text || parsedData.plain_text || ""}
+              documentTitle={parsedData.document_title || "How can States use disaster funds for heatwaves?"}
+              sentences={parsedData.sentences}
+              dictionary={parsedData.dictionary}
+              yellowHighlights={parsedData.yellow_highlights}
+              blueHighlights={parsedData.blue_highlights}
+              onSentenceClick={(sentObj) => {
+                setActiveSentence(sentObj);
+                setIsSentenceModalOpen(true);
+                setActiveSubTab("DEPTH");
+              }}
+              onWordClick={(wordObj) => {
+                setActiveWord(wordObj);
+                setIsWordModalOpen(true);
+              }}
+            />
           </div>
         )}
 
         {/* Dynamic Firebase Ledger Subsystem */}
         <section className="pt-8 border-t border-slate-200">
-           <h3 className="text-xl font-black text-slate-800 flex items-center gap-2 mb-6">
-              <History className="w-6 h-6 text-indigo-500" />
-              Historical Synthesis Cache
-           </h3>
-           
-           {history.length === 0 ? (
-              <div className="bg-slate-100 rounded-3xl p-12 text-center text-slate-500 font-medium flex flex-col items-center gap-4">
-                 <History className="w-12 h-12 text-slate-300" />
-                 <p>No historical {displaySubject} models mapped in your Firebase ledger yet.</p>
-              </div>
-           ) : (
-               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {history
-                     .filter(item => {
-                        const text = (item.sentenceExtracted || "").toLowerCase();
-                        const sentences = item.payload?.sentences || [];
-                        return !text.includes("does not contain") && 
-                               !text.includes("failed") && 
-                               !text.includes("fallback") &&
-                               !text.includes("error") &&
-                               sentences.length > 0;
-                     })
-                     .slice(0, 4)
-                     .map((item, idx) => (
-                     <div key={item.id} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:shadow-lg transition-all flex flex-col group cursor-pointer hover:border-indigo-300" onClick={() => openHistoryItem(item.payload)}>
-                        <div className="flex items-center justify-between mb-4">
-                          <span className="text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 px-2 py-1 rounded">
-                             {item.createdAt ? new Date(item.createdAt.toDate()).toLocaleDateString() : 'Just Now'}
-                          </span>
-                          {item.matchFound ? (
-                             <span className="text-emerald-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Database className="w-3 h-3"/>Library Match</span>
-                          ) : (
-                             <span className="text-fuchsia-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Wand2 className="w-3 h-3"/>Deep AI Synthesis</span>
-                          )}
-                       </div>
-                       
-                       <h4 className="text-sm font-black text-slate-800 mb-2 italic line-clamp-2 leading-relaxed">
-                          "{(item.sentenceExtracted || 'Uploaded Payload').replace(/[*#_`]/g, '')}"
-                       </h4>
-                       
-                       {item.payload?.sentences ? (
-                          <div className="flex flex-col gap-3 mb-6">
-                             <p className="text-xs text-slate-500 line-clamp-2 leading-snug font-medium">
-                                {(item.payload.extracted_text || "Document content extracted and processed successfully by the Deep AI Engine.").replace(/[*#_`]/g, '').substring(0, 180)}
-                             </p>
-                             
-                             <div className="flex items-center gap-2">
-                                <span className="bg-yellow-100 text-yellow-800 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
-                                   <Target className="w-3 h-3" />
-                                   {item.payload.yellow_highlights?.length || 0} Key Insights
-                                </span>
-                                <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
-                                   <BookOpen className="w-3 h-3" />
-                                   {item.payload.dictionary?.length || 0} Dictionary Terms
-                                </span>
-                             </div>
-                          </div>
-                       ) : (
-                          <div className="mb-6"></div>
-                       )}
-                       
-                       <div className="mt-auto pt-4 border-t border-slate-50">
-                          <span className="text-xs font-bold text-indigo-600 group-hover:text-indigo-500 flex items-center gap-1">
-                             Re-Launch {item.payload?.sentences ? "Interactive View" : "Drawer"} &rarr;
-                          </span>
-                       </div>
+          <h3 className="text-xl font-black text-slate-800 flex items-center gap-2 mb-6">
+            <History className="w-6 h-6 text-indigo-500" />
+            Historical Synthesis Cache
+          </h3>
+
+          {history.length === 0 ? (
+            <div className="bg-slate-100 rounded-3xl p-12 text-center text-slate-500 font-medium flex flex-col items-center gap-4">
+              <History className="w-12 h-12 text-slate-300" />
+              <p>No historical {displaySubject} models mapped in your Firebase ledger yet.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {history
+                .filter(item => {
+                  const text = (item.sentenceExtracted || "").toLowerCase();
+                  const sentences = item.payload?.sentences || [];
+                  return !text.includes("does not contain") &&
+                    !text.includes("failed") &&
+                    !text.includes("fallback") &&
+                    !text.includes("error") &&
+                    sentences.length > 0;
+                })
+                .slice(0, 4)
+                .map((item, idx) => (
+                  <div key={item.id} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm hover:shadow-lg transition-all flex flex-col group cursor-pointer hover:border-indigo-300" onClick={() => openHistoryItem(item.payload)}>
+                    <div className="flex items-center justify-between mb-4">
+                      <span className="text-[10px] font-black uppercase tracking-widest bg-slate-100 text-slate-500 px-2 py-1 rounded">
+                        {item.createdAt ? new Date(item.createdAt.toDate()).toLocaleDateString() : 'Just Now'}
+                      </span>
+                      {item.matchFound ? (
+                        <span className="text-emerald-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Database className="w-3 h-3" />Library Match</span>
+                      ) : (
+                        <span className="text-fuchsia-500 text-[10px] font-black uppercase tracking-widest flex items-center gap-1"><Wand2 className="w-3 h-3" />Deep AI Synthesis</span>
+                      )}
                     </div>
-                 ))}
-              </div>
-           )}
+
+                    <h4 className="text-sm font-black text-slate-800 mb-2 italic line-clamp-2 leading-relaxed">
+                      "{(item.sentenceExtracted || 'Uploaded Payload').replace(/[*#_`]/g, '')}"
+                    </h4>
+
+                    {item.payload?.sentences ? (
+                      <div className="flex flex-col gap-3 mb-6">
+                        <p className="text-xs text-slate-500 line-clamp-2 leading-snug font-medium">
+                          {(item.payload.extracted_text || "Document content extracted and processed successfully by the Deep AI Engine.").replace(/[*#_`]/g, '').substring(0, 180)}
+                        </p>
+
+                        <div className="flex items-center gap-2">
+                          <span className="bg-yellow-100 text-yellow-800 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
+                            <Target className="w-3 h-3" />
+                            {item.payload.yellow_highlights?.length || 0} Key Insights
+                          </span>
+                          <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1 shadow-sm">
+                            <BookOpen className="w-3 h-3" />
+                            {item.payload.dictionary?.length || 0} Dictionary Terms
+                          </span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="mb-6"></div>
+                    )}
+
+                    <div className="mt-auto pt-4 border-t border-slate-50">
+                      <span className="text-xs font-bold text-indigo-600 group-hover:text-indigo-500 flex items-center gap-1">
+                        Re-Launch {item.payload?.sentences ? "Interactive View" : "Drawer"} &rarr;
+                      </span>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
         </section>
       </div>
 
-      <XrayDrawer 
-        isOpen={isDrawerOpen} 
-        onClose={() => setIsDrawerOpen(false)} 
-        targetSentence="Historical X-Ray Verification Matrix" 
+      <XrayDrawer
+        isOpen={isDrawerOpen}
+        onClose={() => setIsDrawerOpen(false)}
+        targetSentence="Historical X-Ray Verification Matrix"
         externalData={parsedData}
         subject={subject}
       />
@@ -897,41 +897,41 @@ function InteractiveMCQCard({
       {isPageModalOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4" onClick={() => setIsPageModalOpen(false)}>
           <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
-             <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
-             <h3 className="text-2xl font-black text-slate-800 mb-2 flex items-center gap-2">
-                <FileText className="w-6 h-6 text-indigo-600" />
-                Specify Pages Target
-             </h3>
-             <p className="text-slate-500 text-sm mb-6 font-medium">
-                Enter the exact page numbers you want to extract and analyze with X-Ray. (Leave blank to process the whole document)
-             </p>
-             <input 
-                type="text" 
-                value={pageRangeInput}
-                onChange={(e) => setPageRangeInput(e.target.value)}
-                placeholder="e.g. 5-7, 10, or leave empty" 
-                className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium text-slate-700 placeholder-slate-400 mb-6 bg-slate-50"
-             />
-             <div className="flex gap-4">
-                <button 
-                   onClick={() => {
-                      setIsPageModalOpen(false);
-                      setSelectedFile(null);
-                   }}
-                   className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all"
-                >
-                   Cancel
-                </button>
-                <button 
-                   onClick={() => {
-                      setIsPageModalOpen(false);
-                      triggerCrewAIEngine();
-                   }}
-                   className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-indigo-200"
-                >
-                   Proceed
-                </button>
-             </div>
+            <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
+            <h3 className="text-2xl font-black text-slate-800 mb-2 flex items-center gap-2">
+              <FileText className="w-6 h-6 text-indigo-600" />
+              Specify Pages Target
+            </h3>
+            <p className="text-slate-500 text-sm mb-6 font-medium">
+              Enter the exact page numbers you want to extract and analyze with X-Ray. (Leave blank to process the whole document)
+            </p>
+            <input
+              type="text"
+              value={pageRangeInput}
+              onChange={(e) => setPageRangeInput(e.target.value)}
+              placeholder="e.g. 5-7, 10, or leave empty"
+              className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium text-slate-700 placeholder-slate-400 mb-6 bg-slate-50"
+            />
+            <div className="flex gap-4">
+              <button
+                onClick={() => {
+                  setIsPageModalOpen(false);
+                  setSelectedFile(null);
+                }}
+                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold rounded-xl transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setIsPageModalOpen(false);
+                  triggerCrewAIEngine();
+                }}
+                className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-indigo-200"
+              >
+                Proceed
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -946,108 +946,107 @@ function InteractiveMCQCard({
             className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 relative animate-in fade-in zoom-in duration-200"
             onClick={e => e.stopPropagation()}
           >
-             {/* Modal Header */}
-             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 rounded-t-3xl relative overflow-hidden flex-shrink-0">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
-                <div>
-                   <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
-                      UPSC Sentence X-Ray
-                   </h3>
-                   <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">Master Mentor Synthesis</p>
-                </div>
-                <button 
-                   onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); }}
-                   className="p-2 bg-white rounded-full hover:bg-rose-50 hover:text-rose-500 transition-colors shadow-sm border border-slate-100 z-10"
-                >
-                   <X className="w-5 h-5 text-slate-600" />
-                </button>
-             </div>
+            {/* Modal Header */}
+            <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 rounded-t-3xl relative overflow-hidden flex-shrink-0">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
+              <div>
+                <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+                  UPSC Sentence X-Ray
+                </h3>
+                <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">Master Mentor Synthesis</p>
+              </div>
+              <button
+                onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); }}
+                className="p-2 bg-white rounded-full hover:bg-rose-50 hover:text-rose-500 transition-colors shadow-sm border border-slate-100 z-10"
+              >
+                <X className="w-5 h-5 text-slate-600" />
+              </button>
+            </div>
 
-             {/* Sentence Quote Block */}
-             <div className="px-6 py-4 bg-indigo-900 text-white flex-shrink-0">
-                <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-1 block">Selected Sentence</span>
-                <p className="text-indigo-50 font-serif leading-relaxed italic text-sm md:text-base">
-                   &quot;{activeSentence.text}&quot;
-                </p>
-             </div>
+            {/* Sentence Quote Block */}
+            <div className="px-6 py-4 bg-indigo-900 text-white flex-shrink-0">
+              <span className="text-[10px] font-black tracking-widest text-indigo-300 uppercase mb-1 block">Selected Sentence</span>
+              <p className="text-indigo-50 font-serif leading-relaxed italic text-sm md:text-base">
+                &quot;{activeSentence.text}&quot;
+              </p>
+            </div>
 
-             {/* Tab Navigation */}
-             <div className="flex px-4 pt-3 gap-1 border-b border-slate-100 overflow-x-auto flex-shrink-0 bg-white">
-                {([
-                  { key: "DEPTH", icon: <Network className="w-3.5 h-3.5"/>, label: "Context Depth" },
-                  { key: "HISTORY", icon: getHistoryTabConfig().icon, label: getHistoryTabConfig().label },
-                  { key: "PRELIMS", icon: <Target className="w-3.5 h-3.5"/>, label: "Prelims MCQs" },
-                  { key: "CURRENT", icon: <Bot className="w-3.5 h-3.5"/>, label: "Current Affairs" },
-                  { key: "REFERENCES", icon: <FileText className="w-3.5 h-3.5"/>, label: "References" },
-                ] as const).map(tab => (
-                  <button
-                    key={tab.key}
-                    onClick={() => setActiveSubTab(tab.key)}
-                    className={`pb-2.5 px-3 font-bold text-xs tracking-wide transition-colors relative whitespace-nowrap flex items-center gap-1.5 rounded-t-lg ${
-                      activeSubTab === tab.key
-                        ? "text-indigo-600 bg-indigo-50"
-                        : "text-slate-400 hover:text-slate-600"
+            {/* Tab Navigation */}
+            <div className="flex px-4 pt-3 gap-1 border-b border-slate-100 overflow-x-auto flex-shrink-0 bg-white">
+              {([
+                { key: "DEPTH", icon: <Network className="w-3.5 h-3.5" />, label: "Context Depth" },
+                { key: "HISTORY", icon: getHistoryTabConfig().icon, label: getHistoryTabConfig().label },
+                { key: "PRELIMS", icon: <Target className="w-3.5 h-3.5" />, label: "Prelims MCQs" },
+                { key: "CURRENT", icon: <Bot className="w-3.5 h-3.5" />, label: "Current Affairs" },
+                { key: "REFERENCES", icon: <FileText className="w-3.5 h-3.5" />, label: "References" },
+              ] as const).map(tab => (
+                <button
+                  key={tab.key}
+                  onClick={() => setActiveSubTab(tab.key)}
+                  className={`pb-2.5 px-3 font-bold text-xs tracking-wide transition-colors relative whitespace-nowrap flex items-center gap-1.5 rounded-t-lg ${activeSubTab === tab.key
+                      ? "text-indigo-600 bg-indigo-50"
+                      : "text-slate-400 hover:text-slate-600"
                     }`}
-                  >
-                    {tab.icon}{tab.label}
-                    {activeSubTab === tab.key && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-indigo-600 rounded-t-full" />}
-                  </button>
-                ))}
-             </div>
-             {(() => {
-                const p = activeSentence?.payload || activeSentence || {};
-                const deepText = p.deep_dive || p.context_depth || parsedData?.deep_dive;
-                const historyText = p.history || parsedData?.history;
-                const prelimsText = p.prelims_practice || parsedData?.prelims_practice;
-                const currentText = p.current_affairs || parsedData?.current_affairs;
-                const refText = p.references || parsedData?.references;
+                >
+                  {tab.icon}{tab.label}
+                  {activeSubTab === tab.key && <div className="absolute bottom-0 left-0 w-full h-[2px] bg-indigo-600 rounded-t-full" />}
+                </button>
+              ))}
+            </div>
+            {(() => {
+              const p = activeSentence?.payload || activeSentence || {};
+              const deepText = p.deep_dive || p.context_depth || parsedData?.deep_dive;
+              const historyText = p.history || parsedData?.history;
+              const prelimsText = p.prelims_practice || parsedData?.prelims_practice;
+              const currentText = p.current_affairs || parsedData?.current_affairs;
+              const refText = p.references || parsedData?.references;
 
-                return (
-                  <div className="flex-1 overflow-y-auto p-6 min-h-[200px] bg-white rounded-b-3xl">
-                     {activeSubTab === "DEPTH" && (
-                        <div className="animate-in fade-in duration-200">
-                           <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                             <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
-                           </h4>
-                           {renderReadableText(deepText)}
-                        </div>
-                     )}
-                     {activeSubTab === "HISTORY" && (
-                        <div className="animate-in fade-in duration-200">
-                           <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                             {getHistoryTabConfig().icon} {getHistoryHeaderLabel()}
-                           </h4>
-                           {renderReadableText(historyText)}
-                        </div>
-                     )}
-                     {activeSubTab === "PRELIMS" && (
-                        <div className="animate-in fade-in duration-200">
-                           <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
-                             <Target className="w-3.5 h-3.5" /> Expected Prelims MCQ (1 Question)
-                           </h4>
-                           <InteractiveMCQList rawInput={prelimsText} />
-                        </div>
-                     )}
-                     {activeSubTab === "CURRENT" && (
-                        <div className="animate-in fade-in duration-200">
-                           <h4 className="text-xs font-black text-sky-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                             <Bot className="w-3.5 h-3.5" /> Recent Current Affairs &amp; Daily CA Matches
-                           </h4>
-                           {renderReadableText(currentText)}
-                        </div>
-                     )}
-                     {activeSubTab === "REFERENCES" && (
-                        <div className="animate-in fade-in duration-200">
-                           <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                             <FileText className="w-3.5 h-3.5" /> References &amp; External Materials
-                           </h4>
-                           {renderReadableText(refText)}
-                        </div>
-                     )}
-                  </div>
-                );
-             })()}
+              return (
+                <div className="flex-1 overflow-y-auto p-6 min-h-[200px] bg-white rounded-b-3xl">
+                  {activeSubTab === "DEPTH" && (
+                    <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
+                      </h4>
+                      {renderReadableText(deepText)}
+                    </div>
+                  )}
+                  {activeSubTab === "HISTORY" && (
+                    <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        {getHistoryTabConfig().icon} {getHistoryHeaderLabel()}
+                      </h4>
+                      {renderReadableText(historyText)}
+                    </div>
+                  )}
+                  {activeSubTab === "PRELIMS" && (
+                    <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
+                        <Target className="w-3.5 h-3.5" /> Expected Prelims MCQ (1 Question)
+                      </h4>
+                      <InteractiveMCQList rawInput={prelimsText} />
+                    </div>
+                  )}
+                  {activeSubTab === "CURRENT" && (
+                    <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-sky-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <Bot className="w-3.5 h-3.5" /> Recent Current Affairs &amp; Daily CA Matches
+                      </h4>
+                      {renderReadableText(currentText)}
+                    </div>
+                  )}
+                  {activeSubTab === "REFERENCES" && (
+                    <div className="animate-in fade-in duration-200">
+                      <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-3 flex items-center gap-2">
+                        <FileText className="w-3.5 h-3.5" /> References &amp; External Materials
+                      </h4>
+                      {renderReadableText(refText)}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1059,37 +1058,37 @@ function InteractiveMCQCard({
           onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
         >
           <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
-             <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
-             
-             <div className="flex items-center justify-between border-b pb-3 mb-4">
-                <h4 className="text-xl font-black text-slate-800 flex items-center gap-2">
-                   <Bot className="w-5 h-5 text-sky-500" />
-                   UPSC Dictionary
-                </h4>
-                <button 
-                   onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
-                   className="p-1.5 hover:bg-slate-100 rounded-full transition-colors"
-                >
-                   <X className="w-4 h-4 text-slate-500" />
-                </button>
-             </div>
+            <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
-             <div className="space-y-3">
-                <span className="text-xs font-black tracking-widest text-sky-600 uppercase">Term</span>
-                <h5 className="text-2xl font-bold text-slate-900 leading-tight">{activeWord.word}</h5>
-                
-                <span className="text-xs font-black tracking-widest text-slate-400 uppercase pt-2 block">Definition &amp; Meaning</span>
-                <p className="text-slate-700 leading-relaxed font-medium text-sm bg-slate-50 p-4 rounded-xl border border-slate-100">
-                   {activeWord.meaning}
-                </p>
-             </div>
-
-             <button 
+            <div className="flex items-center justify-between border-b pb-3 mb-4">
+              <h4 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                <Bot className="w-5 h-5 text-sky-500" />
+                UPSC Dictionary
+              </h4>
+              <button
                 onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
-                className="mt-6 w-full py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-sky-200"
-             >
-                Close Definition
-             </button>
+                className="p-1.5 hover:bg-slate-100 rounded-full transition-colors"
+              >
+                <X className="w-4 h-4 text-slate-500" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <span className="text-xs font-black tracking-widest text-sky-600 uppercase">Term</span>
+              <h5 className="text-2xl font-bold text-slate-900 leading-tight">{activeWord.word}</h5>
+
+              <span className="text-xs font-black tracking-widest text-slate-400 uppercase pt-2 block">Definition &amp; Meaning</span>
+              <p className="text-slate-700 leading-relaxed font-medium text-sm bg-slate-50 p-4 rounded-xl border border-slate-100">
+                {activeWord.meaning}
+              </p>
+            </div>
+
+            <button
+              onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
+              className="mt-6 w-full py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-sky-200"
+            >
+              Close Definition
+            </button>
           </div>
         </div>
       )}
