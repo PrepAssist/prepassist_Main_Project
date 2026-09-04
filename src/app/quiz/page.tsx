@@ -10,7 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { doc, onSnapshot, getDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { extractQuizAPI } from "@/lib/api";
+import { extractQuizAPI, extractQuizChunkedAPI } from "@/lib/api";
 import { cacheManager } from "@/lib/cacheManager";
 import { extractUPSCKeywords, syncKeywordsToFirestore, recordUserKeywordAttendance } from "@/lib/keywords";
 
@@ -64,6 +64,7 @@ export default function InteractiveQuizEngine() {
   const [userId, setUserId] = useState<string | null>(null);
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [simulatedProgress, setSimulatedProgress] = useState(0);
+  const [extractionStatus, setExtractionStatus] = useState<string>("Analyzing document...");
 
   useEffect(() => {
      if (typeof window !== "undefined") {
@@ -224,34 +225,67 @@ export default function InteractiveQuizEngine() {
         const fileCacheKey = `pdf_quiz_web_extract_${file.name}_${file.size}_${selectedLanguage}`;
         let results = await cacheManager.get<any[]>(fileCacheKey);
 
-        if (!results || !results.length) {
+        // Strict 100-Question Enforcement: if cache has > 100, slice; if < 100, discard stale cache and fetch from server
+        if (results && results.length > 100) {
+          results = results.slice(0, 100);
+        }
+        if (!results || results.length !== 100) {
+          results = null;
           const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(7)}`;
-          setSimulatedProgress(0);
+          
+          let targetPct = 10;
+          let maxAllowedPct = 18; // Bracket ceiling: never jumps ahead of real chunks
+          setSimulatedProgress(10);
+          setExtractionStatus("Analyzing document...");
 
-          const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
-             if (docSnap.exists()) {
-                const data = docSnap.data();
-                if (data.progress !== undefined) setSimulatedProgress(data.progress);
-             }
-          });
+          // Real-progress ticker: animates smoothly to targetPct, strictly never creeps above maxAllowedPct
+          const progressInterval = setInterval(() => {
+            setSimulatedProgress((prev) => {
+              if (prev < targetPct) {
+                return Math.min(targetPct, prev + 1.2);
+              }
+              // Ultra-gentle micro-creep only within verified chunk bracket (capped at maxAllowedPct)
+              if (prev < maxAllowedPct) {
+                return prev + 0.05;
+              }
+              return prev;
+            });
+          }, 200);
 
           let response;
           try {
-             response = await extractQuizAPI(file, selectedLanguage, jobId);
+             response = await extractQuizChunkedAPI(
+                file, 
+                selectedLanguage, 
+                jobId, 
+                (pct, status) => {
+                   targetPct = pct;
+                   // Ceiling strictly bound to actual chunk progress: NEVER reaches 95% until finished!
+                   maxAllowedPct = pct >= 100 ? 100 : Math.min(90, pct + 2);
+                   setExtractionStatus(status);
+                   setSimulatedProgress((prev) => Math.max(prev, pct));
+                },
+                controller.signal
+             );
           } finally {
-             unsubscribe();
+             clearInterval(progressInterval);
           }
 
-          results = response.results;
-          if (results && results.length > 0) {
+          setSimulatedProgress(100);
+          setExtractionStatus("Exam ready!");
+
+          results = (response?.results || []).slice(0, 100);
+          if (results && results.length === 100) {
             await cacheManager.set(fileCacheKey, results, 7 * 24 * 60 * 60 * 1000);
           }
         } else {
           setSimulatedProgress(100);
+          setExtractionStatus("Exam ready!");
         }
 
         if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
         
+        results = results.slice(0, 100);
         setQuestions(results);
        setCurrentIndex(0);
        setCorrectCount(0);
@@ -451,7 +485,7 @@ export default function InteractiveQuizEngine() {
                     <>
                       <UploadCloud className="w-16 h-16 text-slate-300 mb-6 group-hover:text-indigo-400 transition-colors" />
                       <span className="font-black text-xl text-slate-700">Drag & Drop PDF Routine</span>
-                      <span className="text-sm font-medium text-slate-400 mt-2">Supports any number of questions (up to 100+).</span>
+                      <span className="text-sm font-medium text-slate-400 mt-2">Converts test series into an exact 100-question UPSC exam session.</span>
                     </>
                   )}
                 </label>
@@ -461,13 +495,13 @@ export default function InteractiveQuizEngine() {
                     disabled={!file}
                     className={`w-full mt-6 py-6 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 shadow-xl ${file ? 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-500/20 text-slate-900 cursor-pointer' : 'bg-slate-200 text-slate-400 shadow-none cursor-not-allowed opacity-70'}`}
                   >
-                    Generate Interactive Exam
+                    <BrainCircuit className="w-6 h-6" /> Extract Exact 100-Question Exam
                   </button>
                 
                 {hasSavedSession && (
                   <button 
                     onClick={handleResumeSession} 
-                    className="w-full mt-4 py-6 bg-emerald-500/10 border-2 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 shadow-xl shadow-emerald-500/10"
+                    className="w-full mt-4 py-4 rounded-xl border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/10 font-bold text-sm transition-colors flex justify-center items-center gap-2"
                   >
                     <Activity className="w-6 h-6" /> Resume Active Session
                   </button>
@@ -496,16 +530,23 @@ export default function InteractiveQuizEngine() {
                 <div className="absolute inset-0 bg-indigo-500 blur-2xl opacity-20 rounded-full animate-pulse"></div>
                 <Loader2 className="w-16 h-16 text-indigo-400 animate-spin relative z-10" />
               </div>
-              <h3 className="text-2xl font-black text-slate-800">Deep Decoding Exam Buffer...</h3>
-              <p className="text-slate-400 font-bold uppercase tracking-widest text-xs mt-4 mb-10">Simultaneously solving up to 100 UPSC logic pathways.</p>
+              <h3 className="text-2xl font-black text-slate-800">Compiling UPSC Mock Exam...</h3>
+              <p className="text-indigo-600 font-bold uppercase tracking-wider text-xs mt-3 mb-2 animate-pulse">
+                {extractionStatus}
+              </p>
+              <p className="text-slate-400 font-medium text-xs mb-8">
+                Formulating full-length test series with verified UPSC Prelims standards.
+              </p>
               
-              <div className="w-full max-w-md bg-slate-200 rounded-full h-2 mb-2 overflow-hidden shadow-inner">
+              <div className="w-full max-w-md bg-slate-200 rounded-full h-2.5 mb-2 overflow-hidden shadow-inner">
                 <div 
-                   className="bg-indigo-500 h-2 rounded-full transition-all duration-500 ease-out" 
-                   style={{ width: `${simulatedProgress}%` }}
+                   className="bg-indigo-500 h-2.5 rounded-full transition-all duration-300 ease-out shadow-[0_0_12px_rgba(99,102,241,0.5)]" 
+                   style={{ width: `${Math.max(5, Math.min(100, Math.round(simulatedProgress)))}%` }}
                 ></div>
               </div>
-              <p className="text-indigo-500 font-black mb-10 text-lg">{Math.round(simulatedProgress)}%</p>
+              <p className="text-indigo-600 font-black mb-10 text-lg">
+                {Math.max(5, Math.min(100, Math.round(simulatedProgress)))}%
+              </p>
               
               <AnimatePresence mode="wait">
                  <motion.div 
@@ -514,9 +555,9 @@ export default function InteractiveQuizEngine() {
                     animate={{opacity: 1, y: 0}} 
                     exit={{opacity: 0, y: -10}}
                     transition={{duration: 0.5}}
-                    className="max-w-md bg-slate-100 border border-slate-300 p-6 rounded-2xl shadow-inner text-sm md:text-base font-medium text-indigo-200"
+                    className="max-w-md bg-slate-100 border border-slate-200 p-6 rounded-2xl shadow-inner text-sm md:text-base font-medium text-slate-700"
                  >
-                    <Activity className="w-5 h-5 text-indigo-400 mb-3 mx-auto" />
+                    <Activity className="w-5 h-5 text-indigo-500 mb-3 mx-auto" />
                     {UPSC_TIPS[tipIndex]}
                  </motion.div>
               </AnimatePresence>
@@ -581,11 +622,11 @@ export default function InteractiveQuizEngine() {
 
                       if (isRevealed) {
                          if (isCorrectAnswer) {
-                            boxStyle = "bg-green-500/10 border-green-500 text-green-300 shadow-[0_0_20px_rgba(34,197,94,0.15)]";
-                            icon = <CheckCircle2 className="w-5 h-5 text-green-400" />;
+                            boxStyle = "bg-green-50 border-green-500 text-green-800 shadow-[0_0_20px_rgba(34,197,94,0.15)] font-semibold";
+                            icon = <CheckCircle2 className="w-5 h-5 text-green-600" />;
                          } else if (isSelected && !isCorrectAnswer) {
-                            boxStyle = "bg-rose-500/5 border-rose-500/50 text-rose-300";
-                            icon = <XCircle className="w-5 h-5 text-rose-400" />;
+                            boxStyle = "bg-rose-50 border-rose-400 text-rose-800 font-semibold";
+                            icon = <XCircle className="w-5 h-5 text-rose-600" />;
                          } else {
                             boxStyle = "bg-slate-50 border-slate-200 text-slate-400 opacity-50"; 
                          }
@@ -655,7 +696,7 @@ export default function InteractiveQuizEngine() {
                   <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} className="mt-8 flex justify-end">
                      <button 
                        onClick={handeNextQuestion}
-                       className="px-8 py-5 bg-indigo-500 hover:bg-indigo-600 rounded-2xl font-black text-lg transition-colors flex items-center gap-3 shadow-xl shadow-indigo-500/20"
+                       className="px-8 py-5 bg-indigo-500 hover:bg-indigo-600 text-slate-900 rounded-2xl font-black text-lg transition-colors flex items-center gap-3 shadow-xl shadow-indigo-500/20"
                      >
                        {currentIndex === questions.length - 1 ? "Submit Exam Matrix" : "Queue Next Question"} <ChevronRight className="w-5 h-5" />
                      </button>
