@@ -78,6 +78,11 @@ export async function POST(req: Request) {
               isStaged: noteData.isStaged === true
             }
         });
+
+        // Pace requests by 250ms to prevent triggering Google's burst concurrency limit
+        if (i < processableChunks.length - 1) {
+            await new Promise(resolve => setTimeout(resolve, 250));
+        }
     }
 
     const index = pinecone.index('cloud-vault');

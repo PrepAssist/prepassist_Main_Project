@@ -217,12 +217,13 @@ export async function extractQuizChunkedAPI(
 
     const totalSections = Math.max(1, initData?.totalSections || 5);
     const resolvedJobId = initData?.jobId || actualJobId;
-    const sectionBuckets: any[][] = new Array(totalSections).fill(null).map(() => []);
+    let collectedQuestions: any[] = [];
 
     onProgress?.(18, "Synthesizing UPSC questions & analytical solutions...");
 
     // PHASE 2: Heavy Parallel Processing (Dispatch all sections concurrently!)
     let completedSectionsCount = 0;
+    const sectionSlots: any[][] = new Array(totalSections).fill(null).map(() => []);
     const sectionTasks = [];
 
     for (let i = 0; i < totalSections; i++) {
@@ -247,8 +248,8 @@ export async function extractQuizChunkedAPI(
                 if (secRes.ok) {
                     const secData = await secRes.json();
                     const qs = Array.isArray(secData.questions) ? secData.questions : [];
+                    sectionSlots[sectionIndex] = qs;
                     completedSectionsCount++;
-                    sectionBuckets[sectionIndex] = qs;
                     const progressStep = Math.min(88, 18 + Math.round((completedSectionsCount / totalSections) * 70));
                     onProgress?.(
                         progressStep,
@@ -282,13 +283,14 @@ export async function extractQuizChunkedAPI(
 
     await Promise.all(sectionTasks);
 
-    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-
-    // Reassemble strictly in chronological section order (Section 0 -> Section 1 -> Section 2 -> ...)
-    const collectedQuestions: any[] = [];
+    // Assemble strictly in chronological section order (Section 0, Section 1, Section 2, Section 3, Section 4)
     for (let i = 0; i < totalSections; i++) {
-        collectedQuestions.push(...(sectionBuckets[i] || []));
+        if (Array.isArray(sectionSlots[i]) && sectionSlots[i].length > 0) {
+            collectedQuestions.push(...sectionSlots[i]);
+        }
     }
+
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
 
     // PHASE 3: Finalize & Compile Exactly 100 Questions
     onProgress?.(90, "Verifying syllabus coverage & calibrating answer keys...");

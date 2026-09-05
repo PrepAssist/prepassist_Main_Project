@@ -9,8 +9,9 @@ import { saveCloudNote, uploadNoteStorage, CORE_SUBJECTS, OPTIONAL_SUBJECTS, fet
 import { fetchUserProfile } from "@/lib/credits";
 import Link from "next/link";
 import { doc, onSnapshot } from "firebase/firestore";
-import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
 import { db } from "@/lib/firebase";
+import { getApiUrl } from "@/lib/api";
+import { sanitizeXrayMarkdown } from "@/lib/normalize-content";
 
 export default function RawNotesPage() {
   const [userId, setUserId] = useState<string>("");
@@ -234,68 +235,71 @@ export default function RawNotesPage() {
                  body: JSON.stringify({ base64Image })
               });
               const ocrData = await ocrRes.json();
-              extractedText = ocrRes.ok ? ocrData.text : "AI Vision Extraction failed. Check API connectivity.";
+              extractedText = ocrRes.ok && ocrData.text 
+                 ? sanitizeXrayMarkdown(ocrData.text) 
+                 : "AI Vision Extraction failed. Check API connectivity.";
            } catch (ocrErr) {
               console.error("Vision AI Error:", ocrErr);
               extractedText = "Vision Extraction Matrix Failed: Local bytes preserved.";
            }
         } else if (activeFile.name.toLowerCase().endsWith('.docx')) {
-            setFeedingStatus("Pushing Document to AI Processing Engine...");
+            setFeedingStatus("Initializing Structural Analysis...");
             const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-            const storage = getStorage();
-            const storageRef = ref(storage, `extract-docx/${userId}/${jobId}.docx`);
+            const formData = new FormData();
+            formData.append("document", activeFile);
+            formData.append("job_id", jobId);
+            formData.append("note_id", "");
             
-            const uploadTask = uploadBytesResumable(storageRef, activeFile);
-            await new Promise((resolve, reject) => {
-               uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
-            });
+            const apiUrl = getApiUrl("");
+            fetch(`${apiUrl}/api/extract/advanced/docx`, {
+                method: "POST",
+                body: formData,
+            }).catch(err => console.error("Background DOCX extraction failed:", err));
 
-            setFeedingStatus("Executing Cloud Word NLP Vectors...");
-            try {
-               extractedText = await new Promise<string>((resolve, reject) => {
-                  const unsubscribe = onSnapshot(doc(db, 'docx_jobs', jobId), (docSnap) => {
-                     if (docSnap.exists()) {
-                        const jobData = docSnap.data();
-                        if (jobData.status === 'COMPLETE') {
-                           unsubscribe();
-                           resolve(jobData.text);
-                        } else if (jobData.status === 'FAILED') {
-                           unsubscribe();
-                           reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
-                        }
+            extractedText = await new Promise<string>((resolve, reject) => {
+               const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+                  if (docSnap.exists()) {
+                     const jobData = docSnap.data();
+                     if (jobData.status) setFeedingStatus(jobData.status);
+                     if (jobData.state === "Completed") {
+                        unsubscribe();
+                        resolve(sanitizeXrayMarkdown(jobData.extracted_text || ""));
+                     } else if (jobData.state === "Failed") {
+                        unsubscribe();
+                        reject(new Error(jobData.status || "Extraction failed in processing engine"));
                      }
-                  });
+                  }
                });
-            } catch (err) {
-               console.error(err);
-               extractedText = "AI Extraction Offline: Local Byte payload deployed safely.";
-            }
+            });
         } else {
-           setFeedingStatus("Pushing Document to AI Processing Engine...");
-           const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
-           const storage = getStorage();
-           const storageRef = ref(storage, `extract-single/${userId}/${jobId}.pdf`);
-           
-           const uploadTask = uploadBytesResumable(storageRef, activeFile);
-           await new Promise((resolve, reject) => {
-              uploadTask.on('state_changed', null, error => reject(error), () => resolve(true));
-           });
+            setFeedingStatus("Initializing Structural Analysis...");
+            const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+            const formData = new FormData();
+            formData.append("pdf", activeFile);
+            formData.append("job_id", jobId);
+            formData.append("note_id", "");
+            
+            const apiUrl = getApiUrl("");
+            fetch(`${apiUrl}/api/extract/advanced/pdf`, {
+                method: "POST",
+                body: formData,
+            }).catch(err => console.error("Background PDF extraction failed:", err));
 
-           setFeedingStatus("Executing Cloud PDF Vectors (This might take a minute)...");
-           extractedText = await new Promise<string>((resolve, reject) => {
-              const unsubscribe = onSnapshot(doc(db, 'pdf_jobs', jobId), (docSnap) => {
-                 if (docSnap.exists()) {
-                    const jobData = docSnap.data();
-                    if (jobData.status === 'COMPLETE') {
-                       unsubscribe();
-                       resolve(jobData.text);
-                    } else if (jobData.status === 'FAILED') {
-                       unsubscribe();
-                       reject(new Error(jobData.error || "Extraction failed in Cloud Function"));
-                    }
-                 }
-              });
-           });
+            extractedText = await new Promise<string>((resolve, reject) => {
+               const unsubscribe = onSnapshot(doc(db, "extraction_jobs", jobId), (docSnap) => {
+                  if (docSnap.exists()) {
+                     const jobData = docSnap.data();
+                     if (jobData.status) setFeedingStatus(jobData.status);
+                     if (jobData.state === "Completed") {
+                        unsubscribe();
+                        resolve(sanitizeXrayMarkdown(jobData.extracted_text || ""));
+                     } else if (jobData.state === "Failed") {
+                        unsubscribe();
+                        reject(new Error(jobData.status || "Extraction failed in processing engine"));
+                     }
+                  }
+               });
+            });
         }
 
         setFeedingStatus("Pushing Bytes to Vault Storage...");

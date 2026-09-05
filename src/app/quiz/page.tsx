@@ -31,9 +31,15 @@ const UPSC_TIPS = [
   "Strategy Tip: Linking static concepts with dynamic current affairs is the key to mastering GS Papers.",
   "Did you know? The UPSC syllabus strictly emphasizes 'Governance' and 'Social Justice' in GS-II.",
   "Exam Hack: In Prelims, practice the '3-Sweep Method'—attempt 100% known MCQs first.",
-  "Consistency is absolute: Reading the newspaper daily is non-negotiable for an IAS aspirant.",
   "Analytical Insight: Focus strictly on the logic behind incorrect options, not just finding the right one."
 ];
+
+export function stripQuestionPrefix(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/^(?:Question\s*(?:#|\d+|no\.?)*[:.\s-]*|Q\.?\s*\d+[:.\s-]*|\d+[:.)-]\s*)+/i, "")
+    .trim();
+}
 
 export default function InteractiveQuizEngine() {
   const router = useRouter();
@@ -127,7 +133,11 @@ export default function InteractiveQuizEngine() {
         const saved = localStorage.getItem("prepAssistActiveQuiz");
         if (saved) {
            const data = JSON.parse(saved);
-           setQuestions(data.questions);
+           const sanitized = (data.questions || []).map((q: any) => ({
+              ...q,
+              questionText: stripQuestionPrefix(q.questionText || "")
+           }));
+           setQuestions(sanitized);
            setCurrentIndex(data.currentIndex);
            setCorrectCount(data.correctCount);
            setWrongCount(data.wrongCount);
@@ -285,16 +295,9 @@ export default function InteractiveQuizEngine() {
 
         if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
         
-        const cleanQuestionText = (text: string) => {
-          return (text || "")
-            .replace(/^(?:Question|Que\.?|Q\.?)\s*#?\d+[\s.:)-]+\s*/i, "")
-            .replace(/^\d+[\s.:)-]+\s*/, "")
-            .trim();
-        };
-
         results = results.slice(0, 100).map((q: any) => ({
           ...q,
-          questionText: cleanQuestionText(q.questionText)
+          questionText: stripQuestionPrefix(q.questionText || "")
         }));
         setQuestions(results);
        setCurrentIndex(0);
@@ -618,7 +621,7 @@ export default function InteractiveQuizEngine() {
 
                 <h2 className="text-lg md:text-xl font-bold text-slate-800 leading-relaxed mb-8 whitespace-pre-wrap">
                    <span className="font-black text-indigo-400 mr-2 text-xl md:text-2xl">Q{currentIndex + 1}.</span> 
-                   {(questions[currentIndex].questionText || "").replace(/^(?:Question|Que\.?|Q\.?)\s*#?\d+[\s.:)-]+\s*/i, "").replace(/^\d+[\s.:)-]+\s*/, "").trim()}
+                   {stripQuestionPrefix(questions[currentIndex].questionText)}
                 </h2>
 
                 <div className="space-y-3 relative z-10">
