@@ -15,8 +15,7 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
     if (apiKey) {
       try {
         const taskText = `Represent this UPSC academic sentence for retrieval: ${text}`;
-        // Use gemini-embedding-2 which natively supports 3072 outputDimensionality on v1beta
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent?key=${apiKey}`, {
+        const makeRequest = () => fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-2:embedContent?key=${apiKey}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -25,6 +24,15 @@ export async function generateUPSCIdentity(text: string): Promise<number[]> {
             outputDimensionality: 3072
           })
         });
+
+        let response = await makeRequest();
+        let retries = 0;
+        while (response.status === 429 && retries < 2) {
+          retries++;
+          // Progressive backoff to clear any Google gateway burst threshold
+          await new Promise(r => setTimeout(r, retries * 800));
+          response = await makeRequest();
+        }
 
         if (response.ok) {
           const data = await response.json();
