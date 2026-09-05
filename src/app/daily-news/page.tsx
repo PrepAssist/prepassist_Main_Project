@@ -4,12 +4,14 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Calendar as CalendarIcon, FileText, ChevronRight, Hash, X, ChevronLeft, Loader2, BookOpen, LayoutGrid, List } from "lucide-react";
 import { fetchAffairsByDate, fetchRecentCurrentAffairs, CurrentAffair } from "@/lib/currentAffairs";
+import { sanitizeXrayMarkdown } from "@/lib/normalize-content";
 
 
 // Formatter to securely inject bold headings, lists, and structural readability 
 const StructuralContentElement = ({ content }: { content: string }) => {
    if (!content) return null;
-   const lines = content.split('\n');
+   const cleanContent = sanitizeXrayMarkdown(content);
+   const lines = cleanContent.split('\n');
 
    return (
       <div className="w-full space-y-3">
@@ -240,7 +242,7 @@ export default function DailyNewsUserPanel() {
 
                               {viewMode === "grid" && (
                                  <div className="text-[15px] text-slate-500 mb-6 line-clamp-3 leading-relaxed">
-                                    {article.content?.replace(/(\*\*|#)/g, '') || "No content summary available."}
+                                    {sanitizeXrayMarkdown(article.content || "")?.replace(/(\*\*|#)/g, '') || "No content summary available."}
                                  </div>
                               )}
                            </div>

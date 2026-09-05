@@ -1,5 +1,6 @@
 import { db } from "./firebase";
 import { collection, addDoc, getDocs, query, where, orderBy, limit, deleteDoc, doc, serverTimestamp, writeBatch } from "firebase/firestore";
+import { sanitizeXrayMarkdown } from "./normalize-content";
 
 export interface CurrentAffair {
   id?: string;
@@ -14,11 +15,12 @@ export interface CurrentAffair {
 export const addCurrentAffair = async (affair: Omit<CurrentAffair, 'id' | 'createdAt'>) => {
   try {
     const formattedTags = (affair.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+    const cleanContent = sanitizeXrayMarkdown(affair.content || "");
     
     const docRef = await addDoc(collection(db, "current_affairs"), {
       title: affair.title,
       source: affair.source,
-      content: affair.content,
+      content: cleanContent,
       tags: formattedTags,
       publishDate: affair.publishDate,
       createdAt: serverTimestamp()
@@ -29,7 +31,7 @@ export const addCurrentAffair = async (affair: Omit<CurrentAffair, 'id' | 'creat
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ 
-        affairs: [{ id: docRef.id, ...affair }]
+        affairs: [{ id: docRef.id, ...affair, content: cleanContent }]
       })
     }).catch(err => console.error("Failed to sync to Pinecone:", err));
 
@@ -47,15 +49,16 @@ export const bulkAddCurrentAffairs = async (affairs: Omit<CurrentAffair, 'id' | 
     
     affairs.forEach(affair => {
         const docRef = doc(collection(db, "current_affairs"));
+        const cleanContent = sanitizeXrayMarkdown(affair.content || "");
         batch.set(docRef, {
             title: affair.title || "Untitled UPSC Extraction",
-            content: affair.content || "",
+            content: cleanContent,
             source: affair.source || "Unknown Publication",
             tags: (affair.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean),
             publishDate: affair.publishDate,
             createdAt: serverTimestamp()
         });
-        generatedAffairs.push({ id: docRef.id, ...affair });
+        generatedAffairs.push({ id: docRef.id, ...affair, content: cleanContent });
     });
 
     await batch.commit();
@@ -83,10 +86,14 @@ export const fetchRecentCurrentAffairs = async (maxResults: number = 10) => {
     );
     const snap = await getDocs(q);
     
-    return snap.docs.map(d => ({
-       id: d.id,
-       ...d.data()
-    })) as CurrentAffair[];
+    return snap.docs.map(d => {
+       const data = d.data();
+       return {
+          id: d.id,
+          ...data,
+          content: sanitizeXrayMarkdown(data.content || "")
+       };
+    }) as CurrentAffair[];
   } catch (error) {
     console.error("Error fetching Current Affairs:", error);
     return [];
@@ -104,10 +111,14 @@ export const fetchAffairsByDate = async (dateStr: string): Promise<CurrentAffair
     );
     const snap = await getDocs(q);
 
-    let results = snap.docs.map(d => ({
-       id: d.id,
-       ...d.data()
-    })) as CurrentAffair[];
+    let results = snap.docs.map(d => {
+       const data = d.data();
+       return {
+          id: d.id,
+          ...data,
+          content: sanitizeXrayMarkdown(data.content || "")
+       };
+    }) as CurrentAffair[];
 
     // Fallback query: If no results found, try DD/MM/YYYY format (common in legacy data)
     if (results.length === 0 && dateStr.includes('-')) {
@@ -120,10 +131,14 @@ export const fetchAffairsByDate = async (dateStr: string): Promise<CurrentAffair
           where("publishDate", "==", fallbackDate)
        );
        const snapFallback = await getDocs(qFallback);
-       results = snapFallback.docs.map(d => ({
-          id: d.id,
-          ...d.data()
-       })) as CurrentAffair[];
+       results = snapFallback.docs.map(d => {
+          const data = d.data();
+          return {
+             id: d.id,
+             ...data,
+             content: sanitizeXrayMarkdown(data.content || "")
+          };
+       }) as CurrentAffair[];
     }
 
     console.log(`[browser] Query complete. Found ${results.length} articles.`);

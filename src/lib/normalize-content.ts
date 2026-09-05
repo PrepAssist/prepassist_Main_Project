@@ -200,9 +200,69 @@ export function cleanPythonDictOrJsonToMarkdown(raw: string): string {
   return raw;
 }
 
+export function cleanHtmlTagsToMarkdown(text: string): string {
+  if (!text || typeof text !== 'string') return '';
+
+  let res = text;
+
+  // 1. Decode common HTML entities first
+  res = res
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ');
+
+  // 2. Convert headings to markdown
+  res = res.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, '\n# $1\n');
+  res = res.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '\n## $1\n');
+  res = res.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, '\n### $1\n');
+  res = res.replace(/<h4[^>]*>([\s\S]*?)<\/h4>/gi, '\n#### $1\n');
+
+  // 3. Convert blockquotes and hr
+  res = res.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, '\n> $1\n');
+  res = res.replace(/<hr\s*\/?>/gi, '\n---\n');
+
+  // 4. Convert list items with bold headers: <li><b>Title</b>: text</li> or <li><strong>Title</strong>: text</li>
+  res = res.replace(/<li>\s*<(?:b|strong)>([\s\S]*?)<\/(?:b|strong)>\s*:?\s*/gi, '\n* **$1**: ');
+
+  // 5. Convert pre-numbered <li> items e.g. <li>1. Item</li>
+  res = res.replace(/<li>\s*(\d+[.)]\s*)/gi, '\n$1');
+
+  // 6. Convert general <li> items to markdown bullet points
+  res = res.replace(/<li>\s*/gi, '\n* ');
+  res = res.replace(/<\/li>\s*/gi, '\n');
+
+  // 7. Convert bold tags to markdown
+  res = res.replace(/<(?:b|strong)>([\s\S]*?)<\/(?:b|strong)>/gi, '**$1**');
+
+  // 8. Convert italic tags to markdown
+  res = res.replace(/<(?:i|em)>([\s\S]*?)<\/(?:i|em)>/gi, '*$1*');
+
+  // 9. Convert paragraph tags to double newlines
+  res = res.replace(/<\/p>/gi, '\n\n');
+  res = res.replace(/<p[^>]*>/gi, '');
+  res = res.replace(/<br\s*\/?>/gi, '\n');
+
+  // 10. Remove structural container tags (div, ul, ol, span, section, article, etc.)
+  res = res.replace(/<\/?(?:div|ul|ol|span|section|article)[^>]*>/gi, '\n');
+
+  // 11. Strip any remaining rogue HTML tags
+  res = res.replace(/<[^>]+>/g, '');
+
+  // 12. Clean up extra whitespace and empty lines
+  res = res.replace(/[ \t]+/g, ' ');
+  res = res.replace(/\n[ \t]+/g, '\n');
+  res = res.replace(/\n{3,}/g, '\n\n');
+
+  return res.trim();
+}
+
 /**
  * sanitizeXrayMarkdown — X-Ray reading engine standard cleaner
- * Cleans OCR hyphenations, prevents accidental code blocks from leading indentation,
+ * Cleans OCR hyphenations, converts rogue HTML tags to Markdown, prevents accidental code blocks from leading indentation,
  * cleans OCR stuttering/hallucinations, and ensures broadsheet paragraph flow.
  */
 export function sanitizeXrayMarkdown(content: string): string {
@@ -212,6 +272,9 @@ export function sanitizeXrayMarkdown(content: string): string {
 
   // 1. Unescape literal \n, \t, \r sequences from double-escaped JSON/storage
   md = md.replace(/\\n/g, '\n').replace(/\\t/g, '  ').replace(/\\r/g, '');
+
+  // 1b. Clean HTML tags (<li>, <b>, <ul>, <div>, etc.) into clean Markdown
+  md = cleanHtmlTagsToMarkdown(md);
 
   // 2. Fix hyphenated line breaks from OCR/column layouts (e.g. "offi-\ncer" -> "officer")
   md = md.replace(/([a-zA-Z])-\s*\n\s*([a-zA-Z])/g, '$1$2');

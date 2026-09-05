@@ -11,6 +11,7 @@ import { getApiUrl } from "@/lib/api";
 import { getExtractorApiUrl } from "@/lib/extractor-url";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { sanitizeXrayMarkdown } from '@/lib/normalize-content';
 
 export default function CurrentAffairsAdmin() {
    const [mounted, setMounted] = useState(false);
@@ -229,7 +230,7 @@ export default function CurrentAffairsAdmin() {
       try {
          await addCurrentAffair({
             title,
-            content,
+            content: sanitizeXrayMarkdown(content),
             source: source || "Internal Editor",
             tags: tags.split(",").map(t => t.trim()).filter(Boolean),
             publishDate
@@ -305,7 +306,10 @@ export default function CurrentAffairsAdmin() {
          }
 
          const data = await res.json();
-         const results = data.results || [];
+         const results = (data.results || []).map((r: any) => ({
+            ...r,
+            content: sanitizeXrayMarkdown(r.content || "")
+         }));
          setExtractedAffairs(results);
       } catch (e: any) {
          console.error("Extraction error:", e);
@@ -321,6 +325,7 @@ export default function CurrentAffairsAdmin() {
       try {
          const enrichedAffairs = extractedAffairs.map(affair => ({
             ...affair,
+            content: sanitizeXrayMarkdown(affair.content || ""),
             publishDate: bulkPublishDate,
             source: bulkProvider
          }));
@@ -740,7 +745,7 @@ export default function CurrentAffairsAdmin() {
                                         strong: ({node, ...props}) => <strong className="font-bold text-white" {...props} />,
                                      }}
                                   >
-                                     {affair.content ? affair.content.replace(/\\n/g, '\n') : ""}
+                                     {affair.content ? sanitizeXrayMarkdown(affair.content) : ""}
                                   </ReactMarkdown>
                                </div>
                            </div>
@@ -783,7 +788,7 @@ export default function CurrentAffairsAdmin() {
                                        strong: ({node, ...props}) => <strong className="font-bold text-white" {...props} />,
                                     }}
                                  >
-                                    {affair.content ? affair.content.replace(/\\n/g, '\n') : ""}
+                                    {affair.content ? sanitizeXrayMarkdown(affair.content) : ""}
                                  </ReactMarkdown>
                               </div>
                               <div className="flex items-center justify-between pt-4 border-t border-white/5">
