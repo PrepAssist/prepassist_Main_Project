@@ -92,26 +92,87 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     return "Historical Background & Static Linkages";
   };
 
-  // Load Real-time Firebase Extraction History with SWR Cache
-  useEffect(() => {
-    let unsub = () => { };
-    const loadHistory = async () => {
+  // Real-time Active X-Ray Session Sync Helper
+  const syncActiveSession = async (payload: any) => {
+    try {
       const user = await getCurrentUser();
       if (user) {
+        const activeRef = doc(db, "users", user.uid, "xray_active_session", displaySubject.toLowerCase());
+        await setDoc(activeRef, {
+          subject: displaySubject,
+          documentTitle: payload?.document_title || "Document Analysis",
+          payload: payload,
+          updatedAt: serverTimestamp(),
+          updatedBy: "web"
+        });
+      }
+    } catch (err) {
+      console.warn("Active session sync error:", err);
+    }
+  };
+
+  // Load Real-time Firebase Extraction History & Active Session Sync
+  useEffect(() => {
+    let unsubHistory = () => { };
+    let unsubActive = () => { };
+
+    const loadHistoryAndSession = async () => {
+      const user = await getCurrentUser();
+      if (user) {
+        // 1. History SWR Cache
         cacheManager.get<any[]>(`xray_history_${user.uid}_${displaySubject}`).then(cached => {
           if (cached && cached.length > 0) setHistory(cached);
         });
+
+        // 2. Real-time History Listener
         const q = query(collection(db, "users", user.uid, "xray_history"), orderBy("createdAt", "desc"));
-        unsub = onSnapshot(q, (snap) => {
+        unsubHistory = onSnapshot(q, (snap) => {
           const docs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           const filtered = docs.filter((d: any) => d.subject === displaySubject);
           setHistory(filtered);
           cacheManager.set(`xray_history_${user.uid}_${displaySubject}`, filtered);
         });
+
+        // 3. Real-time Active Session Sync across Web & Mobile
+        const activeDocRef = doc(db, "users", user.uid, "xray_active_session", displaySubject.toLowerCase());
+        unsubActive = onSnapshot(activeDocRef, (docSnap) => {
+          if (docSnap.exists()) {
+            const data = docSnap.data();
+            if (data && data.payload) {
+              setParsedData(data.payload);
+              setShowSuccess(true);
+              if (data.payload.activeSentence !== undefined) {
+                setActiveSentence(data.payload.activeSentence);
+                setIsSentenceModalOpen(!!data.payload.activeSentence);
+                if (data.payload.activeSubTab) {
+                  const tab = data.payload.activeSubTab === "STATIC" ? "HISTORY" : data.payload.activeSubTab;
+                  setActiveSubTab(tab);
+                }
+              }
+              if (data.payload.activeWord !== undefined) {
+                setActiveWord(data.payload.activeWord);
+                setIsWordModalOpen(!!data.payload.activeWord);
+              }
+            } else if (data && data.payload === null) {
+              setParsedData(null);
+              setSelectedFile(null);
+              setFilePreview(null);
+              setShowSuccess(false);
+              setActiveSentence(null);
+              setIsSentenceModalOpen(false);
+              setActiveWord(null);
+              setIsWordModalOpen(false);
+            }
+          }
+        });
       }
     };
-    loadHistory();
-    return () => unsub();
+
+    loadHistoryAndSession();
+    return () => {
+      unsubHistory();
+      unsubActive();
+    };
   }, [displaySubject]);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -222,6 +283,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       if (data) {
         setParsedData(data);
         cacheManager.set(fileCacheKey, data, 7 * 24 * 60 * 60 * 1000);
+        syncActiveSession(data);
 
         // Save to Firebase History
         try {
@@ -258,6 +320,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
   const openHistoryItem = (itemPayload: any) => {
     setParsedData(itemPayload);
+    syncActiveSession(itemPayload);
     if (itemPayload && !itemPayload.sentences) {
       setIsDrawerOpen(true);
     }
@@ -782,6 +845,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                   setFilePreview(null);
                   setPageRangeInput("");
                   setShowSuccess(false);
+                  syncActiveSession(null);
                 }}
                 className="text-xs font-bold text-rose-500 hover:text-rose-600 bg-rose-50 px-4 py-2 rounded-xl border border-rose-100 transition-colors flex-shrink-0"
               >
@@ -801,10 +865,21 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 setActiveSentence(sentObj);
                 setIsSentenceModalOpen(true);
                 setActiveSubTab("DEPTH");
+                syncActiveSession({
+                  ...parsedData,
+                  activeSentence: sentObj,
+                  activeSubTab: "DEPTH",
+                  activeWord: null,
+                });
               }}
               onWordClick={(wordObj) => {
                 setActiveWord(wordObj);
                 setIsWordModalOpen(true);
+                syncActiveSession({
+                  ...parsedData,
+                  activeWord: wordObj,
+                  activeSentence: null,
+                });
               }}
             />
           </div>
@@ -940,7 +1015,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       {isSentenceModalOpen && activeSentence && (
         <div
           className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-[200] flex items-center justify-center p-4"
-          onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); }}
+          onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); if (parsedData) syncActiveSession({ ...parsedData, activeSentence: null }); }}
         >
           <div
             className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 relative animate-in fade-in zoom-in duration-200"
@@ -957,7 +1032,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">Master Mentor Synthesis</p>
               </div>
               <button
-                onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); }}
+                onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); if (parsedData) syncActiveSession({ ...parsedData, activeSentence: null }); }}
                 className="p-2 bg-white rounded-full hover:bg-rose-50 hover:text-rose-500 transition-colors shadow-sm border border-slate-100 z-10"
               >
                 <X className="w-5 h-5 text-slate-600" />
@@ -983,7 +1058,16 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
               ] as const).map(tab => (
                 <button
                   key={tab.key}
-                  onClick={() => setActiveSubTab(tab.key)}
+                  onClick={() => {
+                    setActiveSubTab(tab.key);
+                    if (parsedData && activeSentence) {
+                      syncActiveSession({
+                        ...parsedData,
+                        activeSentence,
+                        activeSubTab: tab.key === "HISTORY" ? "STATIC" : tab.key
+                      });
+                    }
+                  }}
                   className={`pb-2.5 px-3 font-bold text-xs tracking-wide transition-colors relative whitespace-nowrap flex items-center gap-1.5 rounded-t-lg ${activeSubTab === tab.key
                       ? "text-indigo-600 bg-indigo-50"
                       : "text-slate-400 hover:text-slate-600"
@@ -1055,9 +1139,9 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       {isWordModalOpen && activeWord && (
         <div
           className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[250] flex items-center justify-center p-4"
-          onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
+          onClick={() => { setIsWordModalOpen(false); setActiveWord(null); if (parsedData) syncActiveSession({ ...parsedData, activeWord: null }); }}
         >
-          <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
+          <div className="bg-white rounded-3xl p-8 max-w-md w-full shadow-2xl border border-slate-100 relative overflow-hidden animate-in fade-in zoom-in duration-200" onClick={e => e.stopPropagation()}>
             <div className="absolute top-0 right-0 w-32 h-32 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
             <div className="flex items-center justify-between border-b pb-3 mb-4">
@@ -1066,7 +1150,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 UPSC Dictionary
               </h4>
               <button
-                onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
+                onClick={() => { setIsWordModalOpen(false); setActiveWord(null); if (parsedData) syncActiveSession({ ...parsedData, activeWord: null }); }}
                 className="p-1.5 hover:bg-slate-100 rounded-full transition-colors"
               >
                 <X className="w-4 h-4 text-slate-500" />
@@ -1084,7 +1168,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
             </div>
 
             <button
-              onClick={() => { setIsWordModalOpen(false); setActiveWord(null); }}
+              onClick={() => { setIsWordModalOpen(false); setActiveWord(null); if (parsedData) syncActiveSession({ ...parsedData, activeWord: null }); }}
               className="mt-6 w-full py-3 bg-sky-600 hover:bg-sky-700 text-white font-bold rounded-xl transition-all shadow-lg shadow-sky-200"
             >
               Close Definition

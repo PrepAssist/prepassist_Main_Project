@@ -31,7 +31,9 @@ export const PdfHighlightCanvas: React.FC<PdfHighlightCanvasProps> = ({
     "finance commission": "A constitutional body formed under Article 280 to recommend revenue distribution formulas and grants-in-aid allocations between Central and State governments.",
     "sdrf": "State Disaster Response Fund established under Section 48(1)(a) of the DM Act 2005 for immediate disaster response and relief.",
     "sdmf": "State Disaster Mitigation Fund established under Section 48(1)(c) of the DM Act 2005 for financing long-term structural disaster risk reduction projects.",
-    "constitution": "The supreme constitutional law of India establishing state structures, executive powers, and statutory governance principles."
+    "constitution": "The supreme constitutional law of India establishing state structures, executive powers, and statutory governance principles.",
+    "rule of law": "The legal principle that law should govern a nation, as opposed to arbitrary government decisions (A.V. Dicey).",
+    "bicameralism": "A legislative system comprising two separate assemblies, chambers, or houses (e.g. Lok Sabha and Rajya Sabha in India)."
   };
 
   const dictionaryMap = useMemo(() => {
@@ -53,7 +55,8 @@ export const PdfHighlightCanvas: React.FC<PdfHighlightCanvasProps> = ({
       "article 280", "finance commission", "ministry of home affairs",
       "lok sabha", "rajya sabha", "sdrf", "sdmf", "state disaster response fund",
       "state disaster mitigation fund", "national disaster management authority",
-      "constitution", "disaster management act", "sixteenth finance commission"
+      "constitution", "disaster management act", "sixteenth finance commission",
+      "rule of law", "bicameralism"
     ];
 
     const stopWords = new Set(["india", "about", "author", "other", "former", "private", "limited", "printed", "edition", "rights", "reserved", "published", "http", "telegram", "targetgovtjobs"]);
