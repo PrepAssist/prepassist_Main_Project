@@ -70,15 +70,5 @@
     "tsx": "^4.21.0",
     "typescript": "^5",
     "webpack": "^5.109.2"
-  },
-  "allowScripts": {
-    "@firebase/util": true,
-    "@google/genai": true,
-    "esbuild": true,
-    "protobufjs": true,
-    "fsevents": true,
-    "puppeteer": true,
-    "re2": true,
-    "sharp": true
   }
 }
