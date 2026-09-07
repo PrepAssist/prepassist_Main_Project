@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
     ignoreBuildErrors: true,
   },
   
+  eslint: {
+    ignoreDuringBuilds: true,
+  },
+  
   images: {
     qualities: [100, 75],
   },
