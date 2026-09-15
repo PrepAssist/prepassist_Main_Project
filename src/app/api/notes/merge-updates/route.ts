@@ -4,6 +4,9 @@ import { cleanPythonDictOrJsonToMarkdown } from "@/lib/normalize-content";
 import { getNotesMergePrompt } from "@/lib/constants/prompts";
 import { getExtractorApiUrl } from "@/lib/extractor-url";
 
+export const maxDuration = 120;
+export const dynamic = "force-dynamic";
+
 export async function POST(req: Request) {
   try {
     const { existingContent, updates } = await req.json();
@@ -19,11 +22,16 @@ export async function POST(req: Request) {
       const headers: Record<string, string> = { "Content-Type": "application/json" };
       if (authHeader) headers["Authorization"] = authHeader;
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 50000);
+
       const backendResponse = await fetch(`${apiUrl}/api/notes/merge-updates`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ existingContent, updates })
+        body: JSON.stringify({ existingContent, updates }),
+        signal: controller.signal
       });
+      clearTimeout(timeoutId);
 
       if (backendResponse.ok) {
         const data = await backendResponse.json();

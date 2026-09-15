@@ -262,7 +262,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       // Use NEXT_PUBLIC_API_URL to construct the direct Python API URL.
       // Fallback to localhost if not set (for local dev without .env).
-      const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+      const baseUrl = "https://prepassist-extractor-848376794933.asia-south1.run.app";
       const directUrl = `${baseUrl.replace(/\/+$/, '')}/xray/process-file`;
 
       const res = await fetch(directUrl, {
@@ -442,7 +442,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
         {/* Options List */}
         {options.length > 0 && (
           <div className="px-6 py-4 bg-white grid grid-cols-1 gap-2.5">
-            {options.map((opt, oi) => {
+            {[...(options || [])].sort((a, b) => (a.letter || "").localeCompare(b.letter || "")).map((opt, oi) => {
               const isSelected = selectedOption === opt.letter;
               const isCorrect = correctLetter && opt.letter === correctLetter;
 
@@ -467,12 +467,12 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                   key={oi}
                   type="button"
                   onClick={() => handleSelectOption(opt.letter)}
-                  className={`w-full text-left flex gap-3 items-start border rounded-xl px-4 py-3 transition-all duration-150 cursor-pointer ${btnStyle}`}
+                  className={`w-full text-left justify-start flex gap-3 items-start border rounded-xl px-4 py-3 transition-all duration-150 cursor-pointer ${btnStyle}`}
                 >
                   <span className={`text-xs font-black w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${badgeStyle}`}>
                     {opt.letter}
                   </span>
-                  <span className="text-sm md:text-[14.5px] leading-relaxed font-medium pt-0.5">
+                  <span className="text-sm md:text-[14.5px] leading-relaxed font-medium pt-0.5 text-left flex-1">
                     {parseInline(opt.text)}
                   </span>
                 </button>
@@ -597,6 +597,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 });
               }
             });
+            options.sort((a, b) => a.letter.localeCompare(b.letter));
           }
 
           return (
@@ -633,7 +634,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     return t;
   };
 
-  // Render any text content — supports **bold**, *italic*, bullet/numbered lists, headers
+  // Render any text content — supports **bold**, *italic*, bullet/numbered lists, headers, blockquotes
   const renderReadableText = (text: any) => {
     if (!text) return <p className="text-slate-400 italic">No information available.</p>;
 
@@ -658,43 +659,53 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     }
 
     return (
-      <div className="space-y-2">
+      <div className="space-y-3">
         {lines.map((line, i) => {
           const trimmed = line.trim();
-          if (!trimmed) return <div key={i} className="h-1" />;
+          if (!trimmed) return <div key={i} className="h-1.5" />;
 
           // Heading: ### or ## or #
           if (/^#{1,3}\s/.test(trimmed)) {
             return (
-              <p key={i} className="font-black text-slate-800 text-sm uppercase tracking-widest mt-4 mb-1 border-b border-slate-100 pb-1">
+              <p key={i} className="font-black text-slate-900 text-sm md:text-[15px] uppercase tracking-wider mt-4 mb-1.5 border-b border-indigo-100 pb-1 flex items-center gap-2">
+                <span className="w-1.5 h-3.5 bg-indigo-600 rounded-full inline-block"></span>
                 {trimmed.replace(/^#+\s/, '')}
               </p>
             );
           }
 
-          // Bullet point
-          if (/^[-•*]\s/.test(trimmed)) {
+          // Blockquote: > ...
+          if (/^>\s*/.test(trimmed)) {
             return (
-              <div key={i} className="flex gap-2.5 items-start">
-                <span className="text-indigo-400 mt-1.5 text-[8px] flex-shrink-0">◆</span>
-                <p className="text-slate-700 leading-relaxed text-sm">{parseInline(trimmed.replace(/^[-•*]\s/, ''))}</p>
+              <div key={i} className="bg-indigo-50/60 border-l-4 border-indigo-500 px-4 py-2.5 rounded-r-xl my-2 text-slate-700 italic text-sm leading-relaxed">
+                {parseInline(trimmed.replace(/^>\s*/, ''))}
               </div>
             );
           }
 
-          // Numbered list
+          // Bullet point: -, *, •, or ◆
+          if (/^[-*•◆]\s/.test(trimmed)) {
+            return (
+              <div key={i} className="flex gap-2.5 items-start pl-1">
+                <span className="text-indigo-500 mt-1 text-[10px] flex-shrink-0">◆</span>
+                <p className="text-slate-700 leading-relaxed text-sm font-medium">{parseInline(trimmed.replace(/^[-*•◆]\s/, ''))}</p>
+              </div>
+            );
+          }
+
+          // Numbered list: 1., 2), etc.
           if (/^\d+[.):]\s/.test(trimmed)) {
             const num = trimmed.match(/^(\d+)/)?.[1];
             return (
-              <div key={i} className="flex gap-2.5 items-start">
-                <span className="text-white bg-indigo-500 font-black text-[10px] w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5">{num}</span>
-                <p className="text-slate-700 leading-relaxed text-sm">{parseInline(trimmed.replace(/^\d+[.):] ?/, ''))}</p>
+              <div key={i} className="flex gap-2.5 items-start pl-1">
+                <span className="text-white bg-indigo-600 font-black text-[10px] w-4 h-4 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs">{num}</span>
+                <p className="text-slate-700 leading-relaxed text-sm font-medium">{parseInline(trimmed.replace(/^\d+[.):] ?/, ''))}</p>
               </div>
             );
           }
 
           // Plain paragraph with inline markdown
-          return <p key={i} className="text-slate-700 leading-relaxed text-sm">{parseInline(trimmed)}</p>;
+          return <p key={i} className="text-slate-700 leading-relaxed text-sm font-normal">{parseInline(trimmed)}</p>;
         })}
       </div>
     );
@@ -1024,12 +1035,19 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
             {/* Modal Header */}
             <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50 rounded-t-3xl relative overflow-hidden flex-shrink-0">
               <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none"></div>
-              <div>
-                <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
-                  UPSC Sentence X-Ray
-                </h3>
-                <p className="text-xs font-bold text-slate-400 mt-1 uppercase tracking-widest">Master Mentor Synthesis</p>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-pulse"></span>
+                  <h3 className="text-xl font-black text-slate-900 tracking-tight">
+                    UPSC Sentence X-Ray
+                  </h3>
+                  {parsedData?.document_title && (
+                    <span className="bg-indigo-100/90 text-indigo-700 text-[11px] font-bold px-2.5 py-0.5 rounded-lg border border-indigo-200 max-w-[220px] md:max-w-[320px] truncate shadow-xs" title={parsedData.document_title}>
+                      📄 {parsedData.document_title}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Master Mentor Synthesis &amp; Static Linkages</p>
               </div>
               <button
                 onClick={() => { setIsSentenceModalOpen(false); setActiveSentence(null); if (parsedData) syncActiveSession({ ...parsedData, activeSentence: null }); }}
@@ -1089,42 +1107,72 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
               return (
                 <div className="flex-1 overflow-y-auto p-6 min-h-[200px] bg-white rounded-b-3xl">
                   {activeSubTab === "DEPTH" && (
-                    <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
-                      </h4>
+                    <div className="animate-in fade-in duration-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-indigo-100">
+                        <h4 className="text-xs font-black text-indigo-700 uppercase tracking-widest flex items-center gap-2">
+                          <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
+                        </h4>
+                        <span className="bg-indigo-100 text-indigo-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-indigo-200">
+                          Cross-Source Deep Synthesis (Blogs + Static)
+                        </span>
+                      </div>
                       {renderReadableText(deepText)}
                     </div>
                   )}
                   {activeSubTab === "HISTORY" && (
-                    <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        {getHistoryTabConfig().icon} {getHistoryHeaderLabel()}
-                      </h4>
+                    <div className="animate-in fade-in duration-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-100">
+                        <h4 className="text-xs font-black text-amber-700 uppercase tracking-widest flex items-center gap-2">
+                          {getHistoryTabConfig().icon} {getHistoryHeaderLabel()}
+                        </h4>
+                        <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-amber-200">
+                          Static Foundations &amp; Authorities
+                        </span>
+                      </div>
                       {renderReadableText(historyText)}
                     </div>
                   )}
                   {activeSubTab === "PRELIMS" && (
-                    <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest mb-4 flex items-center gap-2">
-                        <Target className="w-3.5 h-3.5" /> Expected Prelims MCQ (1 Question)
-                      </h4>
+                    <div className="animate-in fade-in duration-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-amber-100">
+                        <h4 className="text-xs font-black text-amber-800 uppercase tracking-widest flex items-center gap-2">
+                          <Target className="w-3.5 h-3.5" /> Expected Prelims MCQ (1 Question)
+                        </h4>
+                        <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-amber-200">
+                          Statement-Based Active Recall
+                        </span>
+                      </div>
                       <InteractiveMCQList rawInput={prelimsText} />
                     </div>
                   )}
                   {activeSubTab === "CURRENT" && (
-                    <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-sky-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        <Bot className="w-3.5 h-3.5" /> Recent Current Affairs &amp; Daily CA Matches
-                      </h4>
+                    <div className="animate-in fade-in duration-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-sky-100">
+                        <h4 className="text-xs font-black text-sky-700 uppercase tracking-widest flex items-center gap-2">
+                          <Bot className="w-3.5 h-3.5" /> Recent Current Affairs &amp; Daily CA Matches
+                        </h4>
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                          <span className="bg-sky-100 text-sky-700 px-2.5 py-0.5 rounded-full border border-sky-200">
+                            📰 Daily News &amp; PIB
+                          </span>
+                          <span className="bg-indigo-100 text-indigo-700 px-2.5 py-0.5 rounded-full border border-indigo-200">
+                            ✍️ Editorial Blogs
+                          </span>
+                        </div>
+                      </div>
                       {renderReadableText(currentText)}
                     </div>
                   )}
                   {activeSubTab === "REFERENCES" && (
-                    <div className="animate-in fade-in duration-200">
-                      <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest mb-3 flex items-center gap-2">
-                        <FileText className="w-3.5 h-3.5" /> References &amp; External Materials
-                      </h4>
+                    <div className="animate-in fade-in duration-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-emerald-100">
+                        <h4 className="text-xs font-black text-emerald-700 uppercase tracking-widest flex items-center gap-2">
+                          <FileText className="w-3.5 h-3.5" /> References &amp; External Materials
+                        </h4>
+                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-emerald-200">
+                          Authoritative Citations &amp; Reports
+                        </span>
+                      </div>
                       {renderReadableText(refText)}
                     </div>
                   )}

@@ -81,7 +81,7 @@ export function SingleMCQCard({
           {/* Options List */}
           {options.length > 0 ? (
             <div className="px-6 py-4 bg-white grid grid-cols-1 gap-2.5">
-              {options.map((opt, oi) => {
+              {[...(options || [])].sort((a, b) => (a.letter || "").localeCompare(b.letter || "")).map((opt, oi) => {
                 const isSelected = selectedOption === opt.letter;
                 const isCorrect = correctLetter && opt.letter === correctLetter;
                 
@@ -106,12 +106,12 @@ export function SingleMCQCard({
                     key={oi}
                     type="button"
                     onClick={() => handleSelectOption(opt.letter)}
-                    className={`w-full text-left flex gap-3 items-start border rounded-xl px-4 py-3 transition-all duration-150 cursor-pointer ${btnStyle}`}
+                    className={`w-full text-left justify-start flex gap-3 items-start border rounded-xl px-4 py-3 transition-all duration-150 cursor-pointer ${btnStyle}`}
                   >
                     <span className={`text-xs font-black w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 transition-colors ${badgeStyle}`}>
                       {opt.letter}
                     </span>
-                    <span className="text-sm md:text-[14.5px] leading-relaxed font-medium pt-0.5">
+                    <span className="text-sm md:text-[14.5px] leading-relaxed font-medium pt-0.5 text-left flex-1">
                       {parseInline(opt.text)}
                     </span>
                   </button>
@@ -197,6 +197,7 @@ export default function InteractiveMCQList({ rawInput }: { rawInput: any }) {
           });
         }
       }
+      opts.sort((a, b) => a.letter.localeCompare(b.letter));
       const ans = item.answer || item.correct_answer || item.key || "";
       const exp = item.explanation || item.exp || "";
       return { questionText: qText, options: opts, answerText: String(ans), explanationText: String(exp) };
@@ -217,6 +218,7 @@ export default function InteractiveMCQList({ rawInput }: { rawInput: any }) {
           });
         }
       }
+      opts.sort((a, b) => a.letter.localeCompare(b.letter));
       const ans = item.answer || item.correct_answer || item.key || "";
       const exp = item.explanation || item.exp || "";
       return { questionText: qText, options: opts, answerText: String(ans), explanationText: String(exp) };
@@ -318,6 +320,7 @@ export default function InteractiveMCQList({ rawInput }: { rawInput: any }) {
               }
             }
           });
+          options.sort((a, b) => a.letter.localeCompare(b.letter));
         }
 
         return (

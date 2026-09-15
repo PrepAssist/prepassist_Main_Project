@@ -15,9 +15,9 @@ export async function POST(req: Request) {
         if (!extractorUrl || extractorUrl.includes('127.0.0.1') || extractorUrl.includes('localhost')) {
             if (!isDev) {
                 // Force production URL if running in Firebase Cloud Functions
-                extractorUrl = 'https://prepassist-extractor-848376794933.europe-west1.run.app';
+                extractorUrl = 'https://prepassist-extractor-848376794933.asia-south1.run.app';
             } else {
-                extractorUrl = 'http://127.0.0.1:8000';
+                extractorUrl = 'https://prepassist-extractor-848376794933.asia-south1.run.app';
             }
         }
 

@@ -1,67 +1,83 @@
-# X-Ray Matrix Library CMS — Admin Documentation
+# X-Ray Matrix Library (Admin Commander) — Architectural & Operational Manual
 
-## 1. Overview & Scope
-The **X-Ray Matrix Library CMS** (`/admin/xray-library`) is the master document ingestion and knowledge-vectorization console for standard UPSC reference textbooks (e.g., *M. Laxmikanth for Polity*, *Ramesh Singh for Economy*, *Spectrum for Modern History*, *PMF IAS for Environment*).
+## 1. Overview & Operational Role
+The **X-Ray Matrix Library** is PrepAssist's administrative content ingestion and semantic vectorization commander (`/admin/xray-library`). It allows platform administrators and curriculum teams to ingest large multi-chapter UPSC reference textbooks (e.g. *M. Laxmikanth's Indian Polity*, *Ramesh Singh's Indian Economy*, *Shankar IAS Environment*) directly into the central Pinecone vector memory array.
 
-It allows administrators to ingest multi-hundred-page textbooks, chunk them into semantic passages, generate 5-layer dimensional analyses, and vector-index them so that student **X-Ray Reading** and **AI Mentor** queries can retrieve exact textbook citations.
+When students use the **X-Ray Reading Engine** on their personal textbook snapshots, the system queries this pre-indexed library to deliver verified pedagogical context, static linkages, and Prelims practice questions with sub-second latency.
 
 ---
 
-## 2. Core Capabilities & Feature Matrix
+## 2. Core Capabilities & Ingestion Modes
 
-| Feature | Description | Key Parameters |
+| Capability | Description | Workflow |
 |---|---|---|
-| **High-Capacity PDF Ingestion** | Upload standard textbook PDFs up to **100 MB** with client-side chunking and progress tracking. | PDF upload engine & size validator |
-| **Direct Text Matrix Ingestion** | Paste clean statutory texts, commission reports, or NCERT chapters directly. | Raw text console with chunker |
-| **Subject Target Routing** | Ingest content specifically for **Polity**, **Economy**, **Geography**, **Environment**, **History**, or **Sci-Tech**. | Subject selector dropdown |
-| **5-Layer Pre-Computation** | Pre-computes Depth, History/Statics, Prelims traps, Current linkages, and References. | Automated backend pipeline (`/api/admin/xray-ingest`) |
-| **Progress & Telemetry Bar** | Live upload percentage meter and error diagnostic alerts. | `uploadProgress` state machine |
+| **Massive PDF Uploader** | Ingest complete multi-page textbook chapters (up to 100MB) via asynchronous Cloud Storage and Cloud Run worker jobs. | PDF Dropzone & Subject Target Selector |
+| **Quick Paste Interface** | Ingest raw textual passages or custom pedagogical notes directly into vector storage. | Textarea Editor & Direct Ingest Route |
+| **Real-time Ingestion Telemetry** | Track document ingestion progress from 0% to 100% across extraction, chunking, embedding, and Pinecone upserting stages. | Polling loop over Firestore `admin_jobs/{jobId}` |
+| **Multi-Subject Target Routing** | Route content directly to subject-specific namespaces: Polity, Economy, Geography, Environment, Science, or History. | Subject Dropdown Menu |
 
 ---
 
-## 3. Ingestion Architecture & Pipeline
+## 3. End-to-End Ingestion Topology
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor Admin as Content Administrator
-    participant UI as X-Ray Library Console
-    participant API as /api/admin/xray-ingest
-    participant Parser as FastAPI PDF Chunker & OCR
-    participant LLM as 5-Layer Dimensional Engine
-    participant Pine as Pinecone Vector Store (cloud-vault)
+    actor Admin as Platform Admin
+    participant AdminUI as Library Commander (/admin/xray-library)
+    participant Storage as Firebase Storage (admin_jobs/)
+    participant Firestore as Firestore (admin_jobs/{jobId})
+    participant Extractor as Cloud Run Ingest Worker (/admin/xray-ingest-job)
+    participant Gemini as Google gemini-embedding-001
+    participant Pinecone as Pinecone Subject Vector Array
 
-    Admin->>UI: Selects Subject (e.g. Polity) & Uploads Laxmikanth Chapter PDF
-    UI->>API: POST /api/admin/xray-ingest (Multipart / JSON)
-    API->>Parser: Extract text page-by-page & chunk (3000 chars, 500 overlap)
-    Parser->>LLM: Generate 5-Layer Dimensions & Terminology Definitions
-    LLM-->>Parser: Returns Structured Semantic Matrix
-    Parser->>Pine: Upsert Vectors with metadata { subject: "polity", type: "xray_master" }
-    API-->>UI: Returns Success Status & Vector Count
-    UI-->>Admin: Displays Confirmation & Ingested Metrics
+    Admin->>AdminUI: Selects Subject & Drops Textbook PDF
+    AdminUI->>Storage: uploadBytesResumable to admin_jobs/{jobId}.pdf (0-20% Progress)
+    Storage-->>AdminUI: Upload Complete
+    AdminUI->>Firestore: Create Tracker Record (status: 'uploading', progress: 20)
+    AdminUI->>Extractor: POST /admin/xray-ingest-job (jobId, subject)
+    AdminUI->>Firestore: Start Real-time Status Polling (every 3s)
+    
+    Extractor->>Storage: Download PDF & Extract Text (PyMuPDF)
+    Extractor->>Firestore: Update status: 'extracting', progress: 40
+    Extractor->>Extractor: Fracture Text into Semantic 500-Token Chunks
+    Extractor->>Firestore: Update status: 'chunking', progress: 60
+    Extractor->>Gemini: Generate 3072-dim Semantic Vector Embeddings
+    Extractor->>Firestore: Update status: 'embedding', progress: 80
+    Extractor->>Pinecone: Upsert Vector Signatures with Metadata
+    Extractor->>Firestore: Update status: 'completed', progress: 100
+    Firestore-->>AdminUI: Telemetry Reaches 100% (Completed)
 ```
 
 ---
 
-## 4. Admin Step-by-Step Ingestion Workflow
+## 4. Ingestion Pipeline Stages
 
-1. **Select Subject Agent**: Choose the target UPSC subject from the dropdown (e.g., *Polity*, *Economy*, *Environment*).
-2. **Choose Ingestion Mode**:
-   - **Mode 1: PDF Document Upload**: Drag and drop the chapter PDF (ensure file size $\le 100\text{ MB}$).
-   - **Mode 2: Raw Text Matrix**: Paste the raw text into the console.
-3. **Execute Ingestion Protocol**:
-   - Click **Inject into X-Ray Matrix**.
-   - Monitor the upload progress bar.
-4. **Verification**:
-   - Upon completion, the system returns the total number of vector chunks successfully indexed into Pinecone.
-   - Navigate to the student X-Ray Reader (`/xray-reader/polity`) to verify that the new chapter appears in the searchable index.
+1. **Storage Upload (0% - 20%)**: Document is uploaded to `admin_jobs/{jobId}.pdf` in Firebase Cloud Storage.
+2. **Structural Extraction (20% - 40%)**: Cloud Run worker downloads the PDF and performs structural text and layout extraction using PyMuPDF and OCR.
+3. **Semantic Chunking (40% - 60%)**: Content is fractured into 500-token semantic chunks with 100-token overlap to maintain context across chapter breaks.
+4. **Vector Embedding (60% - 80%)**: Chunks are embedded into 3072-dimensional vector arrays using Google's `gemini-embedding-001` model.
+5. **Pinecone Upsert (80% - 100%)**: Embeddings and metadata are indexed into Pinecone under the appropriate subject namespace.
 
 ---
 
-## 5. Master Textbook Ingestion Guidelines
+## 5. Tri-Source Knowledge Architecture (X-Ray, Current Affairs & Blogs)
 
-> [!TIP]
-> **Chapter-by-Chapter Ingestion**: Rather than uploading a 900-page single PDF, upload individual topic chapters (e.g., *Parliament (15MB)*, *Fundamental Rights (8MB)*). This maximizes OCR parsing accuracy and avoids gateway timeouts.
+The X-Ray Matrix Library operates as one of three interconnected administrative knowledge pillars in the PrepAssist ecosystem:
 
-> [!IMPORTANT]
-> **Metadata Precision**: Ensure the subject tag is set accurately before clicking Inject. Cross-subject vector contamination degrades RAG retrieval accuracy for students.
+1. **Static Textbook Matrix (`/admin/xray-library`)**: Heavy foundational reference texts (Laxmikanth, Ramesh Singh, Shankar IAS, NCERTs) providing the permanent conceptual bedrock.
+2. **Dynamic Current Affairs Stream (`/admin/current-affairs`)**: Daily scraped, verified, and vectorized news articles (The Hindu, Indian Express, PIB) providing contemporary real-world developments.
+3. **Editorial Blog & Mentor Deep Dives (`/admin/blog`)**: Curated editorial essays and micro-topic breakdown articles providing qualitative policy critiques and multi-dimensional analysis.
+
+When a student initiates an X-Ray reading scan, the engine seamlessly blends these three sources so that static sentences receive both contemporary news data and editorial mentor insights.
+
+---
+
+## 6. Security & Operational Rules
+
+- **Strict Size Ceiling**: PDF documents must not exceed **100MB** to prevent gateway crashes (HTTP 413).
+- **Admin Identity Enforcement**: All routes require a valid Firebase Admin ID Token (`Bearer <token>`).
+- **Subject Isolation**: Vectors must be assigned to their exact target subject namespace to prevent cross-subject RAG interference.
+
+---
+*PrepAssist AI Documentation — X-Ray Matrix Library Admin Manual.*

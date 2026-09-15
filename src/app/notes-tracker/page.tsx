@@ -18,6 +18,7 @@ import {
   CloudNote, fetchCloudNotes, subscribeCloudNotes, saveCloudNote, deleteCloudNote, bulkDeleteCloudNotes, bulkUpdateCloudNotes, uploadNoteStorage,
   CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS, UpdatePayload
 } from "@/lib/cloud_notes";
+import { extractSyllabusHashtags } from "@/lib/keywords";
 import { deductCredit, fetchUserProfile } from "@/lib/credits";
 import { db, auth } from "@/lib/firebase";
 import { doc, getDoc, onSnapshot, setDoc, updateDoc } from "firebase/firestore";
@@ -135,7 +136,7 @@ const formatUpdateTitle = (title: string, source?: string) => {
    }
 };
 
-export function cleanRawFilenameToTitle(filename: string): string {
+function cleanRawFilenameToTitle(filename: string): string {
    if (!filename) return "Study Note";
    let t = filename.replace(/\.[^/.]+$/, ""); // strip extension
    t = t.replace(/^\[(Extracted|Vault Data)\]\s*/i, "");
@@ -149,7 +150,7 @@ export function cleanRawFilenameToTitle(filename: string): string {
    return t.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substring(1).toLowerCase()) || "Study Note";
 }
 
-export function deriveAiNoteTitleFromContent(content: string, fallbackFilename?: string): string {
+function deriveAiNoteTitleFromContent(content: string, fallbackFilename?: string): string {
    if (!content) return fallbackFilename ? cleanRawFilenameToTitle(fallbackFilename) : "Study Note";
 
    // Look for prominent Markdown headings (# or ## or ###)
@@ -556,13 +557,35 @@ export default function NotesTracker() {
       }
 
       try {
-          const res = await fetch("/api/notes/merge-updates", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
-          });
+          const apiUrl = getApiUrl("/api/notes/merge-updates");
+          let res: Response;
+          try {
+              res = await fetch(apiUrl, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
+              });
+          } catch (networkErr) {
+              console.warn("Direct Extractor API merge failed, falling back to Next.js route:", networkErr);
+              res = await fetch("/api/notes/merge-updates", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
+              });
+          }
+
+          if (!res.ok && res.status !== 400) {
+              console.warn();
+              const fallbackRes = await fetch("/api/notes/merge-updates", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
+              });
+              if (fallbackRes.ok) res = fallbackRes;
+          }
+
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error);
+          if (!res.ok) throw new Error(data.error || data.detail || "Failed to merge note updates");
 
           const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
@@ -613,6 +636,18 @@ export default function NotesTracker() {
            const previousSources = noteItem.mergedSources || [];
            const allMergedSources = [...previousSources, ...mergedItems];
 
+          // Re-extract updated syllabus tags for the newly expanded merged note
+          let mergedTagList = (noteItem.tags || []).filter((t: any) => typeof t === 'string');
+          try {
+             const autoTags = extractSyllabusHashtags(noteItem.title, data.mergedText, noteItem.subject);
+             if (autoTags.length > 0) {
+                const cleanAutoTags = autoTags.filter((t: any) => typeof t === 'string').map(t => t.replace(/^#/, '').toLowerCase().trim());
+                mergedTagList = Array.from(new Set([...mergedTagList, ...cleanAutoTags]));
+             }
+          } catch (tagErr) {
+             console.warn("Could not re-extract syllabus tags on merge:", tagErr);
+          }
+
           // Use updateDoc directly to avoid saveCloudNote re-running the RAG pipeline,
           // which would overwrite content/updatesList/hasUpdates with stale data.
           await updateDoc(doc(db, "cloud_notes", noteItem.id!), {
@@ -621,9 +656,29 @@ export default function NotesTracker() {
               updatesList: [],
               ignoredUpdateIds: Array.from(new Set(newIgnored)),
               mergedSources: allMergedSources,
+              tags: mergedTagList,
               lastSyncDate: Date.now(),
               lastRAGSyncDate: Date.now()
           });
+
+          // Re-trigger background Pinecone vectorization so the vector index updates with new facts
+          try {
+             const { getAuth } = await import("firebase/auth");
+             const { app: fbApp } = await import("@/lib/firebase");
+             const token = await getAuth(fbApp).currentUser?.getIdToken();
+             if (token) {
+                fetch('/api/notes/vectorize', {
+                   method: 'POST',
+                   headers: {
+                      'Content-Type': 'application/json',
+                      'Authorization': `Bearer ${token}`
+                   },
+                   body: JSON.stringify({ noteId: noteItem.id })
+                }).catch(err => console.warn("Background re-vectorization trigger failed:", err));
+             }
+          } catch (vecErr) {
+             console.warn("Could not dispatch background vectorization:", vecErr);
+          }
 
           await loadVault();
           setShowBlockchainUpdates(null);
@@ -936,7 +991,7 @@ export default function NotesTracker() {
                   if (resolveFirestoreJob) resolveFirestoreJob(d.chunks);
                } else if (d?.state === "Failed") {
                   firestoreError = d?.status || "AI extraction failed on server.";
-                  if (rejectFirestoreJob) rejectFirestoreJob(new Error(firestoreError));
+                  if (rejectFirestoreJob) rejectFirestoreJob(new Error(firestoreError || "AI extraction failed on server."));
                }
             });
 
@@ -1121,16 +1176,43 @@ export default function NotesTracker() {
       setSavingStatus("Invoking LangChain RAG Engine...");
       try {
           const { marked } = await import('marked');
-          const res = await fetch("/api/notes/generate", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                  topic: aiTopic.trim(),
-                  subject: activeSubject || undefined
-              })
-          });
+          const apiUrl = getApiUrl("/api/notes/generate");
+          let res: Response;
+          try {
+              res = await fetch(apiUrl, {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                      topic: aiTopic.trim(),
+                      subject: activeSubject || undefined
+                  })
+              });
+          } catch (networkErr) {
+              console.warn("Direct Extractor API note generation failed, falling back to Next.js route:", networkErr);
+              res = await fetch("/api/notes/generate", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                      topic: aiTopic.trim(),
+                      subject: activeSubject || undefined
+                  })
+              });
+          }
+
+          if (!res.ok && res.status !== 400) {
+              const fallbackRes = await fetch("/api/notes/generate", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                      topic: aiTopic.trim(),
+                      subject: activeSubject || undefined
+                  })
+              });
+              if (fallbackRes.ok) res = fallbackRes;
+          }
+
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "LangChain Note Generation Failed");
+          if (!res.ok) throw new Error(data.error || data.detail || "LangChain Note Generation Failed");
 
           setNoteTitle(data.title || aiTopic.trim());
           setNoteContent(marked.parse(data.markdownContext || "") as string);
@@ -1155,7 +1237,7 @@ export default function NotesTracker() {
         n.title.toLowerCase().includes(q) ||
         n.subject.toLowerCase().includes(q) ||
         n.content.toLowerCase().includes(q) ||
-        (n.tags && n.tags.some(t => t.toLowerCase().includes(q)))
+        (n.tags && Array.isArray(n.tags) && n.tags.some(t => typeof t === 'string' && t.toLowerCase().includes(q)))
      );
   }) : []);
 
@@ -1296,10 +1378,29 @@ export default function NotesTracker() {
                                   </div>
                                )}
                                
-                               <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
+                               <div className="flex gap-2 items-center mb-2 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#f97316] fill-[#f97316] shrink-0" />}
                                   <h4 className="text-xl font-serif font-bold text-[#2a2a2a] group-hover:text-[#f97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
                                </div>
+
+                               {Array.isArray(note.tags) && (() => {
+                                  const validTags = note.tags.filter((t: any) => typeof t === 'string' && t.trim().length > 0);
+                                  if (validTags.length === 0) return null;
+                                  return (
+                                     <div className="flex flex-wrap gap-1.5 mb-3">
+                                        {validTags.slice(0, 3).map((tag, tIdx) => (
+                                           <span key={tIdx} className="px-2 py-0.5 bg-[#fdf4ed] text-[#8b5a2b] border border-[#f97316]/20 rounded-md text-[10px] font-bold tracking-wide">
+                                              {tag.startsWith('#') ? tag : `#${tag}`}
+                                           </span>
+                                        ))}
+                                        {validTags.length > 3 && (
+                                           <span className="px-1.5 py-0.5 bg-[#f3efe9] text-[#a89f91] rounded text-[9px] font-bold">
+                                              +{validTags.length - 3}
+                                           </span>
+                                        )}
+                                     </div>
+                                  );
+                               })()}
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
                                   {note.type === 'file' && !note.isExtracting ? (note.content && note.content.length > 5 ? getPlainPreview(note.content) : "Native file payload attached safely retaining original bytes entirely.") : getPlainPreview(note.content)}
@@ -1642,10 +1743,29 @@ export default function NotesTracker() {
                                   </div>
                                )}
                                
-                               <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
+                               <div className="flex gap-2 items-center mb-2 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#f97316] fill-[#f97316] shrink-0" />}
                                   <h4 className="text-xl font-serif font-bold text-[#2a2a2a] group-hover:text-[#f97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
                                </div>
+
+                               {Array.isArray(note.tags) && (() => {
+                                  const validTags = note.tags.filter((t: any) => typeof t === 'string' && t.trim().length > 0);
+                                  if (validTags.length === 0) return null;
+                                  return (
+                                     <div className="flex flex-wrap gap-1.5 mb-3">
+                                        {validTags.slice(0, 3).map((tag, tIdx) => (
+                                           <span key={tIdx} className="px-2 py-0.5 bg-[#fdf4ed] text-[#8b5a2b] border border-[#f97316]/20 rounded-md text-[10px] font-bold tracking-wide">
+                                              {tag.startsWith('#') ? tag : `#${tag}`}
+                                           </span>
+                                        ))}
+                                        {validTags.length > 3 && (
+                                           <span className="px-1.5 py-0.5 bg-[#f3efe9] text-[#a89f91] rounded text-[9px] font-bold">
+                                              +{validTags.length - 3}
+                                           </span>
+                                        )}
+                                     </div>
+                                  );
+                               })()}
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
                                   {note.type === 'file' ? (note.content && note.content.length > 5 ? getPlainPreview(note.content) : "Native file payload attached safely retaining original bytes entirely.") : getPlainPreview(note.content)}
@@ -2119,7 +2239,7 @@ export default function NotesTracker() {
                        <div>
                           <h2 className="text-2xl font-serif font-black text-[#2a2a2a] mb-0 leading-tight">{formatNoteTitle(showBlockchainUpdates.title)}</h2>
                           <p className="text-xs font-bold text-[#f97316] uppercase tracking-[0.2em] mb-2 mt-1">Updates Synchronization</p>
-                          <p className="text-[11px] font-medium text-[#a89f91]">Global Current Affairs strictly mapping to: <span className="text-[#8b5a2b] font-bold">{showBlockchainUpdates.tags?.join(', ') || "No Tags"}</span></p>
+                          <p className="text-[11px] font-medium text-[#a89f91]">Global Current Affairs strictly mapping to: <span className="text-[#8b5a2b] font-bold">{(showBlockchainUpdates.tags || []).filter((t: any) => typeof t === 'string').join(', ') || "No Tags"}</span></p>
                        </div>
                       <button onClick={() => setShowBlockchainUpdates(null)} className="p-3 bg-[#f3efe9] text-[#2a2a2a] rounded-full hover:bg-[#e5e0d8] hover:text-[#f97316] transition-colors">
                          <Plus className="w-6 h-6 rotate-45"/>

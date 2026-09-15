@@ -24,6 +24,8 @@ Welcome to the comprehensive operational, architectural, and security documentat
 | 14 | **Content Blog** | [blog.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/admin%20markdown%20files/blog.md) | Public SEO articles, IAS toppers' strategies, syllabus guides & WYSIWYG publishing |
 | 15 | **Marketing Reels** | [reels.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/admin%20markdown%20files/reels.md) | Short educational video clips, Mux video transcoding, thumbnails & engagement metrics |
 | 16 | **Social Moderation** | [social.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/admin%20markdown%20files/social.md) | Community discussion feeds, student study groups, comment moderation & anti-spam |
+| 17 | **User Auth Logs** | [logs.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/admin%20markdown%20files/logs.md) | High-precision access audit trail for registrations, logins, and logouts with multi-parameter filters |
+| 18 | **Notes System** | [notes-system.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/admin%20markdown%20files/notes-system.md) | Centralized notes administration, templates, and content management console |
 
 ---
 

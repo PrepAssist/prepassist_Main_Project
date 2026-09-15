@@ -1,5 +1,5 @@
 async function run() {
-  const res = await fetch("https://prepassist-extractor-848376794933.europe-west1.run.app/api/notes/merge-updates", {
+  const res = await fetch("https://prepassist-extractor-848376794933.asia-south1.run.app/api/notes/merge-updates", {
     method: "POST",
     headers: { 
       "Content-Type": "application/json",

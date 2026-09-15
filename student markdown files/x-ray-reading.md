@@ -1,91 +1,92 @@
-# X-Ray Reading — In-Depth Documentation
+# X-Ray Reading Engine — In-Depth Documentation
 
 ## 1. Overview & Mission
-**X-Ray Reading** is a proprietary deep-document analysis engine designed to eliminate passive reading. UPSC preparation involves reading thousands of dense pages—statutory acts, NCERTs, commission reports, budget speeches, and editorial columns. Aspirants often read pages without recognizing hidden UPSC Prelims traps, constitutional underpinnings, or Mains analytical angles.
+The **X-Ray Reading Engine** is PrepAssist's interactive mentorship scanner, designed to turn dense, complex UPSC study materials (physical textbook snapshots, PDF excerpts, and newspaper editorials) into a rich, interactive learning experience.
 
-X-Ray Reading transforms any uploaded PDF or document into an interactive, sentence-by-sentence analytical sheet. Every sentence is broken down across **5 distinct UPSC dimensions**, accompanied by an instant terminology dictionary.
+Instead of reading passively and highlighting entire pages in solid color, aspirants upload textbook pages or camera captures to receive an instant, AI-guided breakdown:
+1. **75%+ Plain Text Readability**: Clean, high-legibility document typography without overwhelming color blocks.
+2. **Key Insight Spotlights (Yellow Highlights, ~20% Budget)**: Identifies the 3 to 5 most critical sentences in the passage. Clicking any yellow sentence opens a 5-tab UPSC Mentorship Modal.
+3. **Statutory & Keyword Dictionary (Blue/Cyan Highlights)**: Recognizes constitutional articles, statutory bodies, and key doctrines (<4 words), opening instant definition cards upon click.
+4. **Interactive Prelims Practice**: Every highlighted sentence includes statement-based MCQs with instant visual answer feedback and comprehensive explanations.
 
 ---
 
-## 2. The 5-Layer Analytical Framework
+## 2. Core Capabilities & Feature Matrix
 
-When an aspirant clicks on any sentence in an extracted document, the X-Ray engine expands an analytical panel containing:
-
-```mermaid
-graph TD
-    Sentence["Extracted Document Sentence"] --> L1["1. DEPTH (Conceptual Core)"]
-    Sentence --> L2["2. HISTORY / STATICS (Background & Acts)"]
-    Sentence --> L3["3. PRELIMS TRAPS (MCQs & Ambiguities)"]
-    Sentence --> L4["4. CURRENT LINKAGE (Schemes & Judgments)"]
-    Sentence --> L5["5. STANDARD REFERENCES (Textbooks & Citations)"]
-```
-
-| Layer | Focus Area | UPSC Value & Pedagogical Purpose |
+| Feature | Description | Key User Action |
 |---|---|---|
-| **1. DEPTH** | Conceptual breakdown & core meaning | Deconstructs complex academic or legal jargon into crisp, memorable UPSC points. |
-| **2. HISTORY / STATICS** | Constitutional, statutory, & historical roots | Connects the sentence to relevant Articles (e.g., Art 21, 356), Amendments, or colonial precedents. |
-| **3. PRELIMS** | Statement traps & elimination cues | Highlights keywords prone to UPSC traps (e.g., *mandatory vs. advisory*, *central vs. state list*). |
-| **4. CURRENT** | Real-world dynamic linkages | Links the concept to recent Supreme Court verdicts, NITI Aayog indices, or international treaties. |
-| **5. REFERENCES** | Standard textbook mapping | Cites exact chapters from *M. Laxmikanth (Polity)*, *Ramesh Singh (Economy)*, *PMF IAS (Environment)*, etc. |
+| **Multimodal Capture** | Upload camera snapshots (`.jpg`, `.png`), scanned pages, or PDF documents. | Drag-and-drop file target & execute button |
+| **PDF Page Range Target** | Specify targeted pages (e.g. `5-7`, `10`) for multi-page PDF documents. | Page Target Modal input |
+| **5-Tab UPSC Sentence X-Ray** | Deep-dive analysis across Context Depth, Static Linkages, Prelims MCQs, Current Affairs, and References. | Click any yellow highlighted sentence |
+| **UPSC Entity Dictionary** | Instant pop-up definitions for statutory terms, constitutional articles, and legal doctrines. | Click any blue/cyan entity |
+| **Interactive Prelims MCQs** | Multi-statement UPSC-style questions with instant right/wrong styling and explanations. | Select option A, B, C, or D in Prelims Tab |
+| **Cross-Device Session Sync** | Real-time synchronization of active reading sessions between web and mobile devices. | `xray_active_session` Firestore listener |
+| **Historical Synthesis Cache** | Review recent document extractions and re-launch interactive broadsheets instantly. | History grid card selection |
 
 ---
 
-## 3. Core Capabilities & Feature Matrix
-
-| Feature | Description | Technical Implementation |
-|---|---|---|
-| **Subject-Specific Agents** | Customized X-Ray models tailored for **Polity**, **Economy**, **Geography**, **Environment**, **History**, and **Sci-Tech**. | Dynamic route `src/app/xray-reader/[subject]/page.tsx` |
-| **Page-Range Parsing** | Upload multi-hundred-page books and selectively extract specific page ranges (e.g., `12-18`). | Backend PDF chunker & page range slicer |
-| **Interactive Terminology Dictionary** | Clicking on any unfamiliar term (e.g., *Fiscal Drag*, *Sub Judice*, *Albedo*) displays instant definitions and exam contexts. | Word-level click handler with modal `isWordModalOpen` |
-| **Client-Side Image Compression** | Compresses scanned pages before uploading to save bandwidth and prevent memory bloat. | `browser-image-compression` library |
-| **Interactive MCQ Generator** | Automatically crafts statement-based Prelims MCQs directly anchored to the active page content. | `InteractiveMCQList` component |
-| **Extraction History Caching** | Stores parsed sessions in Firestore and IndexedDB for immediate offline retrieval without re-deducting credits. | `cacheManager` & `xray_history` collection |
-
----
-
-## 4. Architecture & Technical Pipeline
+## 3. Architecture & Technical Pipeline
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Aspirant as UPSC Aspirant
-    participant Client as Next.js X-Ray Reader
-    participant Comp as Image/PDF Compression
-    participant Fast as FastAPI X-Ray Microservice
-    participant LLM as Multi-Layer UPSC Inference Engine
-    participant Store as Firestore Document Cache
+    participant UI as X-Ray Reader UI (Next.js)
+    participant Auth as Auth & Credit Ledger
+    participant BFF as API Route (/api/xray-process-file)
+    participant Extractor as Cloud Run Extractor Microservice
+    participant Gemini as Google Gemini 1.5/2.5 Flash
+    participant Firestore as Firebase Firestore (History & Session)
 
-    Aspirant->>Client: Uploads Textbook PDF / Enters Page Range
-    Client->>Comp: Compress file locally
-    Client->>Fast: POST /api/xray-query (Subject + Content)
-    Fast->>Fast: Perform OCR & Sentence Segmentation
-    Fast->>LLM: Run 5-Layer Dimensional Extraction
-    LLM-->>Fast: Structured JSON (Sentences + 5 Layers + Terms)
-    Fast-->>Client: Stream parsed document sheet
-    Client->>Store: Cache parsed result for zero-cost replay
-    Client-->>Aspirant: Renders interactive sentence-by-sentence UI
+    Aspirant->>UI: Uploads Textbook Snapshot / PDF
+    UI->>Auth: Deduct 5 AI Credits (Atomic Transaction)
+    UI->>BFF: POST Multipart Form (file + subject)
+    BFF->>Extractor: Forward with 15-minute Abort Controller
+    Extractor->>Gemini: Multimodal OCR & Semantic Extraction
+    Gemini-->>Extractor: Markdown Text + Key Insights + Entity Dictionary
+    Extractor->>Gemini: Synthesize 5-Layer Pedagogical Dimensions
+    Extractor-->>BFF: Return ParsedXrayPayload JSON
+    BFF-->>UI: Deliver Payload to Client
+    UI->>Firestore: Write to users/{uid}/xray_history & active_session
+    UI-->>Aspirant: Renders Interactive Newspaper Canvas
 ```
 
----
-
-## 5. Step-by-Step User Journey
-
-1. **Select Subject Agent**: Aspirant navigates to `/xray-reader/polity` (or Economy, Environment, etc.).
-2. **Upload Document**: Upload a standard book chapter PDF, government gazette, or newspaper editorial image.
-3. **Set Page Range**: Enter the specific pages to be parsed (e.g., `pages 45-50`) to optimize processing speed.
-4. **Interactive Sentence Exploration**:
-   - The document renders as a clean, readable text sheet.
-   - Hovering over sentences highlights them. Clicking a sentence opens the **5-Layer X-Ray Drawer**.
-   - Switch between **DEPTH**, **HISTORY**, **PRELIMS**, **CURRENT**, and **REFERENCES** tabs.
-5. **Vocabulary Inspection**: Click on any technical term to open the **UPSC Terminology Popover**.
-6. **Self-Assessment**: Switch to the **Prelims Quiz Tab** at the bottom of the drawer to test knowledge on the extracted chapter immediately.
+### Technical Components:
+- **Student Route**: `src/app/xray-reader/[subject]/page.tsx`
+- **Canvas Component**: `src/components/xray/PdfHighlightCanvas.tsx`
+- **X-Ray Drawer / Modal**: `src/components/XrayDrawer.tsx`
+- **MCQ Component**: `src/components/InteractiveMCQList.tsx`
+- **Backend Extractor**: FastAPI on Cloud Run (`/xray/process-file`, `/xray/query`)
 
 ---
 
-## 6. Actionable Tips for UPSC Aspirants
+## 4. The 5-Layer Dimensional Analysis
 
-> [!TIP]
-> **Focus Heavily on the PRELIMS Tab for Polity & Environment**: UPSC frequently tests subtle exceptions (e.g., *"National Parks are created under the Wildlife Protection Act 1972, not Environment Protection Act 1986"*). The X-Ray PRELIMS tab explicitly flags these legal distinctions.
+When a student clicks any **yellow highlighted sentence**, the X-Ray Drawer opens with 5 specialized tabs:
 
-> [!IMPORTANT]
-> **Use the CURRENT Linkage in Mains Answer Writing**: Whenever reading a static chapter, copy the citations from the CURRENT tab into your Notes Tracker to serve as dynamic examples in GS-2 and GS-3 answers.
+1. **Context Depth (DEPTH)**: Explains the underlying governance mechanics, constitutional logic, and institutional reasons behind the sentence, synthesizing insights from PrepAssist **Editorial Blogs** (`blogs` collection).
+2. **Subject Static (STATIC / HISTORY)**: Traces the static foundation back to standard textbooks (Laxmikanth, NCERT, Ramesh Singh), linking specific Articles, Judicial Precedents, and Parliamentary Acts.
+3. **Prelims MCQs (PRELIMS)**: Tests active recall with an interactive 4-option statement question, instant green/red validation, and detailed explanations.
+4. **Current Affairs (CURRENT)**: Connects the static concept to live news from the **Daily Current Affairs Database** (The Hindu, Indian Express, PIB) and analytical commentary from **Editorial Blogs**, featuring visual provenance badges in the UI.
+5. **References (REFERENCES)**: Cites specific textbook chapters, government gazettes, and official reports with direct external links.
+
+---
+
+## 5. Highlighting Rules & Reading Standards
+
+- **75%+ Plain Text Balance**: Guarantees that at least three-quarters of the page remains standard, readable typography to prevent visual fatigue.
+- **Intelligent Semantic Yellow Highlights (~20% Budget)**: AI-evaluated selection that spotlights sentences with the highest conceptual density, statutory mechanisms, and UPSC exam relevance.
+- **Blue Highlights (<4 Words, <35 Chars)**: Reserved exclusively for short entity terms (e.g., `Article 280`, `Finance Commission`, `SDRF`).
+- **First Occurrence Only**: Each dictionary term is highlighted only the first time it appears in the text.
+- **Macro-Context & Authoritative Static Integration**: Injects the overarching document title and passage context into every analysis while cross-linking standard reference authorities (*Laxmikanth, NCERT, Ramesh Singh, Shankar IAS, 2nd ARC, Supreme Court Precedents*).
+
+---
+
+## 6. Credit Economics & Usage Guidelines
+
+- **Analysis Cost**: **5 AI Credits** per document scan or photo analysis.
+- **7-Day SWR Cache**: Re-opening previously analyzed documents from your history or uploading the exact same file within 7 days is instantaneous and costs **0 credits**.
+- **Supported Formats**: Standard PDFs (up to 100MB), camera photos, and screenshots (`.jpg`, `.png`, `.webp`).
+
+---
+*PrepAssist AI Documentation — X-Ray Reading Engine.*

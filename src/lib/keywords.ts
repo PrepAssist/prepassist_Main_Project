@@ -8857,3 +8857,189 @@ export async function fetchAssociatedQuestionsForKeyword(
   return results;
 }
 
+/**
+ * Maps a Subject or Category string to relevant UPSC Syllabus concept categories.
+ */
+function getTargetCategories(subject?: string): string[] | null {
+  if (!subject) return null;
+  const s = subject.toLowerCase().trim();
+  if (s.includes("polity") || s.includes("constitution") || s.includes("governance")) return ["Polity", "IR", "Governance"];
+  if (s.includes("economy") || s.includes("economic") || s.includes("fiscal") || s.includes("monetary")) return ["Economy", "Agriculture"];
+  if (s.includes("history")) return ["History", "Art & Culture"];
+  if (s.includes("art") || s.includes("culture")) return ["Art & Culture", "History"];
+  if (s.includes("geography")) return ["Geography", "Environment"];
+  if (s.includes("environment") || s.includes("ecology") || s.includes("climate")) return ["Environment", "Geography"];
+  if (s.includes("science") || s.includes("tech")) return ["Science", "Security"];
+  if (s.includes("security") || s.includes("defense")) return ["Security", "IR"];
+  if (s.includes("international") || s.includes("ir")) return ["IR", "Security", "Polity"];
+  if (s.includes("society") || s.includes("social")) return ["Society", "Polity"];
+  if (s.includes("ethics")) return ["Ethics"];
+  return null;
+}
+
+/**
+ * Converts a UPSC concept keyword into a clean, standardized PascalCase hashtag.
+ * e.g. "Monetary Policy Committee" -> "#MonetaryPolicyCommittee"
+ * e.g. "Basic Structure Doctrine" -> "#BasicStructureDoctrine"
+ */
+export function formatConceptToHashtag(keyword: string): string {
+  if (!keyword || typeof keyword !== 'string') return "";
+  const cleaned = keyword.replace(/[^a-zA-Z0-9\s]/g, "").trim();
+  if (!cleaned) return "";
+  const pascal = cleaned.split(/\s+/).map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()).join("");
+  return pascal ? (pascal.startsWith("#") ? pascal : `#${pascal}`) : "";
+}
+
+/**
+ * Extracts authentic UPSC Syllabus Section Keywords from note title and content.
+ * Performs fast O(1) keyword and alias matching against UPSC_SYLLABUS_CONCEPTS.
+ */
+export function extractSyllabusHashtags(title: string, content: string = "", subject?: string): string[] {
+  const cleanTitle = typeof title === 'string' ? title.toLowerCase() : "";
+  // Examine title and the first 3500 chars of content for high-density concept matching
+  const cleanContent = typeof content === 'string' ? content.substring(0, 3500).toLowerCase() : "";
+  const targetCategories = typeof subject === 'string' ? getTargetCategories(subject) : null;
+
+  const matchedConcepts: Array<{ hashtag: string; score: number }> = [];
+  const seenHashtags = new Set<string>();
+
+  const STOP_WORDS = new Set(["the", "and", "for", "with", "system", "composition", "structure", "mechanism", "provisions", "network"]);
+
+  for (let i = 0; i < UPSC_SYLLABUS_CONCEPTS.length; i++) {
+    const item = UPSC_SYLLABUS_CONCEPTS[i];
+    
+    // Category pre-filter for performance
+    if (targetCategories && !targetCategories.includes(item.category)) {
+      continue;
+    }
+
+    const kwLower = item.keyword.toLowerCase();
+    const kwClean = kwLower.replace(/[\(\)\[\],:\-]/g, " ").replace(/\s+/g, " ").trim();
+    const kwCleanWords = kwClean.split(/\s+/).filter(w => w.length > 3 && !STOP_WORDS.has(w));
+    let score = 0;
+
+    // 1. Direct title match or title bigram match
+    if (cleanTitle.includes(kwClean)) {
+      score += 10;
+    } else if (kwCleanWords.length >= 2) {
+      let hasBigramInTitle = false;
+      for (let j = 0; j < kwCleanWords.length - 1; j++) {
+        if (cleanTitle.includes(`${kwCleanWords[j]} ${kwCleanWords[j + 1]}`)) {
+          hasBigramInTitle = true;
+          break;
+        }
+      }
+      if (hasBigramInTitle) {
+        score += 9;
+      } else {
+        const titleMatches = kwCleanWords.filter(w => cleanTitle.includes(w));
+        if (titleMatches.length >= 2) {
+          score += 7;
+        }
+      }
+    }
+
+    // 2. Direct content match
+    if (score === 0) {
+      if (cleanContent.includes(kwClean)) {
+        score += 5;
+      } else if (kwCleanWords.length >= 2) {
+        let hasBigramInContent = false;
+        for (let j = 0; j < kwCleanWords.length - 1; j++) {
+          if (cleanContent.includes(`${kwCleanWords[j]} ${kwCleanWords[j + 1]}`)) {
+            hasBigramInContent = true;
+            break;
+          }
+        }
+        if (hasBigramInContent) {
+          score += 5;
+        } else {
+          const contentMatches = kwCleanWords.filter(w => cleanContent.includes(w));
+          if (contentMatches.length >= 2 && contentMatches.length / kwCleanWords.length >= 0.40) {
+            score += 3;
+          }
+        }
+      }
+    }
+
+    // 3. Concept alias matching
+    if (score === 0 && item.aliases && item.aliases.length > 0) {
+      for (const alias of item.aliases) {
+        const aClean = alias.toLowerCase().replace(/[\(\)\[\],:\-]/g, " ").replace(/\s+/g, " ").trim();
+        const aWords = aClean.split(/\s+/).filter(w => w.length > 3 && !STOP_WORDS.has(w));
+        
+        if (cleanTitle.includes(aClean)) {
+          score += 8;
+          break;
+        }
+        
+        if (aWords.length >= 2) {
+          let hasBigram = false;
+          for (let j = 0; j < aWords.length - 1; j++) {
+            if (cleanTitle.includes(`${aWords[j]} ${aWords[j + 1]}`)) {
+              hasBigram = true;
+              break;
+            }
+          }
+          if (hasBigram) {
+            score += 7;
+            break;
+          }
+        }
+
+        if (cleanContent.includes(aClean)) {
+          score += 4;
+          break;
+        }
+
+        if (aWords.length >= 2) {
+          let hasBigramInContent = false;
+          for (let j = 0; j < aWords.length - 1; j++) {
+            if (cleanContent.includes(`${aWords[j]} ${aWords[j + 1]}`)) {
+              hasBigramInContent = true;
+              break;
+            }
+          }
+          if (hasBigramInContent) {
+            score += 3;
+            break;
+          }
+        }
+      }
+    }
+
+    if (score > 0) {
+      const hashtag = formatConceptToHashtag(item.keyword);
+      if (hashtag && !seenHashtags.has(hashtag)) {
+        seenHashtags.add(hashtag);
+        matchedConcepts.push({ hashtag, score });
+      }
+    }
+
+    // Bounded search limit
+    if (matchedConcepts.length >= 12) break;
+  }
+
+  // Fallback scan: if subject filter yielded fewer than 2 tags, scan general concepts for title matches
+  if (matchedConcepts.length < 2 && targetCategories) {
+    for (let i = 0; i < UPSC_SYLLABUS_CONCEPTS.length; i++) {
+      const item = UPSC_SYLLABUS_CONCEPTS[i];
+      if (targetCategories.includes(item.category)) continue;
+
+      const kwLower = item.keyword.toLowerCase();
+      if (cleanTitle.includes(kwLower)) {
+        const hashtag = formatConceptToHashtag(item.keyword);
+        if (hashtag && !seenHashtags.has(hashtag)) {
+          seenHashtags.add(hashtag);
+          matchedConcepts.push({ hashtag, score: 8 });
+        }
+      }
+      if (matchedConcepts.length >= 6) break;
+    }
+  }
+
+  // Sort by score descending and return top 6 standardized tags
+  matchedConcepts.sort((a, b) => b.score - a.score);
+  return matchedConcepts.slice(0, 6).map(m => m.hashtag);
+}
+

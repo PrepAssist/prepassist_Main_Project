@@ -11,6 +11,7 @@ import Link from "next/link";
 import { signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { auth, db } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
+import { recordAuthLog } from "@/lib/auth-logger";
 
 export default function AdminLogin() {
   const [email, setEmail] = useState("");
@@ -41,6 +42,14 @@ export default function AdminLogin() {
          setLoading(false);
          return setMessage({ text: "UNAUTHORIZED: The provided identity lacks Administrative clearance.", type: "error" });
       }
+
+      await recordAuthLog({
+        userId: user.uid,
+        email: user.email || email,
+        fullName: user.displayName || userData?.fullName || "Admin",
+        action: 'login',
+        method: 'admin',
+      });
 
       setMessage({ text: "Authentication successful. Accessing Admin Portal...", type: "success" });
       setTimeout(() => {

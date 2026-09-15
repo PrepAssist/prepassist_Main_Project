@@ -20,6 +20,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Mail, Lock, ArrowRight, Loader2, User, Phone, MapPin, Eye, EyeOff, BrainCircuit, Target } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { recordAuthLog } from "@/lib/auth-logger";
 
 export default function LoginPage() {
   const [isLogin, setIsLogin] = useState(true);
@@ -104,7 +105,14 @@ export default function LoginPage() {
         }
 
         // Direct Authentication Array via Firebase
-        await signInWithEmailAndPassword(auth, cleanEmail, password);
+        const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+        await recordAuthLog({
+          userId: cred.user.uid,
+          email: cred.user.email || cleanEmail,
+          fullName: cred.user.displayName,
+          action: 'login',
+          method: 'password',
+        });
         window.location.href = "/dashboard";
       } else {
         // Deep Structural Registration Logic passing Metadata instantly
@@ -147,6 +155,15 @@ export default function LoginPage() {
            role: "student",
            createdAt: new Date().toISOString()
         });
+
+        // Record signup access log
+        await recordAuthLog({
+          userId: user.uid,
+          email: user.email || cleanEmail,
+          fullName: fullName,
+          action: 'signup',
+          method: 'password',
+        });
         
         // Send verification email
         await sendEmailVerification(user);
@@ -180,7 +197,25 @@ export default function LoginPage() {
          role: "student",
          createdAt: new Date().toISOString()
       });
+
+      // Record Google signup event
+      await recordAuthLog({
+        userId: user.uid,
+        email: user.email || "",
+        fullName: user.displayName,
+        action: 'signup',
+        method: 'google',
+      });
     }
+
+    // Record login event
+    await recordAuthLog({
+      userId: user.uid,
+      email: user.email || "",
+      fullName: user.displayName,
+      action: 'login',
+      method: 'google',
+    });
     
     if (!user.emailVerified && user.providerData.some((p: any) => p.providerId === 'password')) {
        window.location.href = "/verify-email";

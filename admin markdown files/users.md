@@ -15,6 +15,7 @@ The **User Ecosystem CMS** (`/admin/users`) is the central control plane for man
 | **Role Assignment & RBAC** | Elevate users to **admin** or assign access tiers (**user**, **student**, **banned**). | Role selector dropdown |
 | **Cloud Notes Feature Toggle** | Explicitly toggle whether the user has access to Cloud Notes & Private Vector Vault. | Boolean toggle switch |
 | **Dataset Merging Engine** | Dynamically merges Firebase Auth metadata (creation time, auth provider) with Firestore attributes. | Server-side `/api/admin/users` pipeline |
+| **Auth & Access Telemetry** | Displays exact date & time stamps for User Signup and Last Login; links directly to filtered User Auth Logs. | In-row timestamps & "Auth Logs" action button |
 
 ---
 
