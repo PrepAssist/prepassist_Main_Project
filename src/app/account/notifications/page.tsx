@@ -24,7 +24,7 @@ export default function UserNotificationsPage() {
    };
 
    // Use SWR to heavily cache these global notifications to save Firestore egress & reads
-   const { data: notifications = [], isLoading: loading } = useSWR("global_notifications", fetcher, {
+   const { data: notifications = [] as any[], isLoading: loading } = useSWR("global_notifications", fetcher, {
        revalidateOnFocus: false,
        dedupingInterval: 300000, // 5 minutes cache
    });

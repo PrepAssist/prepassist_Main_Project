@@ -1,3 +1,4 @@
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
@@ -9,7 +10,7 @@ function getBackendUrl() {
   // Prioritize EXTRACTOR_API_URL (which defaults to local 127.0.0.1:8000 in .env.local) for server-side proxy
   let base = (process.env.EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_API_URL || "").trim();
   if (!base) {
-    base = "http://127.0.0.1:8000";
+    base = "https://prepassist-extractor-848376794933.asia-south1.run.app";
   }
   return base.replace(/\/+$/, "");
 }

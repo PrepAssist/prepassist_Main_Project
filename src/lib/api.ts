@@ -2,20 +2,13 @@ import { getAuth } from "firebase/auth";
 import { app } from "./firebase";
 
 export function getApiUrl(path: string) {
-    let base = "";
-    if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-        base = `http://${window.location.hostname}:8000`;
-    } else if (typeof window === 'undefined' && process.env.NODE_ENV !== 'production') {
-        base = (process.env.EXTRACTOR_API_URL || "http://127.0.0.1:8000").trim();
-    } else {
-        base = (process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || "").trim();
-        if (!base || base.includes("localhost") || base.includes("127.0.0.1")) {
-            base = "https://prepassist-extractor-848376794933.europe-west1.run.app";
-        }
+    let base = (process.env.NEXT_PUBLIC_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || process.env.EXTRACTOR_API_URL || '').trim();
+    if (!base || base.includes('localhost') || base.includes('127.0.0.1')) {
+        base = 'https://prepassist-extractor-848376794933.asia-south1.run.app';
     }
-    base = base.replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, "https://");
-    base = base.replace(/\/+$/, "");
-    let cleanPath = path ? path.replace(/^\/+/, "") : "";
+    base = base.replace(/^http:\/\/(?!localhost|127\.0\.0\.1)/, 'https://');
+    base = base.replace(/\/+$/, '');
+    let cleanPath = path ? path.replace(/^\/+/, '') : '';
     return cleanPath ? `${base}/${cleanPath}` : base;
 }
 

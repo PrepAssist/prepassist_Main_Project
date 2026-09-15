@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect } from "react";
-import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap, Hash } from "lucide-react";
+import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap, Hash, StickyNote } from "lucide-react";
 import { db, auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, onSnapshot, query, collection, where, setDoc, increment, getDocs } from "firebase/firestore";
@@ -15,6 +15,7 @@ import SupportWidget from "./SupportWidget";
 import ReferralWidget from "./ReferralWidget";
 import CreditLedgerModal from "./CreditLedgerModal";
 import ProfileCompletionModal from "./ProfileCompletionModal";
+import { recordAuthLog } from "@/lib/auth-logger";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
    const pathname = usePathname() || "";
@@ -151,6 +152,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    }, []);
 
    const handleSignOut = async () => {
+      if (userId || userEmail) {
+         recordAuthLog({
+            userId: userId || auth.currentUser?.uid || 'unknown',
+            email: userEmail || auth.currentUser?.email || '',
+            fullName: userName || auth.currentUser?.displayName,
+            action: 'logout',
+         });
+      }
       await signOut(auth);
       router.push("/");
    };
@@ -232,6 +241,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <div className="flex-1 overflow-y-auto py-8 px-4 space-y-2">
                <div className="text-xs font-black uppercase tracking-widest text-white/30 px-4 mb-4 mt-2">Core Ecosystem</div>
                <NavLink href="/dashboard" icon={LayoutDashboard} label="Dashboard Hub" />
+               <NavLink href="/notes" icon={StickyNote} label="Notes System" />
                <a href="/courses" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all text-white/50 hover:text-white hover:bg-white/5">
                   <GraduationCap className="w-5 h-5" /> Courses
                </a>

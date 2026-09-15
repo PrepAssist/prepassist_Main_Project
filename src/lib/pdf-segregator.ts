@@ -1,3 +1,4 @@
+import { getExtractorApiUrl } from '@/lib/extractor-url';
 import { CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS } from './cloud_notes';
 
 export interface SegregatedSubjectNote {
@@ -20,7 +21,7 @@ export async function segregateTextToSubjects(
     process.env.EXTRACTOR_API_URL ||
     process.env.NEXT_PUBLIC_EXTRACTOR_API_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
-    "https://prepassist-extractor-848376794933.europe-west1.run.app"
+    "https://prepassist-extractor-848376794933.asia-south1.run.app"
   ).replace(/\/+$/, '');
 
   const res = await fetch(`${apiUrl}/api/extract/advanced/segregate-pdf`, {

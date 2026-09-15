@@ -62,18 +62,36 @@ export const uploadNoteStorage = async (file: File, userId: string): Promise<str
 };
 
 import { cleanPythonDictOrJsonToMarkdown, sanitizeXrayMarkdown } from "@/lib/normalize-content";
+import { extractSyllabusHashtags } from "@/lib/keywords";
 
 export const saveCloudNote = async (note: CloudNote): Promise<string> => {
   try {
     const noteId = note.id || "local_" + Date.now().toString(36);
     const sanitizedContent = sanitizeXrayMarkdown(cleanPythonDictOrJsonToMarkdown(note.content || ""));
     
-    const normalizedTags = (note.tags || []).map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+    // Extract authentic UPSC Syllabus Hashtags and merge with existing user tags
+    let autoSyllabusTags: string[] = [];
+    try {
+      autoSyllabusTags = extractSyllabusHashtags(note.title, sanitizedContent, note.subject);
+    } catch (e) {
+      console.warn("Syllabus hashtag extraction error:", e);
+    }
+    const existingTags = (note.tags || []).filter((t: any) => typeof t === 'string').map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+    const cleanAutoTags = autoSyllabusTags.filter((t: any) => typeof t === 'string').map(t => t.replace(/^#/, '').toLowerCase().trim()).filter(Boolean);
+    const combinedTags = Array.from(new Set([...existingTags, ...cleanAutoTags]));
     
-    // Intelligence checks against Live Admin Cloud DB utilizing rigorous Hashtag Tracking Matrix
+    // Intelligence checks against Live Admin Cloud DB utilizing Contextual Similarity Matching
     let activeUpdates: UpdatePayload[] = [];
-    if (normalizedTags.length > 0 && !note.disableUpdates) {
-       activeUpdates = await checkTopicUpdates(normalizedTags, noteId, sanitizedContent, note.ignoredUpdateIds || [], note.userId);
+    if (combinedTags.length > 0 && !note.disableUpdates) {
+       activeUpdates = await checkTopicUpdates(
+          combinedTags, 
+          noteId, 
+          sanitizedContent, 
+          note.ignoredUpdateIds || [], 
+          note.userId, 
+          note.title, 
+          note.subject
+       );
     }
 
     const finalNote = {
@@ -82,7 +100,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
       id: noteId,
       updatesList: activeUpdates,
       hasUpdates: activeUpdates.length > 0,
-      tags: normalizedTags,
+      tags: combinedTags,
       isStaged: note.isStaged !== undefined ? note.isStaged : false, // Fix: Ensure it is explicitly false
       lastSyncDate: note.lastSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined),
       lastRAGSyncDate: note.lastRAGSyncDate || (activeUpdates.length > 0 ? Date.now() : undefined),
@@ -139,7 +157,11 @@ export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
     const snap = await getDocs(q);
     const existing: CloudNote[] = [];
     snap.forEach(doc => {
-        existing.push(doc.data() as CloudNote);
+        const data = doc.data() as CloudNote;
+        existing.push({
+           ...data,
+           id: data.id || doc.id
+        });
     });
     
     // Natively sort desc by createdAt
@@ -164,7 +186,11 @@ export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[
 
     const existing: CloudNote[] = [];
     snap.forEach((doc: any) => {
-      existing.push(doc.data() as CloudNote);
+      const data = doc.data() as CloudNote;
+      existing.push({
+         ...data,
+         id: data.id || doc.id
+      });
     });
     const sorted = existing.sort((a, b) => {
       const timeA = typeof a.createdAt === 'number' ? a.createdAt : 0;
@@ -178,12 +204,86 @@ export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[
 
 const GENERIC_TAGS = new Set(['upsc', 'notes', 'study', 'general', 'currentaffairs', 'pdf', 'exam', 'test', 'ias', 'prep']);
 
-export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: string, currentContent?: string, ignoredUpdateIds: string[] = [], userId?: string): Promise<UpdatePayload[]> => {
+const STOP_WORDS = new Set([
+  'the', 'this', 'that', 'with', 'from', 'for', 'and', 'but', 'not', 'study', 'notes', 'upsc', 'ias', 'exam',
+  'preparation', 'test', 'topic', 'current', 'affairs', 'sync', 'update', 'updates', 'data', 'info', 'information',
+  'point', 'points', 'process', 'overview', 'introduction', 'conclusion', 'context', 'background', 'factor', 'factors',
+  'impact', 'effects', 'details', 'important', 'major', 'recent', 'global', 'national', 'regional', 'india', 'indian',
+  'government', 'policy', 'policies', 'system', 'systems', 'report', 'reports', 'news', 'article', 'source', 'also',
+  'been', 'have', 'were', 'will', 'about', 'into', 'than', 'more', 'some', 'such', 'their', 'which', 'there'
+]);
+
+function extractKeywords(text: string): string[] {
+  if (!text) return [];
+  const clean = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ');
+  // Allow length >= 3 to preserve crucial UPSC acronyms like rbi, mpc, gst, cag, eci, pib, etc.
+  return Array.from(new Set(clean.split(/\s+/).filter(w => w.length >= 3 && !STOP_WORDS.has(w))));
+}
+
+/**
+ * Calculates contextual and semantic similarity between a study note and a candidate update.
+ * Evaluates title overlap, entity density, and syllabus tag alignment.
+ * Requires a minimum 55% combined contextual relevance score to qualify as an authentic update.
+ */
+function calculateContextualScore(
+  noteTitle: string,
+  noteContent: string,
+  candidateTitle: string,
+  candidateContent: string,
+  noteTags: string[],
+  candidateTags: string[]
+): number {
+  const noteTitleWords = extractKeywords(noteTitle);
+  const noteContentWords = extractKeywords(noteContent.substring(0, 2500));
+  const candTitleWords = extractKeywords(candidateTitle);
+  const candContentWords = extractKeywords(candidateContent.substring(0, 2500));
+
+  // 1. Title Match Score: how many title words from note appear anywhere in candidate (title or content)
+  let titleScore = 0;
+  if (noteTitleWords.length > 0) {
+    const shared = noteTitleWords.filter(w => candTitleWords.includes(w) || candContentWords.includes(w));
+    titleScore = shared.length / noteTitleWords.length;
+  }
+
+  // 2. Content & Entity Overlap Score
+  let contentScore = 0;
+  if (noteContentWords.length > 0) {
+    const shared = noteContentWords.filter(w => candTitleWords.includes(w) || candContentWords.includes(w));
+    contentScore = Math.min(1.0, shared.length / Math.min(6, Math.max(2, noteContentWords.length)));
+  }
+
+  // 3. Syllabus Tag Alignment Score
+  let tagScore = 0;
+  if (noteTags.length > 0) {
+    const cleanCandTags = (candidateTags || []).filter((t: any) => typeof t === 'string').map(t => t.replace(/^#/, '').toLowerCase().trim());
+    const matched = noteTags.filter(t => cleanCandTags.includes(t));
+    tagScore = matched.length / Math.max(1, noteTags.length);
+  }
+
+  // If there is strong syllabus tag overlap (e.g. exact specific syllabus concept matched), add bonus
+  const tagBonus = tagScore >= 0.5 ? 0.20 : 0;
+  // If title has direct keyword overlap, add bonus
+  const titleBonus = titleScore >= 0.5 ? 0.15 : 0;
+
+  const rawScore = (titleScore * 0.40) + (contentScore * 0.35) + (tagScore * 0.25) + tagBonus + titleBonus;
+  return Math.min(1.0, rawScore);
+}
+
+export const checkTopicUpdates = async (
+  tags: string[] = [], 
+  currentNoteId?: string, 
+  currentContent?: string, 
+  ignoredUpdateIds: string[] = [], 
+  userId?: string,
+  noteTitle?: string,
+  noteSubject?: string
+): Promise<UpdatePayload[]> => {
    try {
       if (!tags || tags.length === 0) return [];
 
       // Filter out overly broad generic tags to prevent false positive matches across unrelated topics
-      let lowerTags = tags
+      let lowerTags = (tags || [])
+         .filter((t: any) => typeof t === 'string')
          .map(t => t.replace(/^#/, '').toLowerCase().trim())
          .filter(t => Boolean(t) && !GENERIC_TAGS.has(t));
 
@@ -208,63 +308,65 @@ export const checkTopicUpdates = async (tags: string[] = [], currentNoteId?: str
       ]);
 
       const updates: UpdatePayload[] = [];
-      const MATCH_THRESHOLD = 0.80; // Require 80% specific tag match
-      
-      affairsSnap.forEach(doc => {
-         if (ignoredUpdateIds.includes(doc.id)) return;
-         const data = doc.data();
-         const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
-         
-         let matchCount = 0;
-         lowerTags.forEach(tag => {
-            if (docTags.includes(tag)) matchCount++;
-         });
-         
-         const matchPercentage = matchCount / lowerTags.length;
+      const CONTEXTUAL_THRESHOLD = 0.55; // Strict 55% contextual relevance threshold
 
-         if (matchPercentage >= MATCH_THRESHOLD) {
+      const nTitle = noteTitle || "";
+      const nContent = currentContent || "";
+      
+      affairsSnap.forEach(docSnap => {
+         if (ignoredUpdateIds.includes(docSnap.id)) return;
+         const data = docSnap.data();
+         const docTags = (data.tags || []).filter((t: any) => typeof t === 'string').map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+         const candTitle = data.title || "";
+         const candContent = data.content || data.excerpt || "";
+
+         const score = calculateContextualScore(nTitle, nContent, candTitle, candContent, lowerTags, docTags);
+
+         if (score >= CONTEXTUAL_THRESHOLD) {
             updates.push({
-               title: data.title || "Target Synchronization Node",
+               title: candTitle || "Target Synchronization Node",
                source: data.source || data.sourceType || "Daily Global DB",
                date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
-               excerpt: data.content ? data.content.substring(0, 300) + "..." : "Additional synchronization parameters mapped securely.",
+               excerpt: candContent ? candContent.substring(0, 300) + "..." : "Additional synchronization parameters mapped securely.",
                imageUrl: data.imageUrl || data.fileUrl,
-               id: doc.id
+               id: docSnap.id,
+               content: candContent,
+               type: 'news'
             });
          }
       });
 
       notesSnaps.forEach(snap => {
-         snap.forEach(doc => {
-            if (ignoredUpdateIds.includes(doc.id)) return;
-            const data = doc.data();
+         snap.forEach(docSnap => {
+            if (ignoredUpdateIds.includes(docSnap.id)) return;
+            const data = docSnap.data();
             if (data.isStaged === true) {
-                const docTags = (data.tags || []).map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+                const docTags = (data.tags || []).filter((t: any) => typeof t === 'string').map((t: string) => t.replace(/^#/, '').toLowerCase().trim());
+                const candTitle = data.title || "";
+                const candContent = data.content || data.excerpt || "";
                 
-                let matchCount = 0;
-                lowerTags.forEach(tag => {
-                   if (docTags.includes(tag)) matchCount++;
-                });
-                
-                const matchPercentage = matchCount / lowerTags.length;
-
+                // Identical content check
                 let isIdenticalContent = false;
-                if (currentContent && data.content) {
+                if (currentContent && candContent) {
                    const cleanCurrent = currentContent.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
-                   const cleanDoc = data.content.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
+                   const cleanDoc = candContent.replace(/<[^>]*>?/gm, '').replace(/\s+/g, '').substring(0, 100);
                    if (cleanCurrent === cleanDoc && cleanCurrent.length > 20) {
                       isIdenticalContent = true;
                    }
                 }
 
-                if (matchPercentage >= MATCH_THRESHOLD && doc.id !== currentNoteId && !isIdenticalContent) {
+                const score = calculateContextualScore(nTitle, nContent, candTitle, candContent, lowerTags, docTags);
+
+                if (score >= CONTEXTUAL_THRESHOLD && docSnap.id !== currentNoteId && !isIdenticalContent) {
                     updates.push({
-                        title: data.title || "Raw Note",
-                        source: `Raw Notes - ${data.source || data.title || "User Upload"}`,
+                        title: candTitle || "Raw Note",
+                        source: `Raw Notes - ${data.source || candTitle || "User Upload"}`,
                         date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-                        excerpt: data.content ? data.content.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
+                        excerpt: candContent ? candContent.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
                         imageUrl: data.fileUrl || data.imageUrl,
-                        id: doc.id
+                        id: docSnap.id,
+                        content: candContent,
+                        type: 'vault'
                     });
                 }
             }

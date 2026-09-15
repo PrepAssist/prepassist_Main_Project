@@ -91,7 +91,14 @@ export default function AIPrelimsEngine() {
         const saved = localStorage.getItem("prepAssistAIQuiz");
         if (saved) {
            const data = JSON.parse(saved);
-           setQuestions(data.questions);
+           const sanitized = (data.questions || []).map((q: any) => ({
+              ...q,
+              options: (q.options || []).map((o: any) => ({
+                ...o,
+                id: (o.id || "").toUpperCase().trim()
+              })).sort((a: any, b: any) => a.id.localeCompare(b.id))
+           }));
+           setQuestions(sanitized);
            setCurrentIndex(data.currentIndex);
            setCorrectCount(data.correctCount);
            setWrongCount(data.wrongCount);
@@ -174,7 +181,14 @@ export default function AIPrelimsEngine() {
        const { results } = await res.json();
        if (!results || results.length === 0) throw new Error("AI failed to generate questions. Please try a different topic.");
        
-       setQuestions(results);
+       const sanitized = (results || []).map((q: any) => ({
+          ...q,
+          options: (q.options || []).map((o: any) => ({
+            ...o,
+            id: (o.id || "").toUpperCase().trim()
+          })).sort((a: any, b: any) => a.id.localeCompare(b.id))
+        }));
+        setQuestions(sanitized);
        setCurrentIndex(0);
        setCorrectCount(0);
        setWrongCount(0);
@@ -481,7 +495,7 @@ export default function AIPrelimsEngine() {
                 </h2>
 
                 <div className="space-y-3 relative z-10">
-                   {questions[currentIndex].options.map(opt => {
+                    {[...(questions[currentIndex]?.options || [])].sort((a, b) => (a.id || "").localeCompare(b.id || "")).map(opt => {
                       const isSelected = selectedOptionId === opt.id;
                       const isCorrectAnswer = opt.id === questions[currentIndex].correctOptionId;
                       
@@ -505,11 +519,11 @@ export default function AIPrelimsEngine() {
                            key={opt.id}
                            onClick={() => handleSelectOption(opt.id)}
                            disabled={isRevealed}
-                           className={`w-full text-left p-4 md:p-5 rounded-xl border-2 transition-all flex items-center justify-between font-medium text-sm md:text-base ${boxStyle}`}
+                           className={`w-full text-left justify-between p-4 md:p-5 rounded-xl border-2 transition-all flex items-center font-medium text-sm md:text-base ${boxStyle}`}
                          >
-                           <div className="flex gap-4 items-start">
+                           <div className="flex gap-4 items-start text-left flex-1">
                              <span className="font-black opacity-50 uppercase">[{opt.id}]</span>
-                             {opt.text}
+                             <span className="flex-1">{opt.text}</span>
                            </div>
                            {icon}
                          </button>

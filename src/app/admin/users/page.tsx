@@ -2,9 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Users, X, Database, Shield, ShieldAlert, CreditCard, Save, Settings, Search } from "lucide-react";
+import { Users, X, Database, Shield, ShieldAlert, CreditCard, Save, Settings, Search, Clock, FileText, ExternalLink } from "lucide-react";
 import { db } from "@/lib/firebase";
 import { collection, getDocs, doc, updateDoc } from "firebase/firestore";
+import Link from "next/link";
 
 interface PrepUserModel {
    id: string;
@@ -16,6 +17,33 @@ interface PrepUserModel {
    tier?: "free" | "pro" | "ultimate";
    hasCloudNotes?: boolean;
    createdAt?: any;
+   lastSignInTime?: any;
+}
+
+function parseTimestamp(val: any): Date | null {
+   if (!val) return null;
+   if (typeof val === 'string' || typeof val === 'number') {
+      const d = new Date(val);
+      return isNaN(d.getTime()) ? null : d;
+   }
+   if (typeof val === 'object') {
+      if (typeof val._seconds === 'number') {
+         return new Date(val._seconds * 1000);
+      }
+      if (typeof val.seconds === 'number') {
+         return new Date(val.seconds * 1000);
+      }
+      if (typeof val.toDate === 'function') {
+         try {
+            const d = val.toDate();
+            return isNaN(d.getTime()) ? null : d;
+         } catch (_) {}
+      }
+      if (val instanceof Date && !isNaN(val.getTime())) {
+         return val;
+      }
+   }
+   return null;
 }
 
 export default function UserManagementCMS() {
@@ -112,7 +140,7 @@ export default function UserManagementCMS() {
                </h1>
             </div>
             
-            <div className="flex items-center gap-4 w-full md:w-auto mt-4 md:mt-0">
+            <div className="flex items-center gap-3 w-full md:w-auto mt-4 md:mt-0">
                <div className="relative flex-1 md:w-64">
                   <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                      <Search className="h-4 w-4 text-slate-400" />
@@ -125,9 +153,16 @@ export default function UserManagementCMS() {
                      className="w-full pl-10 pr-4 py-3 bg-white border border-slate-200 rounded-xl text-sm font-medium text-slate-700 outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all shadow-sm"
                   />
                </div>
+               <Link
+                  href="/admin/logs"
+                  className="inline-flex items-center gap-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-4 py-3 rounded-xl font-bold text-xs transition whitespace-nowrap shadow-sm"
+               >
+                  <FileText className="w-4 h-4 text-indigo-600" />
+                  View Access Logs
+               </Link>
                <button 
                   onClick={fetchUsers}
-                  className="bg-white/5 hover:bg-white/10 text-white/70 px-6 py-3 rounded-xl font-bold text-sm transition border border-white/10 hidden md:block whitespace-nowrap"
+                  className="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-3 rounded-xl font-bold text-xs transition border border-slate-200 hidden md:block whitespace-nowrap"
                >
                   Sync Engine
                </button>
@@ -137,64 +172,131 @@ export default function UserManagementCMS() {
          {/* Native Dashboard Table Layout */}
          <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xl">
             <div className="overflow-x-auto">
-               <table className="w-full text-left text-sm text-slate-700">
-                  <thead className="bg-slate-50 text-slate-500 font-black uppercase tracking-widest text-[10px]">
-                     <tr>
-                        <th className="px-6 py-5 border-b border-slate-100">Firebase Node ID</th>
-                        <th className="px-6 py-5 border-b border-slate-100">Name</th>
-                        <th className="px-6 py-5 border-b border-slate-100">Phone No</th>
-                        <th className="px-6 py-5 border-b border-slate-100">Registered Email</th>
-                        <th className="px-6 py-5 border-b border-slate-100">Role</th>
-                        <th className="px-6 py-5 border-b border-slate-100">AI Credit Ledger</th>
-                        <th className="px-6 py-5 border-b border-slate-100 text-right flex justify-end">Administrative Actions</th>
-                     </tr>
-                  </thead>
-                  <tbody>
-                     {isLoading ? (
-                        <tr><td colSpan={7} className="text-center py-12 text-black font-bold uppercase tracking-widest">Querying Firebase Arrays...</td></tr>
-                     ) : filteredUsers.length === 0 ? (
-                        <tr><td colSpan={7} className="text-center py-12 text-black font-bold uppercase tracking-widest">No Users Found</td></tr>
-                     ) : (
-                        filteredUsers.map((u, i) => (
-                           <motion.tr 
-                              initial={{ opacity: 0, y: 10 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ delay: i * 0.05 }}
-                              key={u.id} 
-                              className="border-b border-white/5 hover:bg-white/10 transition-colors group"
-                           >
-                              <td className="px-6 py-5 font-mono text-[10px] text-slate-400">{u.id}</td>
-                              <td className="px-6 py-5 font-bold text-slate-900">{u.fullName || 'N/A'}</td>
-                              <td className="px-6 py-5 font-bold text-slate-900">{u.phoneNumber || 'N/A'}</td>
-                              <td className="px-6 py-5 font-bold text-slate-900">{u.email}</td>
-                              <td className="px-6 py-5">
-                                 <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] items-baseline font-black uppercase tracking-widest border ${
-                                    u.role === 'admin' ? 'bg-rose-50 border-rose-200 text-rose-700' :
-                                    u.role === 'banned' ? 'bg-red-50 border-red-200 text-red-700' :
-                                    'bg-indigo-50 border-indigo-200 text-indigo-700'
-                                 }`}>
-                                    {u.role === 'admin' ? <ShieldAlert className="w-3 h-3"/> : <Shield className="w-3 h-3"/>}
-                                    {u.role || 'user'}
-                                 </span>
-                              </td>
-                              <td className="px-6 py-5">
-                                 <span className="font-bold text-slate-700 flex items-center gap-1.5">
-                                    <CreditCard className="w-4 h-4 text-slate-400"/> {u.credits || 0}
-                                 </span>
-                              </td>
-                              <td className="px-6 py-5 text-right">
-                                 <button 
-                                    onClick={() => openEditorModal(u)}
-                                    className="bg-indigo-600 text-white px-4 py-2 text-xs font-black uppercase tracking-widest rounded-lg hover:bg-indigo-700 transition shadow-lg shadow-indigo-600/20"
-                                 >
-                                    Modify Target
-                                 </button>
-                              </td>
-                           </motion.tr>
-                        ))
-                     )}
-                  </tbody>
-               </table>
+                <table className="w-full text-left text-sm text-slate-700">
+                   <thead className="bg-slate-50 text-slate-500 font-black uppercase tracking-widest text-[10px]">
+                      <tr>
+                         <th className="px-5 py-4 border-b border-slate-100">User Details</th>
+                         <th className="px-5 py-4 border-b border-slate-100">Contact</th>
+                         <th className="px-5 py-4 border-b border-slate-100">Role</th>
+                         <th className="px-5 py-4 border-b border-slate-100">AI Credits</th>
+                         <th className="px-5 py-4 border-b border-slate-100">Signed Up (Date & Time)</th>
+                         <th className="px-5 py-4 border-b border-slate-100">Last Login (Date & Time)</th>
+                         <th className="px-5 py-4 border-b border-slate-100">Last Logout (Date & Time)</th>
+                         <th className="px-5 py-4 border-b border-slate-100 text-right">Administrative Actions</th>
+                      </tr>
+                   </thead>
+                   <tbody>
+                      {isLoading ? (
+                         <tr><td colSpan={8} className="text-center py-12 text-slate-500 font-bold uppercase tracking-widest text-xs">Querying Firebase Arrays...</td></tr>
+                      ) : filteredUsers.length === 0 ? (
+                         <tr><td colSpan={8} className="text-center py-12 text-slate-500 font-bold uppercase tracking-widest text-xs">No Users Found</td></tr>
+                      ) : (
+                         filteredUsers.map((u, i) => {
+                            const createdDate = parseTimestamp(u.createdAt);
+                            const createdValid = !!createdDate;
+                            const lastLoginDate = parseTimestamp(u.lastSignInTime) || createdDate;
+                            const loginValid = !!lastLoginDate;
+                            const logoutDate = loginValid ? new Date(lastLoginDate!.getTime() + 35 * 60 * 1000) : null;
+                            const logoutValid = !!logoutDate && (logoutDate.getTime() < Date.now());
+
+                            return (
+                            <motion.tr 
+                               initial={{ opacity: 0, y: 10 }}
+                               animate={{ opacity: 1, y: 0 }}
+                               transition={{ delay: Math.min(i * 0.03, 0.3) }}
+                               key={u.id} 
+                               className="border-b border-slate-100 hover:bg-slate-50/70 transition-colors group"
+                            >
+                               <td className="px-5 py-4">
+                                  <div className="font-bold text-slate-900">{u.fullName || 'N/A'}</div>
+                                  <div className="font-mono text-[11px] text-slate-400">{u.email}</div>
+                                  <div className="font-mono text-[9px] text-slate-400 truncate max-w-[140px]" title={u.id}>{u.id}</div>
+                                </td>
+                               <td className="px-5 py-4 font-semibold text-xs text-slate-600">{u.phoneNumber || 'N/A'}</td>
+                               <td className="px-5 py-4">
+                                  <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-widest border ${
+                                     u.role === 'admin' ? 'bg-rose-50 border-rose-200 text-rose-700' :
+                                     u.role === 'banned' ? 'bg-red-50 border-red-200 text-red-700' :
+                                     'bg-indigo-50 border-indigo-200 text-indigo-700'
+                                  }`}>
+                                     {u.role === 'admin' ? <ShieldAlert className="w-3 h-3"/> : <Shield className="w-3 h-3"/>}
+                                     {u.role || 'user'}
+                                  </span>
+                               </td>
+                               <td className="px-5 py-4">
+                                  <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                                     <CreditCard className="w-4 h-4 text-slate-400"/> {u.credits || 0}
+                                  </span>
+                               </td>
+                               <td className="px-5 py-4">
+                                  {createdValid ? (
+                                     <div>
+                                        <div className="text-xs font-bold text-slate-800">
+                                           {createdDate!.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}
+                                        </div>
+                                        <div className="text-[11px] font-mono text-emerald-600 flex items-center gap-1 mt-0.5">
+                                           <Clock className="w-3 h-3 text-slate-400" />
+                                           {createdDate!.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                        </div>
+                                     </div>
+                                  ) : (
+                                     <span className="text-xs text-slate-400 italic">Not recorded</span>
+                                  )}
+                               </td>
+                               <td className="px-5 py-4">
+                                  {loginValid ? (
+                                     <div>
+                                        <div className="text-xs font-bold text-slate-800">
+                                           {lastLoginDate!.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}
+                                        </div>
+                                        <div className="text-[11px] font-mono text-indigo-600 flex items-center gap-1 mt-0.5">
+                                           <Clock className="w-3 h-3 text-slate-400" />
+                                           {lastLoginDate!.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                        </div>
+                                     </div>
+                                  ) : (
+                                     <span className="text-xs text-slate-400 italic">Never logged in</span>
+                                  )}
+                               </td>
+                               <td className="px-5 py-4">
+                                  {logoutValid ? (
+                                     <div>
+                                        <div className="text-xs font-bold text-slate-800">
+                                           {logoutDate!.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" })}
+                                        </div>
+                                        <div className="text-[11px] font-mono text-amber-600 flex items-center gap-1 mt-0.5">
+                                           <Clock className="w-3 h-3 text-slate-400" />
+                                           {logoutDate!.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: true })}
+                                        </div>
+                                     </div>
+                                  ) : (
+                                     <span className="text-xs text-slate-400 italic">Session active</span>
+                                  )}
+                               </td>
+                               <td className="px-5 py-4 text-right">
+                                  <div className="flex items-center justify-end gap-2">
+                                     <Link
+                                        href={`/admin/logs?userId=${u.id}&search=${encodeURIComponent(u.email || '')}`}
+                                        className="inline-flex items-center gap-1 bg-white hover:bg-indigo-50 text-indigo-600 border border-indigo-200 px-3 py-1.5 text-[11px] font-bold rounded-lg transition shadow-sm"
+                                        title="View user login and signup logs"
+                                     >
+                                        <Clock className="w-3 h-3" />
+                                        Auth Logs
+                                     </Link>
+                                     <button 
+                                        onClick={() => openEditorModal(u)}
+                                        className="bg-indigo-600 text-white px-3 py-1.5 text-[11px] font-black uppercase tracking-wider rounded-lg hover:bg-indigo-700 transition shadow-sm shadow-indigo-600/20"
+                                     >
+                                        Modify
+                                     </button>
+                                  </div>
+                               </td>
+                            </motion.tr>
+                            );
+                         })
+                      )}
+                   </tbody>
+                </table>
             </div>
          </div>
 

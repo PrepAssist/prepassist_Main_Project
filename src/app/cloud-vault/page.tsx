@@ -7,7 +7,7 @@ import { db, auth, storage } from "@/lib/firebase";
 import { ref, deleteObject } from "firebase/storage";
 import { Database, FileText, Download, Trash2, Loader2, ArrowUpRight, Search, Clock, AlertTriangle, Hash, ArrowUpDown, HardDrive, Eye, X, BookOpen, Wand2, Sparkles, CheckCircle2, Coins, Check } from "lucide-react";
 import ReactMarkdown from 'react-markdown';
-import { doc, onSnapshot, collection, query, where, getDocs } from "firebase/firestore";
+import { doc, onSnapshot, collection, query, where, getDocs, writeBatch, deleteDoc } from "firebase/firestore";
 import { normalizeToHTML } from '@/lib/normalize-content';
 import { fetchUserProfile, deductCredit } from "@/lib/credits";
 import Link from 'next/link';
@@ -67,11 +67,21 @@ export default function CloudVaultManager() {
    const [selectedNote, setSelectedNote] = useState<CloudNote | null>(null);
    const [hasAccess, setHasAccess] = useState<boolean>(true);
 
+   // Selection state
+   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
+
    // Segregation & Credits state
-   const [segregateTargetNote, setSegregateTargetNote] = useState<CloudNote | null>(null);
+   const [segregateTargetNotes, setSegregateTargetNotes] = useState<CloudNote[] | null>(null);
    const [isSegregatingId, setIsSegregatingId] = useState<string | null>(null);
    const [segregationStatus, setSegregationStatus] = useState<string>("");
    const [successResult, setSuccessResult] = useState<{ subjects: string[]; count: number; noteTitle: string } | null>(null);
+
+   // Delete modal state
+   const [deleteTargetNotes, setDeleteTargetNotes] = useState<CloudNote[] | null>(null);
+   const [isDeletingBulk, setIsDeletingBulk] = useState<boolean>(false);
+   const [deleteProgress, setDeleteProgress] = useState<{ current: number; total: number }>({ current: 0, total: 0 });
+   const [deleteSuccessResult, setDeleteSuccessResult] = useState<{ count: number; freedBytes: number } | null>(null);
+   const [actionError, setActionError] = useState<{ title: string; message: string; isCreditError?: boolean } | null>(null);
 
    const refreshNotes = async (uid: string) => {
       try {
@@ -126,129 +136,201 @@ export default function CloudVaultManager() {
 
    const getWeight = (n: CloudNote) => n.fileSizeBytes || 102400;
 
-   const handleDeleteNode = async (note: CloudNote) => {
-      if (!confirm("Are you absolutely sure you want to permanently purge this document from your Cloud Database? This is non-reversible.")) return;
-      
-      setIsDeleting(note.id || "processing");
-      
-      const freedSpace = getWeight(note);
-
-      try {
-          if (note.fileUrl) {
-             try {
-                if (note.fileUrl.includes("firebasestorage") || note.fileUrl.includes("google")) {
-                   const qSameFile = query(collection(db, "cloud_notes"), where("fileUrl", "==", note.fileUrl));
-                   const snap = await getDocs(qSameFile);
-                   
-                   if (snap.docs.length <= 1) {
-                      const fileRef = ref(storage, note.fileUrl);
-                      await deleteObject(fileRef);
-                   } else {
-                      console.log("File is shared by other notes. Skipping physical deletion to preserve access.");
-                   }
-                }
-             } catch (storageError) {
-                console.error("Storage Purge Missed/Skipped:", storageError);
-             }
-          }
-
-         await deleteCloudNote(note);
-         setNotes(prev => prev.filter(n => n.id !== note.id));
-
-         if (freedSpace > 0) {
-            alert(`Success! You have freed ${formatBytes(freedSpace)} of Cloud Space.`);
-         } else {
-            alert(`Node purged successfully.`);
-         }
-      } catch (e: any) {
-         alert("Failed to securely purge data: " + e.message);
-      }
-      
-      setIsDeleting(null);
+   // Checkbox Selection Helpers
+   const toggleSelectNote = (id: string) => {
+      setSelectedNoteIds(prev => 
+         prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
+      );
    };
 
-   // Execute PDF Subject Segregation and Auto-Publishing
-   const handleExecuteSegregation = async (note: CloudNote) => {
-      if (!userId) return;
-      setSegregateTargetNote(null);
-      setIsSegregatingId(note.id || "active");
-      setSegregationStatus("Reading PDF & Extracting Text...");
+   // High-Performance Single or Bulk Purge of Cloud Notes
+   const handleExecuteDeleteNotes = async (targetNotes: CloudNote[]) => {
+      if (!targetNotes || targetNotes.length === 0) return;
+      
+      const validNotes = targetNotes.filter(n => !!n.id);
+      if (validNotes.length === 0) return;
+
+      setIsDeletingBulk(true);
+      setDeleteProgress({ current: 0, total: validNotes.length });
+      setDeleteTargetNotes(null);
+      
+      let freedSpace = 0;
+      let successCount = 0;
+
+      validNotes.forEach(n => { freedSpace += getWeight(n); });
 
       try {
-         let res: Response;
-         if (note.fileUrl) {
-            setSegregationStatus("Segregating content strictly into Notes Tracker subjects...");
-            res = await fetch("/api/notes/segregate-pdf", {
-               method: "POST",
-               headers: { "Content-Type": "application/json" },
-               body: JSON.stringify({
-                  fileUrl: note.fileUrl,
-                  pdfTitle: note.title
-               })
+         // 1. Batch delete from Firestore in chunks of 400 (Firestore maximum batch limit is 500)
+         const CHUNK_SIZE = 400;
+         for (let i = 0; i < validNotes.length; i += CHUNK_SIZE) {
+            const chunk = validNotes.slice(i, i + CHUNK_SIZE);
+            const batch = writeBatch(db);
+            chunk.forEach(n => {
+               if (n.id) {
+                  batch.delete(doc(db, "cloud_notes", n.id));
+               }
             });
-         } else if (note.content) {
-            // Text node
-            setSegregationStatus("Segregating text content into Notes Tracker subjects...");
-            res = await fetch("/api/notes/segregate-pdf", {
-               method: "POST",
-               headers: { "Content-Type": "application/json" },
-               body: JSON.stringify({
-                  rawText: note.content,
-                  pdfTitle: note.title
-               })
-            });
-         } else {
-            throw new Error("No physical PDF URL or content payload found for this node.");
+            await batch.commit();
+            successCount += chunk.length;
+            setDeleteProgress({ current: Math.min(validNotes.length, i + chunk.length), total: validNotes.length });
          }
 
-         if (!res.ok) {
-            const errJson = await res.json().catch(() => ({}));
-            throw new Error(errJson.error || `Server returned ${res.status}`);
-         }
+         // 2. Asynchronously delete storage files in background
+         const fileUrlsToDelete = validNotes.map(n => n.fileUrl).filter((url): url is string => !!url && (url.includes("firebasestorage") || url.includes("google")));
+         const uniqueFileUrls = Array.from(new Set(fileUrlsToDelete));
+         Promise.allSettled(
+            uniqueFileUrls.map(async (url) => {
+               try {
+                  const fileRef = ref(storage, url);
+                  await deleteObject(fileRef);
+               } catch (e) {}
+            })
+         ).catch(() => {});
 
-         const data = await res.json();
-         if (!data.notes || !Array.isArray(data.notes) || data.notes.length === 0) {
-            throw new Error("No subjects could be segregated from this PDF.");
-         }
+         // 3. Update React state immediately
+         const deletedIds = validNotes.map(n => n.id) as string[];
+         setNotes(prev => prev.filter(n => !n.id || !deletedIds.includes(n.id)));
+         setSelectedNoteIds(prev => prev.filter(id => !deletedIds.includes(id)));
 
-         setSegregationStatus("Publishing segregated notes to Notes Tracker...");
-
-         // Save each segregated note to Firestore cloud_notes with isStaged: false
-         const publishedSubjects: string[] = [];
-         for (const segNote of data.notes) {
-            await saveCloudNote({
-               userId: userId,
-               title: segNote.title,
-               subject: segNote.subject,
-               categoryType: segNote.categoryType || 'core',
-               type: 'text',
-               content: segNote.content,
-               fileUrl: note.fileUrl, // Preserve link to source PDF
-               tags: segNote.tags || [segNote.subject.toLowerCase()],
-               isStaged: false, // Publishes directly to Notes Tracker!
-               createdAt: Date.now()
-            });
-            publishedSubjects.push(segNote.subject);
-         }
-
-         // Post-Success: Deduct 5 AI Credits atomically
-         await deductCredit(userId, 5, "Cloud Vault PDF Auto-Publish to Notes Tracker");
-         setUserCredits(prev => Math.max(0, prev - 5));
-
-         // Refresh notes list to show newly published notes
-         await refreshNotes(userId);
-
-         // Display Success Result Toast / Modal
-         const uniqueSubjects = Array.from(new Set(publishedSubjects));
-         setSuccessResult({
-            subjects: uniqueSubjects,
-            count: data.notes.length,
-            noteTitle: formatNoteTitle(note.title)
+         // 4. Show Sleek In-App Success Modal
+         setDeleteSuccessResult({
+            count: successCount,
+            freedBytes: freedSpace
          });
+      } catch (err: any) {
+         console.error("Bulk Deletion Error:", err);
+         setActionError({
+            title: "Purge Failed",
+            message: err.message || "Failed to permanently delete selected documents."
+         });
+      } finally {
+         setIsDeletingBulk(false);
+      }
+   };
 
+   // Execute Single or Bulk PDF Subject Segregation and Auto-Publishing
+   const handleExecuteSegregation = async (targetNotes: CloudNote[]) => {
+      if (!userId || !targetNotes || targetNotes.length === 0) return;
+      
+      const totalCost = targetNotes.length * 5;
+      if (userCredits < totalCost) {
+         setActionError({
+            title: "Insufficient AI Credits",
+            message: `You need ${totalCost} credits to auto-publish ${targetNotes.length} document(s). Your current balance is ${userCredits} Credits.`,
+            isCreditError: true
+         });
+         return;
+      }
+
+      setSegregateTargetNotes(null);
+      setIsSegregatingId("active");
+
+      const publishedSubjects: string[] = [];
+      let totalPublishedCount = 0;
+      let processedCount = 0;
+
+      try {
+         for (const note of targetNotes) {
+            processedCount++;
+            setSegregationStatus(`Auto-Publishing (${processedCount}/${targetNotes.length}): "${formatNoteTitle(note.title)}"...`);
+
+            let segregatedNotes: Array<{ title: string; subject: string; content: string; categoryType?: 'core' | 'optional' | 'other'; tags?: string[] }> = [];
+
+            // 1. Try FastAPI Extractor / segregate-pdf API
+            try {
+               let res: Response;
+               if (note.fileUrl) {
+                  res = await fetch("/api/notes/segregate-pdf", {
+                     method: "POST",
+                     headers: { "Content-Type": "application/json" },
+                     body: JSON.stringify({
+                        fileUrl: note.fileUrl,
+                        pdfTitle: note.title
+                     })
+                  });
+               } else {
+                  res = await fetch("/api/notes/segregate-pdf", {
+                     method: "POST",
+                     headers: { "Content-Type": "application/json" },
+                     body: JSON.stringify({
+                        rawText: note.content || note.title,
+                        pdfTitle: note.title
+                     })
+                  });
+               }
+
+               if (res.ok) {
+                  const data = await res.json();
+                  if (data.notes && Array.isArray(data.notes) && data.notes.length > 0) {
+                     segregatedNotes = data.notes;
+                  }
+               }
+            } catch (fetchErr) {
+               console.warn("Segregation API call warning:", fetchErr);
+            }
+
+            // 2. Resilient Fallback: If extractor yielded no separate notes, publish directly as structured subject note
+            if (segregatedNotes.length === 0) {
+               segregatedNotes = [{
+                  title: formatNoteTitle(note.title),
+                  subject: note.subject || "General Studies",
+                  categoryType: note.categoryType || "core",
+                  content: note.content || `# ${formatNoteTitle(note.title)}\n\n*(Auto-Published from Cloud Vault)*\n\n${note.fileUrl ? `[View Source Document](${note.fileUrl})` : ''}`,
+                  tags: note.tags && note.tags.length > 0 ? note.tags : [(note.subject || 'general').toLowerCase()]
+               }];
+            }
+
+            // 3. Save each segregated note into Firestore with isStaged: false (Publishes directly to Notes Tracker)
+            for (const segNote of segregatedNotes) {
+               await saveCloudNote({
+                  userId: userId,
+                  title: segNote.title,
+                  subject: segNote.subject,
+                  categoryType: segNote.categoryType || 'core',
+                  type: 'text',
+                  content: segNote.content,
+                  fileUrl: note.fileUrl,
+                  tags: segNote.tags || [segNote.subject.toLowerCase()],
+                  isStaged: false, // Publishes directly into Notes Tracker!
+                  createdAt: Date.now()
+               });
+               publishedSubjects.push(segNote.subject);
+               totalPublishedCount++;
+            }
+         }
+
+         if (totalPublishedCount > 0) {
+            const actualDeduction = processedCount * 5;
+            try {
+               await deductCredit(userId, actualDeduction, `Cloud Vault Auto-Publish (${processedCount} docs)`);
+            } catch (creditErr) {
+               console.warn("Credit deduction warning:", creditErr);
+            }
+            setUserCredits(prev => Math.max(0, prev - actualDeduction));
+
+            await refreshNotes(userId);
+
+            const uniqueSubjects = Array.from(new Set(publishedSubjects));
+            setSuccessResult({
+               subjects: uniqueSubjects,
+               count: totalPublishedCount,
+               noteTitle: targetNotes.length === 1 ? formatNoteTitle(targetNotes[0].title) : `${targetNotes.length} Selected Documents`
+            });
+
+            const processedIds = targetNotes.map(n => n.id).filter(Boolean) as string[];
+            setSelectedNoteIds(prev => prev.filter(id => !processedIds.includes(id)));
+         } else {
+            setActionError({
+               title: "Extraction Incomplete",
+               message: "No structured subjects could be extracted from the selected document(s)."
+            });
+         }
       } catch (err: any) {
          console.error("Segregation Error:", err);
-         alert("Failed to segregate PDF: " + (err.message || String(err)));
+         setActionError({
+            title: "Auto-Publish Error",
+            message: err.message || "Failed to auto-publish selected document(s) to Notes Tracker."
+         });
       } finally {
          setIsSegregatingId(null);
          setSegregationStatus("");
@@ -275,6 +357,17 @@ export default function CloudVaultManager() {
       n.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
       n.subject.toLowerCase().includes(searchQuery.toLowerCase())
    );
+
+   const displayedIds = displayedNotes.map(n => n.id).filter(Boolean) as string[];
+   const isAllSelected = displayedIds.length > 0 && displayedIds.every(id => selectedNoteIds.includes(id));
+
+   const toggleSelectAll = () => {
+      if (isAllSelected) {
+         setSelectedNoteIds(prev => prev.filter(id => !displayedIds.includes(id)));
+      } else {
+         setSelectedNoteIds(prev => Array.from(new Set([...prev, ...displayedIds])));
+      }
+   };
 
    return (
       <div className="min-h-screen bg-[#fdfcfb] text-slate-800 font-sans pb-24 selection:bg-indigo-500/20">
@@ -376,6 +469,72 @@ export default function CloudVaultManager() {
                </div>
             </div>
 
+            {/* Bulk Selection Action Toolbar */}
+            <AnimatePresence>
+               {selectedNoteIds.length > 0 && (
+                  <motion.div 
+                     initial={{ opacity: 0, y: -10 }}
+                     animate={{ opacity: 1, y: 0 }}
+                     exit={{ opacity: 0, y: -10 }}
+                     className="mb-6 bg-gradient-to-r from-indigo-50/90 via-white to-indigo-50/90 text-slate-800 px-6 py-3.5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 shadow-md border border-indigo-200/80"
+                  >
+                     <div className="flex items-center gap-3">
+                        <button
+                           onClick={toggleSelectAll}
+                           className={`px-3.5 py-1.5 rounded-xl border text-xs font-bold transition-all flex items-center gap-2 shadow-sm ${
+                              isAllSelected 
+                                 ? 'bg-indigo-50 border-indigo-300 text-indigo-700' 
+                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                           }`}
+                        >
+                           <div className={`w-4 h-4 rounded border flex items-center justify-center transition-colors shrink-0 ${
+                              isAllSelected 
+                                 ? 'bg-indigo-600 border-indigo-600 text-white' 
+                                 : 'bg-white border-slate-300'
+                           }`}>
+                              {isAllSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                           </div>
+                           <span>{isAllSelected ? "Deselect All" : "Select All"}</span>
+                        </button>
+
+                        <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white border border-indigo-100 text-indigo-900 text-xs font-bold shadow-sm">
+                           <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse"></span>
+                           <strong className="text-indigo-700">{selectedNoteIds.length}</strong> {selectedNoteIds.length === 1 ? 'document' : 'documents'} selected
+                        </span>
+                     </div>
+
+                     <div className="flex items-center gap-3 w-full sm:w-auto">
+                        <button
+                           onClick={() => {
+                              const targetNotes = notes.filter(n => n.id && selectedNoteIds.includes(n.id));
+                              setSegregateTargetNotes(targetNotes);
+                           }}
+                           className="flex-1 sm:flex-none px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm"
+                        >
+                           <Wand2 className="w-4 h-4" /> Auto-Publish ({selectedNoteIds.length})
+                        </button>
+
+                        <button
+                           onClick={() => {
+                              const targetNotes = notes.filter(n => n.id && selectedNoteIds.includes(n.id));
+                              setDeleteTargetNotes(targetNotes);
+                           }}
+                           className="flex-1 sm:flex-none px-5 py-2.5 bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 text-xs font-black uppercase tracking-wider rounded-xl transition-all flex items-center justify-center gap-2 shadow-sm"
+                        >
+                           <Trash2 className="w-4 h-4" /> Delete ({selectedNoteIds.length})
+                        </button>
+
+                        <button
+                           onClick={() => setSelectedNoteIds([])}
+                           className="text-xs text-slate-500 hover:text-slate-800 font-bold px-3 py-2 transition-colors"
+                        >
+                           Clear
+                        </button>
+                     </div>
+                  </motion.div>
+               )}
+            </AnimatePresence>
+
             {isLoading ? (
                <div className="flex flex-col items-center justify-center h-[40vh]">
                   <Loader2 className="w-10 h-10 text-indigo-500 animate-spin mb-4" />
@@ -403,7 +562,7 @@ export default function CloudVaultManager() {
                <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden">
                   
                   {/* Table Headers */}
-                  <div className="grid grid-cols-12 gap-4 p-6 bg-slate-50 border-b border-slate-100 text-[10px] lg:text-xs font-black uppercase tracking-widest text-slate-400">
+                  <div className="grid grid-cols-12 gap-4 p-6 bg-slate-50 border-b border-slate-100 text-[10px] lg:text-xs font-black uppercase tracking-widest text-slate-400 items-center">
                      <div className="col-span-12 md:col-span-4">Data Payload (Title / Matrix)</div>
                      <div className="col-span-4 md:col-span-2">Format</div>
                      <div className="col-span-4 md:col-span-2">Memory Size</div>
@@ -417,6 +576,7 @@ export default function CloudVaultManager() {
                            const isLegacy = !note.fileSizeBytes;
                            const displayedBytes = formatBytes(getWeight(note));
                            const isProcessing = isSegregatingId === note.id;
+                           const isChecked = !!(note.id && selectedNoteIds.includes(note.id));
 
                            return (
                            <motion.div 
@@ -424,11 +584,17 @@ export default function CloudVaultManager() {
                               initial={{ opacity: 0, y: 10 }}
                               animate={{ opacity: 1, y: 0 }}
                               exit={{ opacity: 0, height: 0 }}
-                              className="grid grid-cols-12 gap-y-4 md:gap-4 p-6 items-center transition-colors hover:bg-slate-50 group"
+                              className={`grid grid-cols-12 gap-y-4 md:gap-4 p-6 items-center transition-colors group ${isChecked ? 'bg-indigo-50/40' : 'hover:bg-slate-50'}`}
                            >
                               
                               {/* Root Target Block */}
-                              <div className="col-span-12 md:col-span-4 flex items-start gap-4 pr-4">
+                              <div className="col-span-12 md:col-span-4 flex items-start gap-3 pr-4">
+                                 <input 
+                                    type="checkbox" 
+                                    checked={isChecked}
+                                    onChange={() => note.id && toggleSelectNote(note.id)}
+                                    className="w-4 h-4 accent-indigo-600 rounded cursor-pointer shrink-0 mt-3"
+                                 />
                                  <div className={`p-3 rounded-xl shrink-0 ${note.type === 'file' ? 'bg-indigo-50 text-indigo-600' : 'bg-emerald-50 text-emerald-600'}`}>
                                     <FileText className="w-5 h-5" />
                                  </div>
@@ -473,26 +639,6 @@ export default function CloudVaultManager() {
 
                               {/* Destructive & Constructive Pipeline Actions */}
                               <div className="col-span-12 md:col-span-2 flex items-center justify-end gap-2 mt-4 md:mt-0">
-                                 {/* Segregate to Notes Tracker Button */}
-                                 <button
-                                    onClick={() => setSegregateTargetNote(note)}
-                                    disabled={isProcessing}
-                                    className="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-700 hover:bg-indigo-600 hover:text-white transition-all shadow-sm group-hover:shadow-md flex items-center gap-1.5 text-xs font-bold disabled:opacity-50"
-                                    title="Segregate into Notes Tracker (5 AI Credits)"
-                                 >
-                                    {isProcessing ? (
-                                       <>
-                                          <Loader2 className="w-4 h-4 animate-spin" />
-                                          <span className="hidden lg:inline text-[10px] uppercase font-black">Processing</span>
-                                       </>
-                                    ) : (
-                                       <>
-                                          <Wand2 className="w-4 h-4" />
-                                          <span className="hidden lg:inline text-[10px] uppercase font-black">Auto-Publish</span>
-                                       </>
-                                    )}
-                                 </button>
-
                                  <button 
                                     onClick={() => setSelectedNote(note)}
                                     className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-indigo-600 hover:bg-indigo-50 hover:border-indigo-200 transition-all shadow-sm group-hover:shadow-md outline-none"
@@ -528,15 +674,6 @@ export default function CloudVaultManager() {
                                        <Download className="w-4 h-4" />
                                     </button>
                                  )}
-
-                                 <button 
-                                    onClick={() => handleDeleteNode(note)}
-                                    disabled={isDeleting === note.id}
-                                    className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-400 hover:text-red-600 hover:bg-red-50 hover:border-red-200 transition-all shadow-sm group-hover:shadow-md disabled:opacity-50 disabled:cursor-wait"
-                                    title="Purge Node Permanently"
-                                 >
-                                    {isDeleting === note.id ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <Trash2 className="w-4 h-4" />}
-                                 </button>
                               </div>
 
                            </motion.div>
@@ -555,15 +692,15 @@ export default function CloudVaultManager() {
             </div>
          </div>
 
-         {/* 5 AI Credits Confirmation Modal */}
+         {/* Auto-Publish to Notes Tracker Confirmation Modal */}
          <AnimatePresence>
-            {segregateTargetNote && (
+            {segregateTargetNotes && segregateTargetNotes.length > 0 && (
                <motion.div 
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
-                  onClick={() => setSegregateTargetNote(null)}
+                  onClick={() => setSegregateTargetNotes(null)}
                >
                   <motion.div 
                      initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -583,7 +720,7 @@ export default function CloudVaultManager() {
                            </div>
                         </div>
                         <button 
-                           onClick={() => setSegregateTargetNote(null)}
+                           onClick={() => setSegregateTargetNotes(null)}
                            className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
                         >
                            <X className="w-5 h-5" />
@@ -592,34 +729,52 @@ export default function CloudVaultManager() {
 
                      <div className="space-y-4 mb-6">
                         <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl">
-                           <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Target Document</span>
-                           <h4 className="font-bold text-slate-900 text-base mt-1 truncate">{formatNoteTitle(segregateTargetNote.title)}</h4>
+                           <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                              TARGET DOCUMENT{segregateTargetNotes.length > 1 ? `S (${segregateTargetNotes.length})` : ''}
+                           </span>
+                           {segregateTargetNotes.length === 1 ? (
+                              <h4 className="font-bold text-slate-900 text-base mt-1 truncate">
+                                 {formatNoteTitle(segregateTargetNotes[0].title)}
+                              </h4>
+                           ) : (
+                              <div className="mt-2 max-h-32 overflow-y-auto space-y-1.5 custom-scrollbar pr-1">
+                                 {segregateTargetNotes.map((n, i) => (
+                                    <div key={n.id || i} className="text-xs font-bold text-slate-800 bg-white border border-slate-200 px-3 py-1.5 rounded-lg truncate flex items-center justify-between">
+                                       <span className="truncate">{formatNoteTitle(n.title)}</span>
+                                       <span className="text-[9px] font-black uppercase text-indigo-600 ml-2 shrink-0">{n.subject}</span>
+                                    </div>
+                                 ))}
+                              </div>
+                           )}
                         </div>
 
                         <p className="text-slate-600 text-sm leading-relaxed">
-                           Our AI will extract all topics from this PDF, categorize them strictly under predefined subject sections (Polity, Economy, Environment, History, etc.), and publish them automatically to your <strong>Notes Tracker</strong>.
+                           Our AI will extract all topics from {segregateTargetNotes.length > 1 ? `these ${segregateTargetNotes.length} documents` : 'this PDF'}, categorize them strictly under predefined subject sections (Polity, Economy, Environment, History, etc.), and publish them automatically to your <strong>Notes Tracker</strong>.
                         </p>
 
                         <div className="grid grid-cols-2 gap-4">
                            <div className="bg-indigo-50 border border-indigo-100 p-4 rounded-2xl flex flex-col justify-center">
                               <span className="text-[10px] font-black uppercase tracking-widest text-indigo-500 mb-1">Execution Cost</span>
                               <span className="text-2xl font-black text-indigo-700 flex items-center gap-1.5">
-                                 <Coins className="w-5 h-5 text-indigo-500" /> 5 Credits
+                                 <Coins className="w-5 h-5 text-indigo-500" /> {5 * segregateTargetNotes.length} Credits
                               </span>
+                              {segregateTargetNotes.length > 1 && (
+                                 <span className="text-[10px] font-bold text-indigo-400 mt-0.5">5 Credits × {segregateTargetNotes.length} docs</span>
+                              )}
                            </div>
                            <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl flex flex-col justify-center">
                               <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Your Balance</span>
-                              <span className={`text-2xl font-black ${userCredits >= 5 ? 'text-emerald-600' : 'text-red-500'} flex items-center gap-1.5`}>
+                              <span className={`text-2xl font-black ${userCredits >= (5 * segregateTargetNotes.length) ? 'text-emerald-600' : 'text-red-500'} flex items-center gap-1.5`}>
                                  <Coins className="w-5 h-5" /> {userCredits} Credits
                               </span>
                            </div>
                         </div>
 
-                        {userCredits < 5 && (
+                        {userCredits < (5 * segregateTargetNotes.length) && (
                            <div className="bg-red-50 border border-red-200 p-4 rounded-2xl flex items-start gap-3 text-red-700 text-xs font-medium">
                               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                               <div>
-                                 <strong>Insufficient AI Credits.</strong> You need 5 credits to execute subject segregation. Please top up your credits to continue.
+                                 <strong>Insufficient AI Credits.</strong> You need {5 * segregateTargetNotes.length} credits to execute subject segregation. Please top up your credits to continue.
                               </div>
                            </div>
                         )}
@@ -627,18 +782,18 @@ export default function CloudVaultManager() {
 
                      <div className="flex items-center gap-3">
                         <button
-                           onClick={() => setSegregateTargetNote(null)}
+                           onClick={() => setSegregateTargetNotes(null)}
                            className="flex-1 py-3.5 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition-all"
                         >
                            Cancel
                         </button>
 
-                        {userCredits >= 5 ? (
+                        {userCredits >= (5 * segregateTargetNotes.length) ? (
                            <button
-                              onClick={() => handleExecuteSegregation(segregateTargetNote)}
+                              onClick={() => handleExecuteSegregation(segregateTargetNotes)}
                               className="flex-1 py-3.5 px-5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm transition-all shadow-md flex items-center justify-center gap-2"
                            >
-                              <Sparkles className="w-4 h-4" /> Confirm (Deduct 5 Credits)
+                              <Sparkles className="w-4 h-4" /> Confirm (Deduct {5 * segregateTargetNotes.length} Credits)
                            </button>
                         ) : (
                            <Link
@@ -648,6 +803,102 @@ export default function CloudVaultManager() {
                               Recharge Credits →
                            </Link>
                         )}
+                     </div>
+                  </motion.div>
+               </motion.div>
+            )}
+         </AnimatePresence>
+
+         {/* Delete Confirmation Modal */}
+         <AnimatePresence>
+            {deleteTargetNotes && deleteTargetNotes.length > 0 && (
+               <motion.div 
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+                  onClick={() => setDeleteTargetNotes(null)}
+               >
+                  <motion.div 
+                     initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                     animate={{ opacity: 1, scale: 1, y: 0 }}
+                     exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                     onClick={e => e.stopPropagation()}
+                     className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-200 p-8"
+                  >
+                     <div className="flex items-center justify-between mb-6">
+                        <div className="flex items-center gap-3">
+                           <div className="p-3 rounded-2xl bg-red-50 text-red-600 border border-red-100">
+                              <Trash2 className="w-6 h-6" />
+                           </div>
+                           <div>
+                              <h3 className="font-extrabold text-slate-900 text-xl">Purge from Cloud Vault</h3>
+                              <span className="text-xs font-medium text-slate-500">Permanent Storage Removal</span>
+                           </div>
+                        </div>
+                        <button 
+                           onClick={() => setDeleteTargetNotes(null)}
+                           className="p-2 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
+                        >
+                           <X className="w-5 h-5" />
+                        </button>
+                     </div>
+
+                     <div className="space-y-4 mb-6">
+                        <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl">
+                           <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                              TARGET DOCUMENT{deleteTargetNotes.length > 1 ? `S TO PURGE (${deleteTargetNotes.length})` : ' TO PURGE'}
+                           </span>
+                           {deleteTargetNotes.length === 1 ? (
+                              <h4 className="font-bold text-slate-900 text-base mt-1 truncate">
+                                 {formatNoteTitle(deleteTargetNotes[0].title)}
+                              </h4>
+                           ) : (
+                              <div className="mt-2 max-h-32 overflow-y-auto space-y-1.5 custom-scrollbar pr-1">
+                                 {deleteTargetNotes.map((n, i) => (
+                                    <div key={n.id || i} className="text-xs font-bold text-slate-800 bg-white border border-slate-200 px-3 py-1.5 rounded-lg truncate flex items-center justify-between">
+                                       <span className="truncate">{formatNoteTitle(n.title)}</span>
+                                       <span className="text-[9px] font-black uppercase text-slate-500 ml-2 shrink-0">{formatBytes(getWeight(n))}</span>
+                                    </div>
+                                 ))}
+                              </div>
+                           )}
+                        </div>
+
+                        <p className="text-slate-600 text-sm leading-relaxed">
+                           Are you sure you want to permanently purge {deleteTargetNotes.length > 1 ? `these <strong>${deleteTargetNotes.length} documents</strong>` : 'this document'} from your Cloud Database? This action will free up storage space and is <strong>non-reversible</strong>.
+                        </p>
+
+                        <div className="grid grid-cols-2 gap-4">
+                           <div className="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex flex-col justify-center">
+                              <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 mb-1">Total Freed Space</span>
+                              <span className="text-2xl font-black text-amber-800 flex items-center gap-1.5">
+                                 <HardDrive className="w-5 h-5 text-amber-600" /> {formatBytes(deleteTargetNotes.reduce((acc, n) => acc + getWeight(n), 0))}
+                              </span>
+                           </div>
+                           <div className="bg-slate-50 border border-slate-200 p-4 rounded-2xl flex flex-col justify-center">
+                              <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Nodes To Delete</span>
+                              <span className="text-2xl font-black text-slate-900 flex items-center gap-1.5">
+                                 <FileText className="w-5 h-5 text-slate-500" /> {deleteTargetNotes.length} {deleteTargetNotes.length === 1 ? 'Node' : 'Nodes'}
+                              </span>
+                           </div>
+                        </div>
+                     </div>
+
+                     <div className="flex items-center gap-3">
+                        <button
+                           onClick={() => setDeleteTargetNotes(null)}
+                           className="flex-1 py-3.5 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition-all"
+                        >
+                           Cancel
+                        </button>
+
+                        <button
+                           onClick={() => handleExecuteDeleteNotes(deleteTargetNotes)}
+                           className="flex-1 py-3.5 px-5 rounded-2xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm transition-all shadow-md flex items-center justify-center gap-2"
+                        >
+                           <Trash2 className="w-4 h-4" /> Confirm Purge ({deleteTargetNotes.length})
+                        </button>
                      </div>
                   </motion.div>
                </motion.div>
@@ -708,7 +959,106 @@ export default function CloudVaultManager() {
             )}
          </AnimatePresence>
 
-         {/* Processing overlay */}
+          {/* Purge Success Modal */}
+          <AnimatePresence>
+             {deleteSuccessResult && (
+                <motion.div 
+                   initial={{ opacity: 0 }}
+                   animate={{ opacity: 1 }}
+                   exit={{ opacity: 0 }}
+                   className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+                   onClick={() => setDeleteSuccessResult(null)}
+                >
+                   <motion.div 
+                      initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.9, y: 20 }}
+                      onClick={e => e.stopPropagation()}
+                      className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 p-8 text-center"
+                   >
+                      <div className="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4 border border-emerald-200">
+                         <CheckCircle2 className="w-10 h-10" />
+                      </div>
+                      
+                      <h3 className="font-extrabold text-slate-900 text-2xl mb-1">Purge Succeeded!</h3>
+                      <p className="text-slate-500 text-sm mb-6 leading-relaxed">
+                         Successfully purged <strong>{deleteSuccessResult.count} {deleteSuccessResult.count === 1 ? 'document' : 'documents'}</strong> from your Cloud Database.
+                      </p>
+
+                      <div className="grid grid-cols-2 gap-3 mb-6">
+                         <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl flex flex-col justify-center">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-amber-600 mb-1">Freed Space</span>
+                            <span className="text-xl font-black text-amber-800 flex items-center justify-center gap-1">
+                               <HardDrive className="w-4 h-4 text-amber-600" /> {formatBytes(deleteSuccessResult.freedBytes)}
+                            </span>
+                         </div>
+                         <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl flex flex-col justify-center">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 mb-1">Nodes Purged</span>
+                            <span className="text-xl font-black text-slate-800 flex items-center justify-center gap-1">
+                               <FileText className="w-4 h-4 text-slate-500" /> {deleteSuccessResult.count}
+                            </span>
+                         </div>
+                      </div>
+
+                      <button
+                         onClick={() => setDeleteSuccessResult(null)}
+                         className="w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm transition-all shadow-md"
+                      >
+                         Done
+                      </button>
+                   </motion.div>
+                </motion.div>
+             )}
+          </AnimatePresence>
+
+          {/* Action Error / Insufficient Credits Modal */}
+          <AnimatePresence>
+             {actionError && (
+                <motion.div 
+                   initial={{ opacity: 0 }}
+                   animate={{ opacity: 1 }}
+                   exit={{ opacity: 0 }}
+                   className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+                   onClick={() => setActionError(null)}
+                >
+                   <motion.div 
+                      initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                      animate={{ opacity: 1, scale: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.9, y: 20 }}
+                      onClick={e => e.stopPropagation()}
+                      className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200 p-8 text-center"
+                   >
+                      <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-200">
+                         <AlertTriangle className="w-10 h-10" />
+                      </div>
+                      
+                      <h3 className="font-extrabold text-slate-900 text-2xl mb-1">{actionError.title}</h3>
+                      <p className="text-slate-500 text-sm mb-6 leading-relaxed">
+                         {actionError.message}
+                      </p>
+
+                      <div className="flex items-center gap-3">
+                         <button
+                            onClick={() => setActionError(null)}
+                            className="flex-1 py-3.5 px-5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm transition-all"
+                         >
+                            Dismiss
+                         </button>
+                         {actionError.isCreditError && (
+                            <Link
+                               href="/pricing"
+                               className="flex-1 py-3.5 px-5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm transition-all shadow-md text-center"
+                            >
+                               Recharge Credits →
+                            </Link>
+                         )}
+                      </div>
+                   </motion.div>
+                </motion.div>
+             )}
+          </AnimatePresence>
+
+         {/* Auto-Publish Processing overlay */}
          <AnimatePresence>
             {isSegregatingId && (
                <motion.div 
@@ -717,11 +1067,34 @@ export default function CloudVaultManager() {
                   exit={{ opacity: 0 }}
                   className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
                >
-                  <div className="bg-white rounded-3xl p-8 shadow-2xl flex flex-col items-center justify-center max-w-sm text-center">
+                  <div className="bg-white rounded-3xl p-8 shadow-2xl flex flex-col items-center justify-center max-w-sm text-center border border-slate-200">
                      <Loader2 className="w-12 h-12 text-indigo-600 animate-spin mb-4" />
-                     <h4 className="font-extrabold text-slate-900 text-lg mb-1">Auto-Publishing PDF</h4>
+                     <h4 className="font-extrabold text-slate-900 text-lg mb-1">Auto-Publishing Notes</h4>
                      <p className="text-xs font-bold uppercase tracking-widest text-indigo-600">{segregationStatus || "Processing AI Segregation..."}</p>
-                     <p className="text-slate-400 text-xs mt-3">Extracting topics, categorizing subjects, and creating Notes Tracker entries...</p>
+                     <p className="text-slate-400 text-xs mt-3">Categorizing subjects and creating Notes Tracker entries...</p>
+                  </div>
+               </motion.div>
+            )}
+         </AnimatePresence>
+
+         {/* Delete Processing overlay */}
+         <AnimatePresence>
+            {isDeletingBulk && (
+               <motion.div 
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm"
+               >
+                  <div className="bg-white rounded-3xl p-8 shadow-2xl flex flex-col items-center justify-center max-w-sm text-center border border-slate-200">
+                     <div className="w-14 h-14 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mb-4">
+                        <Loader2 className="w-8 h-8 animate-spin" />
+                     </div>
+                     <h4 className="font-extrabold text-slate-900 text-lg mb-1">Purging from Cloud Vault</h4>
+                     <p className="text-xs font-bold uppercase tracking-widest text-red-600">
+                        Deleting ({deleteProgress.current} / {deleteProgress.total}) nodes...
+                     </p>
+                     <p className="text-slate-400 text-xs mt-3">Freeing up cloud storage and removing documents securely...</p>
                   </div>
                </motion.div>
             )}

@@ -49,6 +49,7 @@ export async function GET() {
         tier: fsData.tier || "free",
         hasCloudNotes: fsData.hasCloudNotes || false,
         createdAt: fsData.createdAt || userRecord.metadata?.creationTime,
+        lastSignInTime: userRecord.metadata?.lastSignInTime || fsData.lastSignInTime || null,
       });
     });
 
@@ -65,6 +66,7 @@ export async function GET() {
           tier: fsData.tier || "free",
           hasCloudNotes: fsData.hasCloudNotes || false,
           createdAt: fsData.createdAt || new Date().toISOString(),
+          lastSignInTime: fsData.lastSignInTime || null,
         });
       }
     });

@@ -2,7 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, BrainCircuit, Activity, Globe } from "lucide-react";
+import { 
+  UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, 
+  BrainCircuit, Activity, Globe, Sparkles, BookOpen, Check, ArrowRight, Target, Award 
+} from "lucide-react";
 import { saveQuizResult } from "@/lib/quiz";
 import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
@@ -34,7 +37,7 @@ const UPSC_TIPS = [
   "Analytical Insight: Focus strictly on the logic behind incorrect options, not just finding the right one."
 ];
 
-export function stripQuestionPrefix(text: string): string {
+function stripQuestionPrefix(text: string): string {
   if (!text) return "";
   return text
     .replace(/^(?:Question\s*(?:#|\d+|no\.?)*[:.\s-]*|Q\.?\s*\d+[:.\s-]*|\d+[:.)-]\s*)+/i, "")
@@ -133,10 +136,14 @@ export default function InteractiveQuizEngine() {
         const saved = localStorage.getItem("prepAssistActiveQuiz");
         if (saved) {
            const data = JSON.parse(saved);
-           const sanitized = (data.questions || []).map((q: any) => ({
-              ...q,
-              questionText: stripQuestionPrefix(q.questionText || "")
-           }));
+            const sanitized = (data.questions || []).map((q: any) => ({
+               ...q,
+               questionText: stripQuestionPrefix(q.questionText || ""),
+               options: (q.options || []).map((o: any) => ({
+                 ...o,
+                 id: (o.id || "").toUpperCase().trim()
+               })).sort((a: any, b: any) => a.id.localeCompare(b.id))
+            }));
            setQuestions(sanitized);
            setCurrentIndex(data.currentIndex);
            setCorrectCount(data.correctCount);
@@ -297,7 +304,11 @@ export default function InteractiveQuizEngine() {
         
         results = results.slice(0, 100).map((q: any) => ({
           ...q,
-          questionText: stripQuestionPrefix(q.questionText || "")
+          questionText: stripQuestionPrefix(q.questionText || ""),
+          options: (q.options || []).map((o: any) => ({
+            ...o,
+            id: (o.id || "").toUpperCase().trim()
+          })).sort((a: any, b: any) => a.id.localeCompare(b.id))
         }));
         setQuestions(results);
        setCurrentIndex(0);
@@ -586,132 +597,270 @@ export default function InteractiveQuizEngine() {
 
         {/* VIEW 2: Interactive Quiz Mode */}
         {questions.length > 0 && !isProcessing && !isFinished && (
-          <motion.div initial={{opacity:0, scale:0.95}} animate={{opacity:1, scale:1}} className="pt-8">
-             {/* Header HUD */}
-             <div className="flex items-center justify-between mb-8 glass px-6 py-4 rounded-2xl border border-slate-200 shadow-inner">
-                <span className="text-xs font-black uppercase tracking-widest text-sky-400 flex items-center gap-2">
-                   <Activity className="w-4 h-4"/> Question {currentIndex + 1} of {questions.length}
-                </span>
-                
-                <div className="flex items-center gap-6">
-                   <span className="text-xs md:text-sm font-black bg-slate-100 px-4 py-2 rounded-lg border border-slate-200 shadow-sm text-slate-700">
-                      Attempted: <span className="text-indigo-400">{attemptedCount}</span> <span className="mx-2 opacity-20">|</span> 
-                      Correct: <span className="text-green-400">{correctCount}</span> <span className="mx-2 opacity-20">|</span> 
-                      Wrong: <span className="text-rose-400">{wrongCount}</span>
-                   </span>
+          <motion.div initial={{opacity:0, scale:0.98}} animate={{opacity:1, scale:1}} transition={{duration:0.3}} className="pt-6">
+             {/* Header HUD & Progress Bar */}
+             <div className="mb-8 space-y-3">
+                {/* Top Row: Question Counter, Live Stats & Exit */}
+                <div className="flex flex-wrap items-center justify-between gap-4 bg-white/90 backdrop-blur-xl px-6 py-4 rounded-2xl border border-slate-200/80 shadow-sm">
+                   {/* Left: Question Counter with Pulse */}
+                   <div className="flex items-center gap-3">
+                      <span className="relative flex h-2.5 w-2.5">
+                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
+                         <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-indigo-600"></span>
+                      </span>
+                      <span className="text-xs font-black uppercase tracking-widest text-slate-800">
+                         Question <span className="text-indigo-600 text-sm font-extrabold">{currentIndex + 1}</span> of {questions.length}
+                      </span>
+                   </div>
                    
-                   <button 
-                      onClick={() => setIsCloseModalOpen(true)}
-                      className="text-rose-400/60 hover:text-rose-400 transition-colors p-1"
-                   >
-                     <XCircle className="w-5 h-5" />
-                   </button>
+                   {/* Right: Score Metrics & Close */}
+                   <div className="flex items-center gap-3 flex-wrap">
+                      <div className="flex items-center gap-2.5 bg-slate-50 border border-slate-200/80 px-3.5 py-1.5 rounded-xl text-xs font-bold">
+                         <span className="inline-flex items-center gap-1 text-slate-600">
+                            Attempted: <strong className="text-slate-900">{attemptedCount}</strong>
+                         </span>
+                         <span className="text-slate-300">|</span>
+                         <span className="inline-flex items-center gap-1 text-emerald-600">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            {correctCount}
+                         </span>
+                         <span className="text-slate-300">|</span>
+                         <span className="inline-flex items-center gap-1 text-rose-600">
+                            <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+                            {wrongCount}
+                         </span>
+                         {attemptedCount > 0 && (
+                            <>
+                               <span className="text-slate-300">|</span>
+                               <span className="text-indigo-600 font-extrabold">
+                                  {Math.round((correctCount / attemptedCount) * 100)}% Acc
+                               </span>
+                            </>
+                         )}
+                      </div>
+                      
+                      <button 
+                         onClick={() => setIsCloseModalOpen(true)}
+                         className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition border border-transparent hover:border-rose-100"
+                         title="Exit Quiz"
+                      >
+                         <XCircle className="w-5 h-5" />
+                      </button>
+                   </div>
+                </div>
+
+                {/* Smooth Progress Track with Glow */}
+                <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden border border-slate-200/50 p-0.5">
+                   <motion.div 
+                      initial={{ width: 0 }}
+                      animate={{ width: `${((currentIndex + 1) / questions.length) * 100}%` }}
+                      transition={{ duration: 0.4, ease: "easeOut" }}
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 via-purple-500 to-indigo-600 shadow-sm"
+                   />
                 </div>
              </div>
 
              {/* Question Card */}
-             <div className="glass rounded-[2rem] md:rounded-[3rem] p-6 md:p-10 border border-slate-200 shadow-2xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-indigo-500/10 blur-[80px] rounded-full pointer-events-none"></div>
-                
-                {questions[currentIndex].subject && (
-                   <span className="inline-block px-3 py-1 bg-slate-100 border border-slate-300 text-sky-400 font-black text-[10px] tracking-widest uppercase rounded-lg mb-6">
-                      Domain Syllabus: {questions[currentIndex].subject}
-                   </span>
-                )}
+             <div className="bg-white/95 backdrop-blur-2xl rounded-[2.5rem] p-7 md:p-11 border border-slate-200/80 shadow-[0_20px_60px_-15px_rgba(79,70,229,0.08)] relative overflow-hidden">
+                {/* Ambient Decorative Accents */}
+                <div className="absolute top-0 right-0 w-80 h-80 bg-gradient-to-bl from-indigo-500/10 via-purple-500/5 to-transparent blur-3xl rounded-full pointer-events-none"></div>
+                <div className="absolute -bottom-20 -left-20 w-80 h-80 bg-gradient-to-tr from-sky-500/5 via-indigo-500/5 to-transparent blur-3xl rounded-full pointer-events-none"></div>
 
-                <h2 className="text-lg md:text-xl font-bold text-slate-800 leading-relaxed mb-8 whitespace-pre-wrap">
-                   <span className="font-black text-indigo-400 mr-2 text-xl md:text-2xl">Q{currentIndex + 1}.</span> 
+                {/* Badges strip */}
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-7 relative z-10">
+                   <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white font-black text-xs uppercase tracking-wider rounded-xl shadow-md shadow-indigo-600/20">
+                         <Target className="w-3.5 h-3.5" />
+                         Q{currentIndex + 1} of {questions.length}
+                      </span>
+                      {questions[currentIndex].subject && (
+                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 border border-indigo-100 text-indigo-700 font-bold text-xs rounded-xl">
+                            <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
+                            {questions[currentIndex].subject}
+                         </span>
+                      )}
+                   </div>
+                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest bg-slate-100/80 px-3 py-1 rounded-lg border border-slate-200/60">
+                      UPSC Prelims Standard
+                   </span>
+                </div>
+
+                {/* Question Statement */}
+                <h2 className="text-lg md:text-2xl font-extrabold text-slate-900 leading-relaxed md:leading-snug mb-9 whitespace-pre-wrap relative z-10 tracking-tight">
                    {stripQuestionPrefix(questions[currentIndex].questionText)}
                 </h2>
 
-                <div className="space-y-3 relative z-10">
-                   {questions[currentIndex].options.map(opt => {
+                {/* Options List */}
+                <div className="space-y-3.5 relative z-10">
+                   {[...(questions[currentIndex]?.options || [])].sort((a, b) => (a.id || "").localeCompare(b.id || "")).map((opt) => {
                       const isSelected = selectedOptionId === opt.id;
                       const isCorrectAnswer = opt.id === questions[currentIndex].correctOptionId;
                       
-                      // Explicit Logic Maps
-                      let boxStyle = "bg-slate-100 border-slate-300 hover:border-slate-400 hover:bg-slate-100 text-slate-600";
-                      let icon = null;
+                      // State styling
+                      let containerStyle = "bg-white/90 border-slate-200/90 hover:border-indigo-400 hover:bg-indigo-50/20 hover:shadow-md hover:shadow-indigo-500/5 text-slate-800";
+                      let letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-700 group-hover:bg-indigo-600 group-hover:text-white group-hover:border-indigo-600 group-hover:shadow-md group-hover:shadow-indigo-600/20";
+                      let icon: React.ReactNode = (
+                         <div className="w-6 h-6 rounded-full border-2 border-slate-300 group-hover:border-indigo-400 flex items-center justify-center transition-colors">
+                            <div className="w-2 h-2 rounded-full bg-transparent group-hover:bg-indigo-400/50 transition-colors" />
+                         </div>
+                      );
 
                       if (isRevealed) {
                          if (isCorrectAnswer) {
-                            boxStyle = "bg-green-50 border-green-500 text-green-800 shadow-[0_0_20px_rgba(34,197,94,0.15)] font-semibold";
-                            icon = <CheckCircle2 className="w-5 h-5 text-green-600" />;
+                            containerStyle = "bg-gradient-to-r from-emerald-50 via-emerald-50/80 to-emerald-100/40 border-emerald-500 text-emerald-950 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/20 font-bold";
+                            letterBadgeStyle = "bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/30";
+                            icon = (
+                               <div className="flex items-center gap-2">
+                                  <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 hidden sm:inline-block">
+                                     Correct Answer
+                                  </span>
+                                  <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/30">
+                                     <Check className="w-4 h-4 stroke-[3]" />
+                                  </div>
+                               </div>
+                            );
                          } else if (isSelected && !isCorrectAnswer) {
-                            boxStyle = "bg-rose-50 border-rose-400 text-rose-800 font-semibold";
-                            icon = <XCircle className="w-5 h-5 text-rose-600" />;
+                            containerStyle = "bg-gradient-to-r from-rose-50 via-rose-50/80 to-rose-100/40 border-rose-500 text-rose-950 shadow-lg shadow-rose-500/10 ring-2 ring-rose-500/20 font-semibold";
+                            letterBadgeStyle = "bg-rose-600 border-rose-600 text-white shadow-md shadow-rose-600/30";
+                            icon = (
+                               <div className="flex items-center gap-2">
+                                  <span className="text-[11px] font-black uppercase tracking-wider text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-300 hidden sm:inline-block">
+                                     Your Choice
+                                  </span>
+                                  <div className="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/30">
+                                     <XCircle className="w-4 h-4 stroke-[2.5]" />
+                                  </div>
+                               </div>
+                            );
                          } else {
-                            boxStyle = "bg-slate-50 border-slate-200 text-slate-400 opacity-50"; 
+                            containerStyle = "bg-slate-50/60 border-slate-200/60 text-slate-400 opacity-50";
+                            letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-400";
+                            icon = null;
                          }
                       }
 
                       return (
-                         <button 
+                         <motion.button 
                            key={opt.id}
                            onClick={() => handleSelectOption(opt.id)}
                            disabled={isRevealed}
-                           className={`w-full text-left p-4 md:p-5 rounded-xl border-2 transition-all flex items-center justify-between font-medium text-sm md:text-base ${boxStyle}`}
+                           whileTap={!isRevealed ? { scale: 0.995 } : undefined}
+                           className={`group w-full text-left justify-between p-4 md:p-5 rounded-2xl border-2 transition-all duration-200 flex items-center font-medium text-sm md:text-base ${containerStyle}`}
                          >
-                           <div className="flex gap-4 items-start">
-                             <span className="font-black opacity-50 uppercase">[{opt.id}]</span>
-                             {opt.text}
+                           <div className="flex gap-4 items-center text-left flex-1 pr-4">
+                             {/* Letter Badge */}
+                             <div className={`w-10 h-10 rounded-xl border flex items-center justify-center font-black text-sm shrink-0 transition-all duration-200 ${letterBadgeStyle}`}>
+                               {opt.id}
+                             </div>
+                             {/* Text */}
+                             <span className="flex-1 leading-relaxed font-semibold">
+                               {opt.text}
+                             </span>
                            </div>
-                           {icon}
-                         </button>
+                           {/* Right Icon / Badge */}
+                           <div className="shrink-0">
+                             {icon}
+                           </div>
+                         </motion.button>
                       );
                    })}
                 </div>
 
-                 {/* Explanation Reveal */}
-                 <AnimatePresence>
-                    {isRevealed && (() => {
-                       const isCorrect = selectedOptionId === questions[currentIndex].correctOptionId;
-                       const correctOption = questions[currentIndex].options.find(o => o.id === questions[currentIndex].correctOptionId);
-                       
-                       return (
-                       <motion.div 
-                         initial={{opacity:0, height:0, marginTop:0}} 
-                         animate={{opacity:1, height:'auto', marginTop:40}} 
-                         className="overflow-hidden"
-                       >
-                          <div className={`p-6 md:p-8 rounded-2xl relative shadow-inner border ${isCorrect ? 'bg-green-500/5 border-green-500/30' : 'bg-rose-500/5 border-rose-500/30'}`}>
-                             <div className="flex items-center gap-2 mb-4">
-                                {isCorrect ? <CheckCircle2 className="w-5 h-5 text-green-500" /> : <XCircle className="w-5 h-5 text-rose-500" />}
-                                <h4 className={`text-sm uppercase tracking-widest font-black ${isCorrect ? 'text-green-500' : 'text-rose-500'}`}>
-                                   {isCorrect ? "Correct!" : "Incorrect"}
-                                </h4>
-                             </div>
+                {/* Explanation Reveal */}
+                <AnimatePresence>
+                   {isRevealed && (() => {
+                      const isCorrect = selectedOptionId === questions[currentIndex].correctOptionId;
+                      const correctOption = questions[currentIndex].options.find(o => o.id === questions[currentIndex].correctOptionId);
+                      
+                      return (
+                      <motion.div 
+                        initial={{ opacity: 0, y: 15 }} 
+                        animate={{ opacity: 1, y: 0 }} 
+                        transition={{ duration: 0.4, ease: "easeOut" }}
+                        className="mt-10 overflow-hidden relative z-10"
+                      >
+                         <div className={`rounded-3xl p-6 md:p-9 border shadow-xl ${
+                            isCorrect 
+                              ? 'bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 border-emerald-200 shadow-emerald-500/5' 
+                              : 'bg-gradient-to-br from-rose-50/90 via-white to-rose-50/40 border-rose-200 shadow-rose-500/5'
+                         }`}>
+                            {/* Verdict Header */}
+                            <div className="flex items-center justify-between gap-4 pb-5 border-b border-slate-200/60 mb-6">
+                               <div className="flex items-center gap-3">
+                                  <div className={`p-2.5 rounded-2xl ${isCorrect ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30' : 'bg-rose-600 text-white shadow-md shadow-rose-600/30'}`}>
+                                     {isCorrect ? <CheckCircle2 className="w-6 h-6" /> : <XCircle className="w-6 h-6" />}
+                                  </div>
+                                  <div>
+                                     <h3 className={`text-base md:text-lg font-black tracking-tight ${isCorrect ? 'text-emerald-800' : 'text-rose-800'}`}>
+                                        {isCorrect ? "Brilliant Deduction! That's Correct" : "Incorrect Answer"}
+                                     </h3>
+                                     <p className="text-xs font-semibold text-slate-500">
+                                        {isCorrect ? "You scored full marks on this question." : "Review the conceptual rationale below."}
+                                     </p>
+                                  </div>
+                               </div>
+                               
+                               <span className={`text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-xl border ${
+                                  isCorrect ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-rose-100 text-rose-800 border-rose-200'
+                               }`}>
+                                  {isCorrect ? '+2.00 Marks' : '-0.66 Marks'}
+                               </span>
+                            </div>
 
-                             {!isCorrect && correctOption && (
-                                <div className="mb-4 pb-4 border-b border-rose-500/20">
-                                   <p className="text-xs uppercase tracking-widest text-rose-400/80 font-bold mb-1">The correct answer is:</p>
-                                   <p className="text-slate-700 font-medium">
-                                      <span className="font-black uppercase mr-2">[{correctOption.id}]</span>
-                                      {correctOption.text}
-                                   </p>
-                                </div>
-                             )}
+                            {/* Correct Option Callout if Wrong */}
+                            {!isCorrect && correctOption && (
+                               <div className="mb-6 p-4 rounded-2xl bg-white/80 border border-slate-200/80 shadow-sm flex items-start gap-3">
+                                  <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                                     {correctOption.id}
+                                  </div>
+                                  <div>
+                                     <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 block mb-0.5">Correct Option Statement:</span>
+                                     <p className="text-slate-800 font-bold text-sm">
+                                        {correctOption.text}
+                                     </p>
+                                  </div>
+                               </div>
+                            )}
 
-                             <h4 className="text-xs uppercase tracking-widest text-sky-400 font-black mb-2 mt-4">AI Deep Explanation</h4>
-                             <p className="text-slate-600 leading-relaxed prose ">
-                                {questions[currentIndex].explanation}
-                             </p>
-                          </div>
-                       </motion.div>
-                       );
-                    })()}
-                 </AnimatePresence>
+                            {/* AI Deep Explanation */}
+                            <div>
+                               <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-indigo-700 mb-3 bg-indigo-50 border border-indigo-100 px-3 py-1 rounded-lg">
+                                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                                  AI Conceptual Analysis & Core Logic
+                               </div>
+                               <div className="text-slate-700 leading-relaxed text-sm md:text-base font-medium bg-white/60 p-5 rounded-2xl border border-slate-200/60 shadow-inner">
+                                  {questions[currentIndex].explanation}
+                               </div>
+                            </div>
+                         </div>
+                      </motion.div>
+                      );
+                   })()}
+                </AnimatePresence>
              </div>
 
              {/* Footer Controls */}
              <AnimatePresence>
                {isRevealed && (
-                  <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} className="mt-8 flex justify-end">
+                  <motion.div 
+                     initial={{ opacity: 0, y: 20 }} 
+                     animate={{ opacity: 1, y: 0 }} 
+                     className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-white/90 backdrop-blur-xl p-5 rounded-3xl border border-slate-200/80 shadow-lg"
+                  >
+                     <div className="text-xs text-slate-500 font-semibold text-center sm:text-left">
+                        {currentIndex === questions.length - 1 ? (
+                           <span className="text-slate-800 font-bold">Final question answered! Ready to generate your performance report.</span>
+                        ) : (
+                           <span>Progress: <strong className="text-indigo-600">{currentIndex + 1} of {questions.length}</strong> questions completed.</span>
+                        )}
+                     </div>
+
                      <button 
                        onClick={handeNextQuestion}
-                       className="px-8 py-5 bg-indigo-500 hover:bg-indigo-600 text-slate-900 rounded-2xl font-black text-lg transition-colors flex items-center gap-3 shadow-xl shadow-indigo-500/20"
+                       className="w-full sm:w-auto px-9 py-4 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white rounded-2xl font-black text-base transition-all duration-200 flex items-center justify-center gap-3 shadow-xl shadow-indigo-600/30 hover:shadow-indigo-600/50 hover:scale-[1.02] active:scale-[0.98]"
                      >
-                       {currentIndex === questions.length - 1 ? "Submit Exam Matrix" : "Queue Next Question"} <ChevronRight className="w-5 h-5" />
+                       {currentIndex === questions.length - 1 ? "Submit Exam Matrix" : "Next Question"}
+                       <ArrowRight className="w-5 h-5 stroke-[2.5]" />
                      </button>
                   </motion.div>
                )}
