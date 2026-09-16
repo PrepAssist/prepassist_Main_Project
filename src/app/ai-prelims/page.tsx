@@ -29,6 +29,38 @@ const UPSC_TIPS = [
   "Analytical Insight: Focus strictly on the logic behind incorrect options, not just finding the right one."
 ];
 
+function normalizeCorrectOptionId(rawCorrect: any, options?: QuizOption[]): string {
+  if (!rawCorrect && rawCorrect !== 0) return "A";
+  const str = String(rawCorrect).trim();
+  
+  if (/^[A-Za-z]$/.test(str)) {
+    return str.toUpperCase();
+  }
+  
+  const letterMatch = str.match(/(?:^|\b|\(|\[|Option\s*|Ans(?:\.|wer)?[:\s]*)([A-Da-d])(?:\)|\.|\b|\]|$)/i);
+  if (letterMatch && letterMatch[1]) {
+    return letterMatch[1].toUpperCase();
+  }
+
+  if (options && options.length > 0) {
+    const trimmedLower = str.toLowerCase();
+    const matchedOpt = options.find(o => 
+      (o.id && o.id.trim().toLowerCase() === trimmedLower) ||
+      (o.text && o.text.trim().toLowerCase() === trimmedLower)
+    );
+    if (matchedOpt && matchedOpt.id) {
+      return (matchedOpt.id || "").toUpperCase().trim();
+    }
+  }
+
+  const cleaned = str.replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (cleaned.length > 0 && ["A", "B", "C", "D"].includes(cleaned[0])) {
+    return cleaned[0];
+  }
+
+  return (str || "A").toUpperCase().trim();
+}
+
 export default function AIPrelimsEngine() {
   const router = useRouter();
   
@@ -181,13 +213,18 @@ export default function AIPrelimsEngine() {
        const { results } = await res.json();
        if (!results || results.length === 0) throw new Error("AI failed to generate questions. Please try a different topic.");
        
-       const sanitized = (results || []).map((q: any) => ({
-          ...q,
-          options: (q.options || []).map((o: any) => ({
+       const sanitized = (results || []).map((q: any) => {
+          const normalizedOpts = (q.options || []).map((o: any) => ({
             ...o,
             id: (o.id || "").toUpperCase().trim()
-          })).sort((a: any, b: any) => a.id.localeCompare(b.id))
-        }));
+          })).sort((a: any, b: any) => a.id.localeCompare(b.id));
+
+          return {
+            ...q,
+            options: normalizedOpts,
+            correctOptionId: normalizeCorrectOptionId(q.correctOptionId || q.correctAnswer, normalizedOpts)
+          };
+        });
         setQuestions(sanitized);
        setCurrentIndex(0);
        setCorrectCount(0);
@@ -221,10 +258,16 @@ export default function AIPrelimsEngine() {
 
   const handleSelectOption = (optionId: string) => {
      if (isRevealed) return;
+     const currentQ = questions[currentIndex];
+     if (!currentQ) return;
+
      setSelectedOptionId(optionId);
      setIsRevealed(true);
      
-     const isCorrect = optionId === questions[currentIndex].correctOptionId;
+     const normOptId = (optionId || "").toUpperCase().trim();
+     const normCorrectId = normalizeCorrectOptionId(currentQ.correctOptionId, currentQ.options);
+     const isCorrect = normOptId === normCorrectId;
+
      setUserAnswers(prev => ({ ...prev, [currentIndex]: isCorrect }));
      
      if (isCorrect) setCorrectCount(prev => prev + 1);
@@ -495,40 +538,47 @@ export default function AIPrelimsEngine() {
                 </h2>
 
                 <div className="space-y-3 relative z-10">
-                    {[...(questions[currentIndex]?.options || [])].sort((a, b) => (a.id || "").localeCompare(b.id || "")).map(opt => {
-                      const isSelected = selectedOptionId === opt.id;
-                      const isCorrectAnswer = opt.id === questions[currentIndex].correctOptionId;
-                      
-                      let boxStyle = "bg-white/5 border-white/10 hover:border-white/30 hover:bg-white/10 text-white/70";
-                      let icon = null;
+                    {(() => {
+                      const currentQ = questions[currentIndex];
+                      const normCorrectId = normalizeCorrectOptionId(currentQ?.correctOptionId, currentQ?.options);
+                      const normSelectedId = (selectedOptionId || "").toUpperCase().trim();
 
-                      if (isRevealed) {
-                         if (isCorrectAnswer) {
-                            boxStyle = "bg-green-500/10 border-green-500 text-green-300 shadow-[0_0_20px_rgba(34,197,94,0.15)]";
-                            icon = <CheckCircle2 className="w-5 h-5 text-green-400" />;
-                         } else if (isSelected && !isCorrectAnswer) {
-                            boxStyle = "bg-rose-500/5 border-rose-500/50 text-rose-300";
-                            icon = <XCircle className="w-5 h-5 text-rose-400" />;
-                         } else {
-                            boxStyle = "bg-white/[0.02] border-white/5 text-white/30 opacity-50"; 
-                         }
-                      }
+                      return [...(currentQ?.options || [])].sort((a, b) => (a.id || "").localeCompare(b.id || "")).map(opt => {
+                        const normOptId = (opt.id || "").toUpperCase().trim();
+                        const isSelected = normSelectedId === normOptId;
+                        const isCorrectAnswer = normOptId === normCorrectId;
+                        
+                        let boxStyle = "bg-white/5 border-white/10 hover:border-white/30 hover:bg-white/10 text-white/70";
+                        let icon = null;
 
-                      return (
-                         <button 
-                           key={opt.id}
-                           onClick={() => handleSelectOption(opt.id)}
-                           disabled={isRevealed}
-                           className={`w-full text-left justify-between p-4 md:p-5 rounded-xl border-2 transition-all flex items-center font-medium text-sm md:text-base ${boxStyle}`}
-                         >
-                           <div className="flex gap-4 items-start text-left flex-1">
-                             <span className="font-black opacity-50 uppercase">[{opt.id}]</span>
-                             <span className="flex-1">{opt.text}</span>
-                           </div>
-                           {icon}
-                         </button>
-                      );
-                   })}
+                        if (isRevealed) {
+                           if (isCorrectAnswer) {
+                              boxStyle = "bg-green-500/10 border-green-500 text-green-300 shadow-[0_0_20px_rgba(34,197,94,0.15)]";
+                              icon = <CheckCircle2 className="w-5 h-5 text-green-400" />;
+                           } else if (isSelected && !isCorrectAnswer) {
+                              boxStyle = "bg-rose-500/5 border-rose-500/50 text-rose-300";
+                              icon = <XCircle className="w-5 h-5 text-rose-400" />;
+                           } else {
+                              boxStyle = "bg-white/[0.02] border-white/5 text-white/30 opacity-50"; 
+                           }
+                        }
+
+                        return (
+                           <button 
+                             key={opt.id}
+                             onClick={() => handleSelectOption(opt.id)}
+                             disabled={isRevealed}
+                             className={`w-full text-left justify-between p-4 md:p-5 rounded-xl border-2 transition-all flex items-center font-medium text-sm md:text-base ${boxStyle}`}
+                           >
+                             <div className="flex gap-4 items-start text-left flex-1">
+                               <span className="font-black opacity-50 uppercase">[{opt.id}]</span>
+                               <span className="flex-1">{opt.text}</span>
+                             </div>
+                             {icon}
+                           </button>
+                        );
+                      });
+                    })()}
                 </div>
 
                 {/* Explanation Reveal */}

@@ -171,7 +171,11 @@ export default function LoginPage() {
         window.location.href = "/verify-email";
       }
     } catch (error: any) {
-      console.error("Auth Error:", error);
+      if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
+        console.warn("Auth Notice: Invalid login credentials provided.");
+      } else {
+        console.error("Auth Error:", error);
+      }
       let errorMessage = error.message;
       if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential') {
         errorMessage = "Invalid login credentials. Please check your email and password.";
@@ -319,7 +323,7 @@ export default function LoginPage() {
          {/* Promotional Content Layer */}
          <div className="relative z-10 p-16 h-full flex flex-col justify-between max-w-2xl">
             {/* Header Logo */}
-            <Link href="/" className="inline-block bg-white p-2 rounded-xl w-32 hover:scale-105 transition-transform shadow-\[0_0_30px_rgba(255,255,255,0.1)\]">
+            <Link href="/" className="inline-block bg-white p-2 rounded-xl w-32 hover:scale-105 transition-transform shadow-[0_0_30px_rgba(255,255,255,0.1)]">
                 <Image src="/1024x1024.png" unoptimized alt="PrepAssist Logo" width={100} height={100} className="object-contain" priority />
              </Link>
 
@@ -398,11 +402,11 @@ export default function LoginPage() {
          >
            
            {/* Mobile Only Native Header */}
-           <div className="flex flex-col items-center mb-10 lg:hidden">
-               <div className="bg-white p-2 rounded-xl mb-6 shadow-\[0_0_20px_rgba(255,255,255,0.1)\]">
-                  <Image src="/1024x1024.png" unoptimized alt="PrepAssist Branding" width={100} height={100} className="object-contain" />
+            <div className="flex flex-col items-center mb-10 lg:hidden">
+               <div className="bg-white p-2 rounded-xl mb-6 shadow-[0_0_20px_rgba(255,255,255,0.1)]">
+                  <Image src="/1024x1024.png" unoptimized alt="PrepAssist Branding" width={100} height={100} className="object-contain" priority />
                </div>
-              <h2 className="text-3xl font-black text-white mb-2 tracking-tight">
+               <h2 className="text-3xl font-black text-white mb-2 tracking-tight">
                 {isForgotPassword ? "Reset Password" : (isLogin ? "Welcome Back" : "Register Free")}
               </h2>
            </div>
