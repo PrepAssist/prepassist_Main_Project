@@ -4,9 +4,17 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   UploadCloud, CheckCircle2, XCircle, ChevronRight, FileText, Loader2, 
-  BrainCircuit, Activity, Globe, Sparkles, BookOpen, Check, ArrowRight, Target, Award 
+  BrainCircuit, Activity, Globe, Sparkles, BookOpen, Check, ArrowRight, Target, Award,
+  RotateCcw, Trash2, Search, Calendar, Clock
 } from "lucide-react";
-import { saveQuizResult } from "@/lib/quiz";
+import { 
+  saveQuizResult, 
+  saveUserTestSeries, 
+  fetchUserTestSeries, 
+  updateTestSeriesStats, 
+  deleteUserTestSeries, 
+  TestSeriesItem 
+} from "@/lib/quiz";
 import { getCurrentUser } from "@/lib/auth";
 import { deductCredit } from "@/lib/credits";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -44,6 +52,49 @@ function stripQuestionPrefix(text: string): string {
     .trim();
 }
 
+function normalizeCorrectOptionId(rawCorrect: any, options?: QuizOption[]): string {
+  if (!rawCorrect && rawCorrect !== 0) return "A";
+  const str = String(rawCorrect).trim();
+  
+  // Direct single letter match
+  if (/^[A-Za-z]$/.test(str)) {
+    return str.toUpperCase();
+  }
+  
+  // Match prefix or letter in parenthesis: e.g. "(A)", "Option A", "A.", "Ans: A", "[B]"
+  const letterMatch = str.match(/(?:^|\b|\(|\[|Option\s*|Ans(?:\.|wer)?[:\s]*)([A-Da-d])(?:\)|\.|\b|\]|$)/i);
+  if (letterMatch && letterMatch[1]) {
+    return letterMatch[1].toUpperCase();
+  }
+
+  // If options array is provided, match against option id or text
+  if (options && options.length > 0) {
+    const trimmedLower = str.toLowerCase();
+    const matchedOpt = options.find(o => 
+      (o.id && o.id.trim().toLowerCase() === trimmedLower) ||
+      (o.text && o.text.trim().toLowerCase() === trimmedLower)
+    );
+    if (matchedOpt && matchedOpt.id) {
+      return (matchedOpt.id || "").toUpperCase().trim();
+    }
+  }
+
+  // Fallback: clean non-alphanumeric and take first valid char
+  const cleaned = str.replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (cleaned.length > 0 && ["A", "B", "C", "D"].includes(cleaned[0])) {
+    return cleaned[0];
+  }
+
+  return (str || "A").toUpperCase().trim();
+}
+
+function formatDate(timestamp: any): string {
+  if (!timestamp) return "Recently";
+  const date = timestamp?.toDate ? timestamp.toDate() : (timestamp?.seconds ? new Date(timestamp.seconds * 1000) : new Date(timestamp));
+  if (isNaN(date.getTime())) return "Recently";
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
 export default function InteractiveQuizEngine() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -75,6 +126,26 @@ export default function InteractiveQuizEngine() {
   const [simulatedProgress, setSimulatedProgress] = useState(0);
   const [extractionStatus, setExtractionStatus] = useState<string>("Analyzing document...");
 
+  // User Test Series Library State
+  const [testSeriesList, setTestSeriesList] = useState<TestSeriesItem[]>([]);
+  const [isLoadingSeries, setIsLoadingSeries] = useState(false);
+  const [activeTab, setActiveTab] = useState<"upload" | "library">("upload");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [currentSeriesId, setCurrentSeriesId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const loadUserTestSeries = async (uid: string) => {
+    setIsLoadingSeries(true);
+    try {
+      const list = await fetchUserTestSeries(uid);
+      setTestSeriesList(list);
+    } catch (e) {
+      console.error("Failed loading test series library:", e);
+    } finally {
+      setIsLoadingSeries(false);
+    }
+  };
+
   useEffect(() => {
      if (typeof window !== "undefined") {
         const saved = localStorage.getItem("prepAssistActiveQuiz");
@@ -83,7 +154,10 @@ export default function InteractiveQuizEngine() {
      const fetchUser = async () => {
         try {
            const user = await getCurrentUser();
-           if (user) setUserId(user.uid);
+           if (user) {
+             setUserId(user.uid);
+             loadUserTestSeries(user.uid);
+           }
         } catch (authError: any) {
            console.log("Auth Fetch Error:", authError.message);
         }
@@ -107,7 +181,7 @@ export default function InteractiveQuizEngine() {
                 { id: "C", text: data.optionC || "Option C" },
                 { id: "D", text: data.optionD || "Option D" },
               ],
-              correctOptionId: (data.correctAnswer || "A").toUpperCase(),
+              correctOptionId: normalizeCorrectOptionId(data.correctAnswer || data.correctOptionId || "A"),
               explanation: data.explanation || "Detailed UPSC explanation.",
             };
             setQuestions([qObj]);
@@ -136,14 +210,19 @@ export default function InteractiveQuizEngine() {
         const saved = localStorage.getItem("prepAssistActiveQuiz");
         if (saved) {
            const data = JSON.parse(saved);
-            const sanitized = (data.questions || []).map((q: any) => ({
-               ...q,
-               questionText: stripQuestionPrefix(q.questionText || ""),
-               options: (q.options || []).map((o: any) => ({
+            const sanitized = (data.questions || []).map((q: any) => {
+               const normalizedOpts = (q.options || []).map((o: any) => ({
                  ...o,
                  id: (o.id || "").toUpperCase().trim()
-               })).sort((a: any, b: any) => a.id.localeCompare(b.id))
-            }));
+               })).sort((a: any, b: any) => a.id.localeCompare(b.id));
+
+               return {
+                  ...q,
+                  questionText: stripQuestionPrefix(q.questionText || ""),
+                  options: normalizedOpts,
+                  correctOptionId: normalizeCorrectOptionId(q.correctOptionId || q.correctAnswer, normalizedOpts)
+               };
+            });
            setQuestions(sanitized);
            setCurrentIndex(data.currentIndex);
            setCorrectCount(data.correctCount);
@@ -186,12 +265,18 @@ export default function InteractiveQuizEngine() {
            await saveQuizResult({
               userId: userId || "guest_user",
               source: "PDF Quiz",
+              testSeriesId: currentSeriesId || undefined,
               totalQuestions: finalAttempted,
               correctAnswers: correctCount,
               wrongAnswers: wrongCount,
               accuracy,
               subjectAnalytics
            });
+
+           if (userId && currentSeriesId) {
+             await updateTestSeriesStats(userId, currentSeriesId, correctCount, accuracy);
+             loadUserTestSeries(userId);
+           }
         } catch (e) {
            console.error("Partial Sync Failed.");
         } finally {
@@ -201,6 +286,7 @@ export default function InteractiveQuizEngine() {
      
      // Reset UI to Dashboard
      setQuestions([]);
+     setCurrentSeriesId(null);
      setIsCloseModalOpen(false);
      setHasSavedSession(true);
   };
@@ -210,11 +296,65 @@ export default function InteractiveQuizEngine() {
      
      // Reset UI utterly deleting progress
      setQuestions([]);
+     setCurrentSeriesId(null);
      setCorrectCount(0);
      setWrongCount(0);
      setUserAnswers({});
      setIsCloseModalOpen(false);
      setHasSavedSession(false);
+  };
+
+  const handleReattempt = (series: TestSeriesItem) => {
+    if (!series.questions || series.questions.length === 0) {
+      alert("This test series does not have valid questions stored.");
+      return;
+    }
+
+    const sanitized = (series.questions || []).slice(0, 100).map((q: any) => {
+      const normalizedOpts = (q.options || []).map((o: any) => ({
+        ...o,
+        id: (o.id || "").toUpperCase().trim()
+      })).sort((a: any, b: any) => a.id.localeCompare(b.id));
+
+      return {
+        ...q,
+        questionText: stripQuestionPrefix(q.questionText || ""),
+        options: normalizedOpts,
+        correctOptionId: normalizeCorrectOptionId(q.correctOptionId || q.correctAnswer, normalizedOpts)
+      };
+    });
+
+    setQuestions(sanitized);
+    setCurrentIndex(0);
+    setCorrectCount(0);
+    setWrongCount(0);
+    setUserAnswers({});
+    setIsFinished(false);
+    setSelectedOptionId(null);
+    setIsRevealed(false);
+    setCurrentSeriesId(series.id);
+
+    setSuccessMessage(`Exam Re-attempt Loaded: ${sanitized.length} questions ready!`);
+    setTimeout(() => setSuccessMessage(null), 4000);
+  };
+
+  const handleDeleteSeries = async (seriesId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!userId) return;
+    if (!confirm("Are you sure you want to remove this test series from your library?")) return;
+    
+    setDeletingId(seriesId);
+    try {
+      await deleteUserTestSeries(userId, seriesId);
+      setTestSeriesList(prev => prev.filter(item => item.id !== seriesId));
+      if (currentSeriesId === seriesId) {
+        setCurrentSeriesId(null);
+      }
+    } catch (err) {
+      alert("Failed to delete test series.");
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   // Core Pipeline Execution
@@ -302,22 +442,46 @@ export default function InteractiveQuizEngine() {
 
         if (!results || results.length === 0) throw new Error("AI failed to extract questions. Please check the PDF.");
         
-        results = results.slice(0, 100).map((q: any) => ({
-          ...q,
-          questionText: stripQuestionPrefix(q.questionText || ""),
-          options: (q.options || []).map((o: any) => ({
+        results = results.slice(0, 100).map((q: any) => {
+          const normalizedOpts = (q.options || []).map((o: any) => ({
             ...o,
             id: (o.id || "").toUpperCase().trim()
-          })).sort((a: any, b: any) => a.id.localeCompare(b.id))
-        }));
+          })).sort((a: any, b: any) => a.id.localeCompare(b.id));
+
+          return {
+            ...q,
+            questionText: stripQuestionPrefix(q.questionText || ""),
+            options: normalizedOpts,
+            correctOptionId: normalizeCorrectOptionId(q.correctOptionId || q.correctAnswer, normalizedOpts)
+          };
+        });
         setQuestions(results);
-       setCurrentIndex(0);
-       setCorrectCount(0);
-       setWrongCount(0);
-       setUserAnswers({});
-       setIsFinished(false);
-       setSelectedOptionId(null);
-       setIsRevealed(false);
+        setCurrentIndex(0);
+        setCorrectCount(0);
+        setWrongCount(0);
+        setUserAnswers({});
+        setIsFinished(false);
+        setSelectedOptionId(null);
+        setIsRevealed(false);
+
+        // Auto-save test series to user's library in Firestore
+        if (userId) {
+          try {
+            const seriesId = await saveUserTestSeries(userId, {
+              title: file.name.replace(/\.pdf$/i, "").replace(/[-_]/g, " "),
+              fileName: file.name,
+              fileSize: file.size,
+              fileHash: fileCacheKey,
+              language: selectedLanguage,
+              totalQuestions: results.length,
+              questions: results,
+            });
+            setCurrentSeriesId(seriesId);
+            loadUserTestSeries(userId);
+          } catch (sErr) {
+            console.error("Failed to auto-save test series to library:", sErr);
+          }
+        }
 
        // Async sync extracted UPSC keywords to Firestore
        try {
@@ -361,10 +525,16 @@ export default function InteractiveQuizEngine() {
 
   const handleSelectOption = (optionId: string) => {
      if (isRevealed) return; // Prevent changing answer
+     const currentQ = questions[currentIndex];
+     if (!currentQ) return;
+
      setSelectedOptionId(optionId);
      setIsRevealed(true);
      
-     const isCorrect = optionId === questions[currentIndex].correctOptionId;
+     const normOptId = (optionId || "").toUpperCase().trim();
+     const normCorrectId = normalizeCorrectOptionId(currentQ.correctOptionId, currentQ.options);
+     const isCorrect = normOptId === normCorrectId;
+
      setUserAnswers(prev => ({ ...prev, [currentIndex]: isCorrect }));
      
      if (isCorrect) setCorrectCount(prev => prev + 1);
@@ -387,12 +557,19 @@ export default function InteractiveQuizEngine() {
         try {
           const accuracy = Math.round((correctCount / questions.length) * 100);
           await saveQuizResult({
-            userId: "guest_user",
+            userId: userId || "guest_user",
+            source: "PDF Quiz",
+            testSeriesId: currentSeriesId || undefined,
             totalQuestions: questions.length,
             correctAnswers: correctCount,
             wrongAnswers: wrongCount,
             accuracy
           });
+
+          if (userId && currentSeriesId) {
+            await updateTestSeriesStats(userId, currentSeriesId, correctCount, accuracy);
+            loadUserTestSeries(userId);
+          }
           
           if (typeof window !== "undefined") localStorage.removeItem("prepAssistActiveQuiz");
           setIsFinished(true);
@@ -455,9 +632,9 @@ export default function InteractiveQuizEngine() {
 
       <div className="max-w-4xl mx-auto relative z-10">
         
-        {/* VIEW 1: Document Upload Screen */}
+        {/* VIEW 1: Document Upload & Library Screen */}
         {questions.length === 0 && !isProcessing && (
-          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} className="pt-20 text-center">
+          <motion.div initial={{opacity:0, y:20}} animate={{opacity:1, y:0}} className="pt-12 text-center">
              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-black uppercase tracking-widest mb-6 shadow-2xl">
                <BrainCircuit className="w-4 h-4" /> AI Document Processor
              </div>
@@ -465,85 +642,295 @@ export default function InteractiveQuizEngine() {
              <h1 className="text-4xl md:text-5xl font-black tracking-tight mb-4">
                Test Series <span className="bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-sky-400">Extractor.</span>
              </h1>
-             <p className="text-slate-500 text-base md:text-lg font-medium leading-relaxed max-w-xl mx-auto mb-10">
-               Upload the PDF containing questions and transform those questions into a Interactive Quiz session. Get the assessment of it and see the analytics in the Progress section.
+             <p className="text-slate-500 text-base md:text-lg font-medium leading-relaxed max-w-xl mx-auto mb-8">
+               Upload test series PDFs or re-attempt previously extracted mock exams with zero credit deduction and instant speed.
              </p>
 
-              <div className="max-w-2xl mx-auto mb-12 bg-indigo-500/5 border border-indigo-500/20 rounded-2xl p-6 text-left shadow-[0_0_30px_rgba(99,102,241,0.05)] flex gap-5 items-start">
-               <FileText className="w-8 h-8 text-indigo-500 shrink-0 mt-1" />
-               <div>
-                 <h3 className="text-indigo-400 font-black uppercase tracking-widest text-sm mb-2">How It Works</h3>
-                 <p className="text-slate-600 text-sm leading-relaxed font-medium">
-                   Upload your active PDF securely. The underlying Pipeline utilizes parallel GCP arrays to bypass layout complexity and map valid questions natively. Answer questions exactly as an active exam environment. All metrics uniquely sync to the Progress Dashboard upon termination.
-                 </p>
-               </div>
-              </div>
-
-             <div className="glass rounded-[3rem] p-8 border border-slate-200 shadow-2xl relative overflow-hidden group">
-                <div className="absolute inset-0 bg-indigo-500/5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"></div>
-                
-                {/* Language Toggles */}
-                <div className="flex justify-center mb-8 relative z-10">
-                   <div className="bg-slate-50 p-1.5 rounded-2xl flex border border-slate-300 shadow-inner">
-                      {(["English", "Hindi"] as const).map(lang => (
-                        <button
-                          key={lang}
-                          onClick={() => setSelectedLanguage(lang)}
-                          className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all flex items-center gap-2 ${selectedLanguage === lang ? 'bg-indigo-500 text-slate-900 shadow-[0_0_20px_rgba(99,102,241,0.4)]' : 'text-slate-400 hover:text-slate-700'}`}
-                        >
-                           <Globe className="w-4 h-4" /> {lang} Only
-                        </button>
-                      ))}
-                   </div>
-                </div>
-
-                <label className="flex flex-col items-center justify-center w-full h-56 border-2 border-dashed border-slate-300 rounded-[2rem] hover:border-indigo-400/50 hover:bg-indigo-500/5 cursor-pointer transition-all relative z-10 bg-slate-50">
-                  <input type="file" accept="application/pdf" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
-                  {file ? (
-                    <>
-                      <FileText className="w-12 h-12 text-indigo-400 mb-4" />
-                      <span className="font-bold text-lg text-slate-900">{file.name}</span>
-                      <span className="text-xs font-bold uppercase tracking-widest text-indigo-400/60 mt-2">{(file.size / 1024 / 1024).toFixed(2)} MB Payload Prepared</span>
-                    </>
-                  ) : (
-                    <>
-                      <UploadCloud className="w-16 h-16 text-slate-300 mb-6 group-hover:text-indigo-400 transition-colors" />
-                      <span className="font-black text-xl text-slate-700">Drag & Drop PDF Routine</span>
-                      <span className="text-sm font-medium text-slate-400 mt-2">Converts test series into an exact 100-question UPSC exam session.</span>
-                    </>
+             {/* Tab Switcher: Upload vs Library */}
+             <div className="flex items-center justify-center gap-3 mb-10 flex-wrap">
+                <button
+                  onClick={() => setActiveTab('upload')}
+                  className={`px-6 py-3 rounded-2xl font-bold text-sm transition-all flex items-center gap-2.5 ${activeTab === 'upload' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 scale-105' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                >
+                  <UploadCloud className="w-4 h-4" /> Upload New Test Series
+                </button>
+                <button
+                  onClick={() => setActiveTab('library')}
+                  className={`px-6 py-3 rounded-2xl font-bold text-sm transition-all flex items-center gap-2.5 ${activeTab === 'library' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 scale-105' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                >
+                  <BookOpen className="w-4 h-4" /> My Attempted Test Series
+                  {testSeriesList.length > 0 && (
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-black ${activeTab === 'library' ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-700'}`}>
+                      {testSeriesList.length}
+                    </span>
                   )}
-                </label>
-
-                  <button 
-                    onClick={handleFileUpload}
-                    disabled={!file}
-                    className={`w-full mt-6 py-6 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 shadow-xl ${file ? 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-500/20 text-slate-900 cursor-pointer' : 'bg-slate-200 text-slate-400 shadow-none cursor-not-allowed opacity-70'}`}
-                  >
-                    <BrainCircuit className="w-6 h-6" /> Extract Exact 100-Question Exam
-                  </button>
-                
-                {hasSavedSession && (
-                  <button 
-                    onClick={handleResumeSession} 
-                    className="w-full mt-4 py-4 rounded-xl border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/10 font-bold text-sm transition-colors flex justify-center items-center gap-2"
-                  >
-                    <Activity className="w-6 h-6" /> Resume Active Session
-                  </button>
-                )}
-
-                {/* UI Upload Instructions Panel */}
-                <div className="mt-8 text-left bg-slate-50 p-6 rounded-2xl border border-slate-200 shadow-inner">
-                   <h3 className="text-slate-900 font-bold text-lg mb-4 flex items-center gap-2">
-                      <FileText className="w-5 h-5 text-indigo-400" /> Instructions for optimal extraction:
-                   </h3>
-                   <ul className="space-y-3 text-slate-500 font-medium text-sm list-disc pl-5">
-                      <li>Please ensure the PDF contains MCQs clearly numbered (e.g., Q1, 1.).</li>
-                      <li>The system actively auto-translates and physically isolates multi-lingual versions utilizing your Selected Language Toggle.</li>
-                      <li>Processing massively dense 100-Question UPSC modules logically executes in about 15-20 seconds. Please do not refresh!</li>
-                      <li>Double check your source PDF is completely unencrypted and not strictly password-protected prior to initiating sync routines.</li>
-                   </ul>
-                </div>
+                </button>
              </div>
+
+             {/* TAB 1: Upload New PDF */}
+             {activeTab === 'upload' && (
+               <div>
+                  <div className="max-w-2xl mx-auto mb-10 bg-indigo-500/5 border border-indigo-500/20 rounded-2xl p-6 text-left shadow-[0_0_30px_rgba(99,102,241,0.05)] flex gap-5 items-start">
+                   <FileText className="w-8 h-8 text-indigo-500 shrink-0 mt-1" />
+                   <div>
+                     <h3 className="text-indigo-400 font-black uppercase tracking-widest text-sm mb-2">How It Works</h3>
+                     <p className="text-slate-600 text-sm leading-relaxed font-medium">
+                       Upload your active PDF securely. The underlying Pipeline utilizes parallel GCP arrays to bypass layout complexity and map valid questions natively. Answer questions exactly as an active exam environment. All metrics uniquely sync to the Progress Dashboard upon termination.
+                     </p>
+                   </div>
+                  </div>
+
+                 <div className="glass rounded-[3rem] p-8 border border-slate-200 shadow-2xl relative overflow-hidden group">
+                    <div className="absolute inset-0 bg-indigo-500/5 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"></div>
+                    
+                    {/* Language Toggles */}
+                    <div className="flex justify-center mb-8 relative z-10">
+                       <div className="bg-slate-50 p-1.5 rounded-2xl flex border border-slate-300 shadow-inner">
+                          {(["English", "Hindi"] as const).map(lang => (
+                            <button
+                              key={lang}
+                              onClick={() => setSelectedLanguage(lang)}
+                              className={`px-8 py-2.5 rounded-xl font-black text-sm transition-all flex items-center gap-2 ${selectedLanguage === lang ? 'bg-indigo-500 text-slate-900 shadow-[0_0_20px_rgba(99,102,241,0.4)]' : 'text-slate-400 hover:text-slate-700'}`}
+                            >
+                               <Globe className="w-4 h-4" /> {lang} Only
+                            </button>
+                          ))}
+                       </div>
+                    </div>
+
+                    <label className="flex flex-col items-center justify-center w-full h-56 border-2 border-dashed border-slate-300 rounded-[2rem] hover:border-indigo-400/50 hover:bg-indigo-500/5 cursor-pointer transition-all relative z-10 bg-slate-50">
+                      <input type="file" accept="application/pdf" className="hidden" onChange={(e) => setFile(e.target.files?.[0] || null)} />
+                      {file ? (
+                        <>
+                          <FileText className="w-12 h-12 text-indigo-400 mb-4" />
+                          <span className="font-bold text-lg text-slate-900">{file.name}</span>
+                          <span className="text-xs font-bold uppercase tracking-widest text-indigo-400/60 mt-2">{(file.size / 1024 / 1024).toFixed(2)} MB Payload Prepared</span>
+                        </>
+                      ) : (
+                        <>
+                          <UploadCloud className="w-16 h-16 text-slate-300 mb-6 group-hover:text-indigo-400 transition-colors" />
+                          <span className="font-black text-xl text-slate-700">Drag & Drop PDF Routine</span>
+                          <span className="text-sm font-medium text-slate-400 mt-2">Converts test series into an exact 100-question UPSC exam session.</span>
+                        </>
+                      )}
+                    </label>
+
+                      <button 
+                        onClick={handleFileUpload}
+                        disabled={!file}
+                        className={`w-full mt-6 py-6 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 shadow-xl ${file ? 'bg-indigo-500 hover:bg-indigo-600 shadow-indigo-500/20 text-slate-900 cursor-pointer' : 'bg-slate-200 text-slate-400 shadow-none cursor-not-allowed opacity-70'}`}
+                      >
+                        <BrainCircuit className="w-6 h-6" /> Extract Exact 100-Question Exam
+                      </button>
+                    
+                    {hasSavedSession && (
+                      <button 
+                        onClick={handleResumeSession} 
+                        className="w-full mt-4 py-4 rounded-xl border border-indigo-500/30 text-indigo-400 hover:bg-indigo-500/10 font-bold text-sm transition-colors flex justify-center items-center gap-2"
+                      >
+                        <Activity className="w-6 h-6" /> Resume Active Session
+                      </button>
+                    )}
+
+                    {/* Quick Re-attempt Strip for Recent Test Series */}
+                    {testSeriesList.length > 0 && (
+                       <div className="mt-8 text-left bg-gradient-to-r from-indigo-50/70 via-slate-50 to-indigo-50/30 p-6 rounded-3xl border border-indigo-100 shadow-sm">
+                          <div className="flex items-center justify-between mb-4">
+                             <div className="flex items-center gap-2">
+                                <RotateCcw className="w-4 h-4 text-indigo-600" />
+                                <h3 className="text-slate-900 font-black text-sm uppercase tracking-wider">
+                                   Recently Attempted Test Series
+                                </h3>
+                             </div>
+                             <button 
+                               onClick={() => setActiveTab('library')}
+                               className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 transition-colors"
+                             >
+                                View all ({testSeriesList.length}) <ChevronRight className="w-3.5 h-3.5" />
+                             </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                             {testSeriesList.slice(0, 2).map((series) => (
+                                <div key={series.id} className="bg-white p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-3 shadow-sm hover:border-indigo-300 transition-colors">
+                                   <div className="min-w-0 flex-1">
+                                      <h4 className="text-xs font-bold text-slate-900 truncate mb-1" title={series.title}>
+                                         {series.title}
+                                      </h4>
+                                      <div className="flex items-center gap-2 text-[10px] text-slate-400 font-bold">
+                                         <span>{series.totalQuestions || 100} Qs</span>
+                                         <span>•</span>
+                                         <span>Attempted {series.attemptsCount || 1}x</span>
+                                         {series.bestAccuracy ? (
+                                            <>
+                                               <span>•</span>
+                                               <span className="text-emerald-600 font-bold">{series.bestAccuracy}% Acc</span>
+                                            </>
+                                         ) : null}
+                                      </div>
+                                   </div>
+                                   <button 
+                                     onClick={() => handleReattempt(series)}
+                                     className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-600 text-indigo-600 hover:text-white rounded-xl text-xs font-black transition-all shrink-0 flex items-center gap-1.5 shadow-sm cursor-pointer"
+                                   >
+                                      <RotateCcw className="w-3.5 h-3.5" /> Re-attempt
+                                   </button>
+                                </div>
+                             ))}
+                          </div>
+                       </div>
+                    )}
+
+                    {/* UI Upload Instructions Panel */}
+                    <div className="mt-8 text-left bg-slate-50 p-6 rounded-2xl border border-slate-200 shadow-inner">
+                       <h3 className="text-slate-900 font-bold text-lg mb-4 flex items-center gap-2">
+                          <FileText className="w-5 h-5 text-indigo-400" /> Instructions for optimal extraction:
+                       </h3>
+                       <ul className="space-y-3 text-slate-500 font-medium text-sm list-disc pl-5">
+                          <li>Please ensure the PDF contains MCQs clearly numbered (e.g., Q1, 1.).</li>
+                          <li>The system actively auto-translates and physically isolates multi-lingual versions utilizing your Selected Language Toggle.</li>
+                          <li>Processing massively dense 100-Question UPSC modules logically executes in about 15-20 seconds. Please do not refresh!</li>
+                          <li>Double check your source PDF is completely unencrypted and not strictly password-protected prior to initiating sync routines.</li>
+                       </ul>
+                    </div>
+                 </div>
+               </div>
+             )}
+
+             {/* TAB 2: My Attempted Test Series Library */}
+             {activeTab === 'library' && (
+               <div className="text-left space-y-6">
+                  {/* Search and Header Bar */}
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-slate-50 border border-slate-200 p-4 rounded-2xl">
+                     <div className="relative w-full sm:w-80">
+                        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                        <input 
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search test series by title or PDF..."
+                          className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 transition-all font-medium"
+                        />
+                     </div>
+                     <div className="flex items-center gap-3 text-xs font-bold text-slate-500 flex-wrap">
+                        <span>Total Test Series: <strong className="text-slate-900">{testSeriesList.length}</strong></span>
+                        <span className="text-slate-300">•</span>
+                        <span className="inline-flex items-center gap-1.5 text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Instant Free Re-attempts
+                        </span>
+                     </div>
+                  </div>
+
+                  {isLoadingSeries ? (
+                    <div className="flex flex-col items-center justify-center py-20 text-center">
+                       <Loader2 className="w-10 h-10 text-indigo-500 animate-spin mb-4" />
+                       <p className="text-slate-500 font-semibold text-sm">Loading your test series library...</p>
+                    </div>
+                  ) : testSeriesList.filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || s.fileName.toLowerCase().includes(searchQuery.toLowerCase())).length === 0 ? (
+                    <div className="bg-slate-50 border-2 border-dashed border-slate-200 rounded-3xl p-12 text-center">
+                       <div className="w-16 h-16 bg-indigo-50 rounded-2xl flex items-center justify-center mx-auto mb-4 text-indigo-500">
+                          <BookOpen className="w-8 h-8" />
+                       </div>
+                       <h3 className="text-lg font-bold text-slate-800 mb-1">
+                          {searchQuery ? "No matching test series found" : "No Attempted Test Series Yet"}
+                       </h3>
+                       <p className="text-slate-500 text-sm max-w-md mx-auto mb-6">
+                          {searchQuery 
+                            ? `No test series matched "${searchQuery}". Try a different search term.` 
+                            : "Upload your first UPSC test series PDF to automatically build your interactive re-attempt library."}
+                       </p>
+                       <button
+                         onClick={() => { setSearchQuery(""); setActiveTab("upload"); }}
+                         className="px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl transition-all shadow-md shadow-indigo-600/20 inline-flex items-center gap-2 cursor-pointer"
+                       >
+                          <UploadCloud className="w-4 h-4" /> Upload A Test Series PDF
+                       </button>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                       {testSeriesList
+                          .filter(s => s.title.toLowerCase().includes(searchQuery.toLowerCase()) || s.fileName.toLowerCase().includes(searchQuery.toLowerCase()))
+                          .map((series) => (
+                          <div 
+                            key={series.id}
+                            className="bg-white border border-slate-200/90 rounded-3xl p-6 shadow-sm hover:shadow-xl hover:border-indigo-300 transition-all duration-300 flex flex-col justify-between group relative overflow-hidden text-left"
+                          >
+                             <div>
+                                <div className="flex items-start justify-between gap-3 mb-4">
+                                   <div className="flex items-center gap-3 min-w-0">
+                                      <div className="w-11 h-11 bg-indigo-50 border border-indigo-100 rounded-2xl flex items-center justify-center text-indigo-600 shrink-0 shadow-sm group-hover:scale-105 transition-transform">
+                                         <FileText className="w-5 h-5" />
+                                      </div>
+                                      <div className="min-w-0">
+                                         <div className="flex items-center gap-2">
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
+                                               {series.language || "English"}
+                                            </span>
+                                            <span className="text-[10px] text-slate-400 font-bold">
+                                               {formatDate(series.lastAttemptedAt)}
+                                            </span>
+                                         </div>
+                                      </div>
+                                   </div>
+                                   <button 
+                                     onClick={(e) => handleDeleteSeries(series.id, e)}
+                                     disabled={deletingId === series.id}
+                                     className="text-slate-300 hover:text-rose-500 p-2 hover:bg-rose-50 rounded-xl transition-colors shrink-0"
+                                     title="Remove from Library"
+                                   >
+                                      {deletingId === series.id ? <Loader2 className="w-4 h-4 animate-spin text-rose-500" /> : <Trash2 className="w-4 h-4" />}
+                                   </button>
+                                </div>
+
+                                <h4 className="text-base font-black text-slate-900 line-clamp-2 mb-1 group-hover:text-indigo-600 transition-colors">
+                                   {series.title}
+                                </h4>
+                                <p className="text-xs text-slate-400 font-medium truncate mb-5" title={series.fileName}>
+                                   {series.fileName}
+                                </p>
+
+                                {/* Badges Strip */}
+                                <div className="flex flex-wrap items-center gap-2 mb-6">
+                                   <span className="inline-flex items-center gap-1 text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-xl border border-slate-200">
+                                      <Target className="w-3.5 h-3.5 text-slate-500" />
+                                      {series.totalQuestions || 100} Questions
+                                   </span>
+                                   <span className="inline-flex items-center gap-1 text-xs font-bold bg-slate-100 text-slate-700 px-3 py-1.5 rounded-xl border border-slate-200">
+                                      <Activity className="w-3.5 h-3.5 text-indigo-500" />
+                                      Attempted {series.attemptsCount || 1}x
+                                   </span>
+                                   {series.bestAccuracy !== undefined && series.bestAccuracy > 0 ? (
+                                      <span className={`inline-flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-xl border ${
+                                         series.bestAccuracy >= 60 
+                                           ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+                                           : series.bestAccuracy >= 40 
+                                           ? 'bg-amber-50 text-amber-700 border-amber-200' 
+                                           : 'bg-rose-50 text-rose-700 border-rose-200'
+                                      }`}>
+                                         <Award className="w-3.5 h-3.5" />
+                                         {series.bestAccuracy}% Best Acc
+                                      </span>
+                                   ) : (
+                                      <span className="inline-flex items-center gap-1 text-xs font-bold bg-slate-50 text-slate-400 px-3 py-1.5 rounded-xl border border-slate-200">
+                                         Not Graded Yet
+                                      </span>
+                                   )}
+                                </div>
+                             </div>
+
+                             {/* Primary Action Button */}
+                             <button
+                               onClick={() => handleReattempt(series)}
+                               className="w-full py-3.5 px-5 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-black text-sm rounded-2xl shadow-md shadow-indigo-600/20 hover:shadow-indigo-600/40 flex items-center justify-center gap-2 transition-all group-hover:scale-[1.01] cursor-pointer"
+                             >
+                                <RotateCcw className="w-4 h-4" /> Re-attempt Quiz (Free)
+                             </button>
+                          </div>
+                       ))}
+                    </div>
+                  )}
+               </div>
+             )}
           </motion.div>
         )}
 
@@ -692,85 +1079,95 @@ export default function InteractiveQuizEngine() {
 
                 {/* Options List */}
                 <div className="space-y-3.5 relative z-10">
-                   {[...(questions[currentIndex]?.options || [])].sort((a, b) => (a.id || "").localeCompare(b.id || "")).map((opt) => {
-                      const isSelected = selectedOptionId === opt.id;
-                      const isCorrectAnswer = opt.id === questions[currentIndex].correctOptionId;
-                      
-                      // State styling
-                      let containerStyle = "bg-white/90 border-slate-200/90 hover:border-indigo-400 hover:bg-indigo-50/20 hover:shadow-md hover:shadow-indigo-500/5 text-slate-800";
-                      let letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-700 group-hover:bg-indigo-600 group-hover:text-white group-hover:border-indigo-600 group-hover:shadow-md group-hover:shadow-indigo-600/20";
-                      let icon: React.ReactNode = (
-                         <div className="w-6 h-6 rounded-full border-2 border-slate-300 group-hover:border-indigo-400 flex items-center justify-center transition-colors">
-                            <div className="w-2 h-2 rounded-full bg-transparent group-hover:bg-indigo-400/50 transition-colors" />
-                         </div>
-                      );
+                   {(() => {
+                      const currentQ = questions[currentIndex];
+                      const normCorrectId = normalizeCorrectOptionId(currentQ?.correctOptionId, currentQ?.options);
+                      const normSelectedId = (selectedOptionId || "").toUpperCase().trim();
 
-                      if (isRevealed) {
-                         if (isCorrectAnswer) {
-                            containerStyle = "bg-gradient-to-r from-emerald-50 via-emerald-50/80 to-emerald-100/40 border-emerald-500 text-emerald-950 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/20 font-bold";
-                            letterBadgeStyle = "bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/30";
-                            icon = (
-                               <div className="flex items-center gap-2">
-                                  <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 hidden sm:inline-block">
-                                     Correct Answer
-                                  </span>
-                                  <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/30">
-                                     <Check className="w-4 h-4 stroke-[3]" />
-                                  </div>
-                               </div>
-                            );
-                         } else if (isSelected && !isCorrectAnswer) {
-                            containerStyle = "bg-gradient-to-r from-rose-50 via-rose-50/80 to-rose-100/40 border-rose-500 text-rose-950 shadow-lg shadow-rose-500/10 ring-2 ring-rose-500/20 font-semibold";
-                            letterBadgeStyle = "bg-rose-600 border-rose-600 text-white shadow-md shadow-rose-600/30";
-                            icon = (
-                               <div className="flex items-center gap-2">
-                                  <span className="text-[11px] font-black uppercase tracking-wider text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-300 hidden sm:inline-block">
-                                     Your Choice
-                                  </span>
-                                  <div className="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/30">
-                                     <XCircle className="w-4 h-4 stroke-[2.5]" />
-                                  </div>
-                               </div>
-                            );
-                         } else {
-                            containerStyle = "bg-slate-50/60 border-slate-200/60 text-slate-400 opacity-50";
-                            letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-400";
-                            icon = null;
-                         }
-                      }
+                      return [...(currentQ?.options || [])].sort((a, b) => (a.id || "").localeCompare(b.id || "")).map((opt) => {
+                        const normOptId = (opt.id || "").toUpperCase().trim();
+                        const isSelected = normSelectedId === normOptId;
+                        const isCorrectAnswer = normOptId === normCorrectId;
+                        
+                        // State styling
+                        let containerStyle = "bg-white/90 border-slate-200/90 hover:border-indigo-400 hover:bg-indigo-50/20 hover:shadow-md hover:shadow-indigo-500/5 text-slate-800";
+                        let letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-700 group-hover:bg-indigo-600 group-hover:text-white group-hover:border-indigo-600 group-hover:shadow-md group-hover:shadow-indigo-600/20";
+                        let icon: React.ReactNode = (
+                           <div className="w-6 h-6 rounded-full border-2 border-slate-300 group-hover:border-indigo-400 flex items-center justify-center transition-colors">
+                              <div className="w-2 h-2 rounded-full bg-transparent group-hover:bg-indigo-400/50 transition-colors" />
+                           </div>
+                        );
 
-                      return (
-                         <motion.button 
-                           key={opt.id}
-                           onClick={() => handleSelectOption(opt.id)}
-                           disabled={isRevealed}
-                           whileTap={!isRevealed ? { scale: 0.995 } : undefined}
-                           className={`group w-full text-left justify-between p-4 md:p-5 rounded-2xl border-2 transition-all duration-200 flex items-center font-medium text-sm md:text-base ${containerStyle}`}
-                         >
-                           <div className="flex gap-4 items-center text-left flex-1 pr-4">
-                             {/* Letter Badge */}
-                             <div className={`w-10 h-10 rounded-xl border flex items-center justify-center font-black text-sm shrink-0 transition-all duration-200 ${letterBadgeStyle}`}>
-                               {opt.id}
+                        if (isRevealed) {
+                           if (isCorrectAnswer) {
+                              containerStyle = "bg-gradient-to-r from-emerald-50 via-emerald-50/80 to-emerald-100/40 border-emerald-500 text-emerald-950 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/20 font-bold";
+                              letterBadgeStyle = "bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/30";
+                              icon = (
+                                 <div className="flex items-center gap-2">
+                                    <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 hidden sm:inline-block">
+                                       {isSelected ? "Your Choice • Correct" : "Correct Answer"}
+                                    </span>
+                                    <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/30">
+                                       <Check className="w-4 h-4 stroke-[3]" />
+                                    </div>
+                                 </div>
+                              );
+                           } else if (isSelected && !isCorrectAnswer) {
+                              containerStyle = "bg-gradient-to-r from-rose-50 via-rose-50/80 to-rose-100/40 border-rose-500 text-rose-950 shadow-lg shadow-rose-500/10 ring-2 ring-rose-500/20 font-semibold";
+                              letterBadgeStyle = "bg-rose-600 border-rose-600 text-white shadow-md shadow-rose-600/30";
+                              icon = (
+                                 <div className="flex items-center gap-2">
+                                    <span className="text-[11px] font-black uppercase tracking-wider text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-300 hidden sm:inline-block">
+                                       Your Choice
+                                    </span>
+                                    <div className="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/30">
+                                       <XCircle className="w-4 h-4 stroke-[2.5]" />
+                                    </div>
+                                 </div>
+                              );
+                           } else {
+                              containerStyle = "bg-slate-50/60 border-slate-200/60 text-slate-400 opacity-50";
+                              letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-400";
+                              icon = null;
+                           }
+                        }
+
+                        return (
+                           <motion.button 
+                             key={opt.id}
+                             onClick={() => handleSelectOption(opt.id)}
+                             disabled={isRevealed}
+                             whileTap={!isRevealed ? { scale: 0.995 } : undefined}
+                             className={`group w-full text-left justify-between p-4 md:p-5 rounded-2xl border-2 transition-all duration-200 flex items-center font-medium text-sm md:text-base ${containerStyle}`}
+                           >
+                             <div className="flex gap-4 items-center text-left flex-1 pr-4">
+                               {/* Letter Badge */}
+                               <div className={`w-10 h-10 rounded-xl border flex items-center justify-center font-black text-sm shrink-0 transition-all duration-200 ${letterBadgeStyle}`}>
+                                 {opt.id}
+                               </div>
+                               {/* Text */}
+                               <span className="flex-1 leading-relaxed font-semibold">
+                                 {opt.text}
+                               </span>
                              </div>
-                             {/* Text */}
-                             <span className="flex-1 leading-relaxed font-semibold">
-                               {opt.text}
-                             </span>
-                           </div>
-                           {/* Right Icon / Badge */}
-                           <div className="shrink-0">
-                             {icon}
-                           </div>
-                         </motion.button>
-                      );
-                   })}
+                             {/* Right Icon / Badge */}
+                             <div className="shrink-0">
+                               {icon}
+                             </div>
+                           </motion.button>
+                        );
+                     });
+                   })()}
                 </div>
 
                 {/* Explanation Reveal */}
                 <AnimatePresence>
                    {isRevealed && (() => {
-                      const isCorrect = selectedOptionId === questions[currentIndex].correctOptionId;
-                      const correctOption = questions[currentIndex].options.find(o => o.id === questions[currentIndex].correctOptionId);
+                      const currentQ = questions[currentIndex];
+                      const normCorrectId = normalizeCorrectOptionId(currentQ?.correctOptionId, currentQ?.options);
+                      const normSelectedId = (selectedOptionId || "").toUpperCase().trim();
+                      const isCorrect = normSelectedId === normCorrectId;
+                      const correctOption = currentQ?.options?.find(o => (o.id || "").toUpperCase().trim() === normCorrectId);
                       
                       return (
                       <motion.div 
@@ -824,10 +1221,6 @@ export default function InteractiveQuizEngine() {
 
                             {/* AI Deep Explanation */}
                             <div>
-                               <div className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-indigo-700 mb-3 bg-indigo-50 border border-indigo-100 px-3 py-1 rounded-lg">
-                                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                                  AI Conceptual Analysis & Core Logic
-                               </div>
                                <div className="text-slate-700 leading-relaxed text-sm md:text-base font-medium bg-white/60 p-5 rounded-2xl border border-slate-200/60 shadow-inner">
                                   {questions[currentIndex].explanation}
                                </div>

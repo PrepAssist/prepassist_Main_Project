@@ -137,9 +137,9 @@ function AuthActionHandler() {
   return (
     <div className="w-full">
       <div className="flex flex-col items-center mb-10 lg:hidden">
-               <div className="bg-white p-2 rounded-xl mb-6 shadow-\[0_0_20px_rgba(255,255,255,0.1)\]">
-                  <Image src="/1024x1024.png" unoptimized alt="PrepAssist Branding" width={100} height={100} className="object-contain" />
-               </div>
+         <div className="bg-white p-2 rounded-xl mb-6 shadow-[0_0_20px_rgba(255,255,255,0.1)]">
+            <Image src="/1024x1024.png" unoptimized alt="PrepAssist Branding" width={100} height={100} className="object-contain" priority />
+         </div>
          <h2 className="text-3xl font-black text-white mb-2 tracking-tight">
            Reset Password
          </h2>
@@ -262,7 +262,7 @@ export default function CustomAuthActionPage() {
          </div>
 
          <div className="relative z-10 p-16 h-full flex flex-col justify-between max-w-2xl">
-            <Link href="/" className="inline-block bg-white p-2 rounded-xl w-32 hover:scale-105 transition-transform shadow-\[0_0_30px_rgba(255,255,255,0.1)\]">
+            <Link href="/" className="inline-block bg-white p-2 rounded-xl w-32 hover:scale-105 transition-transform shadow-[0_0_30px_rgba(255,255,255,0.1)]">
                 <Image src="/1024x1024.png" unoptimized alt="PrepAssist Logo" width={100} height={100} className="object-contain" priority />
              </Link>
 
