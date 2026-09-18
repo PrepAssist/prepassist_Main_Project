@@ -51,7 +51,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       </div>
 
       {/* Modern High-End Sidebar */}
-      <aside className={`w-72 border-r border-slate-200 flex flex-col p-4 fixed left-0 top-0 h-full z-[100] bg-white shadow-[10px_0_40px_rgba(0,0,0,0.05)] overflow-y-auto transition-transform duration-300 ease-in-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
+      <aside className={`w-72 border-r border-slate-200 flex flex-col p-4 fixed left-0 top-0 h-full z-30 bg-white shadow-[10px_0_40px_rgba(0,0,0,0.05)] overflow-y-auto transition-transform duration-300 ease-in-out ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
         <div className="shrink-0 flex items-center gap-2 mb-10 px-2 mt-4 pb-6 border-b border-slate-100">
            <div className="bg-white p-2 rounded-xl w-full flex items-center justify-center border border-slate-100">
               <Image src="/1024x1024.png" unoptimized quality={100} alt="PrepAssist Logo" width={100} height={100} className="object-contain" priority />
@@ -101,7 +101,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       {/* Main Content */}
       <main className="flex-1 lg:ml-72 p-4 md:p-8 pt-24 lg:pt-8 relative overflow-x-hidden min-h-screen w-full flex flex-col max-w-[100vw]">
         <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-indigo-500/5 blur-[120px] rounded-full pointer-events-none opacity-50" />
-        <div className="relative z-10 max-w-7xl mx-auto w-full">
+        <div className="max-w-7xl mx-auto w-full">
           {children}
         </div>
       </main>

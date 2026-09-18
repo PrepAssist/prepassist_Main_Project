@@ -12,6 +12,7 @@ import { fetchFlashcards, Flashcard } from "@/lib/flashcards";
 import { isAdminEmail } from "@/lib/rbac";
 import { db } from "@/lib/firebase";
 import { doc, getDoc, collection, getDocs, query, orderBy, limit } from "firebase/firestore";
+import TestSeriesAnalyticsWidget from "@/components/TestSeriesAnalyticsWidget";
 
 function DashboardContent() {
   const [userName, setUserName] = useState<string>("User");
@@ -109,74 +110,88 @@ function DashboardContent() {
                </div>
             )}
 
-            {/* Study Minutes Widget */}
-            <div className="mb-12">
-               <div className="flex items-center gap-3 mb-6">
-                  <Activity className="w-5 h-5 text-indigo-500" />
-                  <h3 className="text-xl font-black text-[#2a2a2a] font-serif tracking-tight">This week</h3>
-               </div>
-               <div className="bg-[#fdfbf7] border border-[#d1c8b8] rounded-[2rem] p-8 max-w-sm shadow-sm relative overflow-hidden">
-                  <div className="flex items-start justify-between mb-8">
-                     <div>
-                        <div className="text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">Study Time</div>
-                        <div className="text-4xl font-black text-[#2a2a2a] tracking-tight flex items-baseline gap-1">
-                           {(() => {
-                              const chartData = [];
-                              const days = ["S", "M", "T", "W", "T", "F", "S"];
-                              const today = new Date();
-                              for (let i = 6; i >= 0; i--) {
-                                 const d = new Date(today);
-                                 d.setDate(d.getDate() - i);
-                                 const dateStr = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
-                                 const found = weeklyStudyData?.find(w => w.dateStr === dateStr);
-                                 chartData.push({ label: days[d.getDay()], value: found ? found.studyMinutes : 0, isToday: i === 0 });
-                              }
-                              const totalMins = chartData.reduce((s, d) => s + d.value, 0);
-                              const hrs = Math.floor(totalMins / 60);
-                              const mins = totalMins % 60;
-                              return (
-                                 <>
-                                    {hrs > 0 ? `${hrs}h ` : ""}
-                                    {mins}
-                                    <span className="text-lg font-bold text-slate-400 ml-1">{hrs > 0 ? "m" : "min"}</span>
-                                 </>
-                              );
-                           })()}
+            {/* Analytics Telemetry Row: Study Time & Test Series to Quiz OLAP Matrix */}
+            <div className="mb-12 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+               {/* Study Minutes Widget */}
+               <div className="lg:col-span-4 flex flex-col">
+                  <div className="flex items-center gap-3 mb-4">
+                     <Activity className="w-5 h-5 text-indigo-500" />
+                     <h3 className="text-xl font-black text-[#2a2a2a] font-serif tracking-tight">Study Time</h3>
+                  </div>
+                  <div className="bg-[#fdfbf7] border border-[#d1c8b8] rounded-[2rem] p-8 shadow-sm relative overflow-hidden flex-1 flex flex-col justify-between">
+                     <div className="flex items-start justify-between mb-8">
+                        <div>
+                           <div className="text-xs font-bold uppercase tracking-widest text-slate-400 mb-2">This week</div>
+                           <div className="text-4xl font-black text-[#2a2a2a] tracking-tight flex items-baseline gap-1">
+                              {(() => {
+                                 const chartData = [];
+                                 const days = ["S", "M", "T", "W", "T", "F", "S"];
+                                 const today = new Date();
+                                 for (let i = 6; i >= 0; i--) {
+                                    const d = new Date(today);
+                                    d.setDate(d.getDate() - i);
+                                    const dateStr = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
+                                    const found = weeklyStudyData?.find(w => w.dateStr === dateStr);
+                                    chartData.push({ label: days[d.getDay()], value: found ? found.studyMinutes : 0, isToday: i === 0 });
+                                 }
+                                 const totalMins = chartData.reduce((s, d) => s + d.value, 0);
+                                 const hrs = Math.floor(totalMins / 60);
+                                 const mins = totalMins % 60;
+                                 return (
+                                    <>
+                                       {hrs > 0 ? `${hrs}h ` : ""}
+                                       {mins}
+                                       <span className="text-lg font-bold text-slate-400 ml-1">{hrs > 0 ? "m" : "min"}</span>
+                                    </>
+                                 );
+                              })()}
+                           </div>
+                        </div>
+                        <div className="bg-emerald-500/10 text-emerald-600 font-bold text-xs px-3 py-1.5 rounded-full flex items-center gap-1">
+                           <Activity className="w-3 h-3" /> Active
                         </div>
                      </div>
-                     <div className="bg-emerald-500/10 text-emerald-600 font-bold text-xs px-3 py-1.5 rounded-full flex items-center gap-1">
-                        <Activity className="w-3 h-3" /> Active
+                     
+                     <div className="flex items-end justify-between h-32 gap-2">
+                        {(() => {
+                           const chartData = [];
+                           const days = ["S", "M", "T", "W", "T", "F", "S"];
+                           const today = new Date();
+                           for (let i = 6; i >= 0; i--) {
+                              const d = new Date(today);
+                              d.setDate(d.getDate() - i);
+                              const dateStr = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
+                              const found = weeklyStudyData?.find(w => w.dateStr === dateStr);
+                              chartData.push({ label: days[d.getDay()], value: found ? found.studyMinutes : 0, isToday: i === 0 });
+                           }
+                           const maxVal = Math.max(...chartData.map(w => w.value));
+                           return chartData.map((d, i) => {
+                              const h = Math.max(8, maxVal === 0 ? 8 : (d.value / maxVal) * 100);
+                              return (
+                                 <div key={i} className="flex flex-col items-center gap-3 w-full">
+                                    <div className="w-full h-full flex items-end justify-center">
+                                       <div 
+                                          className={`w-full rounded-md transition-all ${d.isToday ? 'bg-indigo-500' : 'bg-slate-200/60'}`}
+                                          style={{ height: `${h}%`, minHeight: '8px' }}
+                                       />
+                                    </div>
+                                    <span className={`text-[10px] font-bold ${d.isToday ? 'text-indigo-500' : 'text-slate-400'}`}>{d.label}</span>
+                                 </div>
+                              );
+                           });
+                        })()}
                      </div>
                   </div>
-                  
-                  <div className="flex items-end justify-between h-32 gap-2">
-                     {(() => {
-                        const chartData = [];
-                        const days = ["S", "M", "T", "W", "T", "F", "S"];
-                        const today = new Date();
-                        for (let i = 6; i >= 0; i--) {
-                           const d = new Date(today);
-                           d.setDate(d.getDate() - i);
-                           const dateStr = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, '0') + "-" + String(d.getDate()).padStart(2, '0');
-                           const found = weeklyStudyData?.find(w => w.dateStr === dateStr);
-                           chartData.push({ label: days[d.getDay()], value: found ? found.studyMinutes : 0, isToday: i === 0 });
-                        }
-                        const maxVal = Math.max(...chartData.map(w => w.value));
-                        return chartData.map((d, i) => {
-                           const h = Math.max(8, maxVal === 0 ? 8 : (d.value / maxVal) * 100);
-                           return (
-                              <div key={i} className="flex flex-col items-center gap-3 w-full">
-                                 <div className="w-full h-full flex items-end justify-center">
-                                    <div 
-                                       className={`w-full rounded-md transition-all ${d.isToday ? 'bg-indigo-500' : 'bg-slate-200/60'}`}
-                                       style={{ height: `${h}%`, minHeight: '8px' }}
-                                    />
-                                 </div>
-                                 <span className={`text-[10px] font-bold ${d.isToday ? 'text-indigo-500' : 'text-slate-400'}`}>{d.label}</span>
-                              </div>
-                           );
-                        });
-                     })()}
+               </div>
+
+               {/* Test Series to Quiz Multidimensional Analytics Widget */}
+               <div className="lg:col-span-8 flex flex-col">
+                  <div className="flex items-center gap-3 mb-4">
+                     <Layers className="w-5 h-5 text-[#f97316]" />
+                     <h3 className="text-xl font-black text-[#2a2a2a] font-serif tracking-tight">Test Series Analytics</h3>
+                  </div>
+                  <div className="flex-1">
+                     <TestSeriesAnalyticsWidget userId={userId} />
                   </div>
                </div>
             </div>

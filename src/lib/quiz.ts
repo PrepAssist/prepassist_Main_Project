@@ -8,12 +8,16 @@ export interface QuizResult {
   id?: string;
   userId: string;
   source?: string;
+  topic?: string;
   testSeriesId?: string;
   totalQuestions: number;
   correctAnswers: number;
   wrongAnswers: number;
   accuracy: number;
   subjectAnalytics?: Record<string, { attempted: number; correct: number; wrong: number }>;
+  questions?: any[];
+  answers?: any[];
+  score?: number;
   timestamp?: any;
 }
 
