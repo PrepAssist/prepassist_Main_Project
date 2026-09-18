@@ -66,6 +66,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "dotenv": "^17.4.2",
+    "esbuild": "^0.19.12",
     "eslint": "^10.8.0",
     "eslint-config-next": "^0.2.4",
     "firebase-tools": "^15.26.0",
