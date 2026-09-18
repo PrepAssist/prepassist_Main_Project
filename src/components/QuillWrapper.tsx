@@ -1,5 +1,6 @@
 "use client";
 
+import React, { forwardRef } from "react";
 import ReactQuill, { Quill } from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
 
@@ -22,6 +23,9 @@ Font.whitelist = [
 ];
 Quill.register(Font, true);
 
-export default function QuillWrapper(props: any) {
-    return <ReactQuill {...props} />;
-}
+const QuillWrapper = forwardRef<any, any>((props, ref) => {
+  return <ReactQuill ref={ref} {...props} />;
+});
+QuillWrapper.displayName = "QuillWrapper";
+
+export default QuillWrapper;

@@ -1,15 +1,19 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
-  StickyNote, Search, Filter, BookOpen, Download, ExternalLink, 
-  ArrowLeft, Clock, Eye, FileText, CheckCircle2, ChevronRight, 
-  Sparkles, RefreshCw, X, Maximize2, Minimize2, Share2, BookMarked
+  Search, BookOpen, 
+  ArrowLeft, FileText, ChevronRight, 
+  RefreshCw, X, Maximize2, Minimize2, Share2, BookMarked,
+  Check, Hash, Layers, Filter, ChevronDown,
+  Download, Loader2
 } from "lucide-react";
+import PrepAssistPdfTemplateSheet, { downloadNoteAsPdf } from "@/components/notes/PrepAssistPdfTemplateSheet";
 import { 
   AdminNoteItem, NOTE_SUBJECTS, fetchNotes, 
-  incrementNoteView, formatBytes 
+  incrementNoteView, formatBytes, calculateReadTime,
+  extractTableOfContents, renderMarkdownWithAnchors
 } from "@/lib/notes-system";
 
 export default function StudentNotesPage() {
@@ -19,6 +23,12 @@ export default function StudentNotesPage() {
   const [selectedSubject, setSelectedSubject] = useState<string>("All Subjects");
   const [activeNote, setActiveNote] = useState<AdminNoteItem | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fontSize, setFontSize] = useState<"sm" | "base" | "lg" | "xl">("base");
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [isHelpful, setIsHelpful] = useState<boolean | null>(null);
+  const [isDownloading, setIsDownloading] = useState(false);
+
+  const articleTopRef = useRef<HTMLDivElement>(null);
 
   const loadPublishedNotes = async () => {
     setIsLoading(true);
@@ -38,12 +48,34 @@ export default function StudentNotesPage() {
 
   const handleOpenNote = (note: AdminNoteItem) => {
     setActiveNote(note);
+    setIsHelpful(null);
     incrementNoteView(note.id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const handleCloseViewer = () => {
     setActiveNote(null);
     setIsFullscreen(false);
+  };
+
+  const handleCopyLink = () => {
+    if (typeof window !== "undefined") {
+      navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    }
+  };
+
+  const handleDownload = async () => {
+    if (!activeNote || isDownloading) return;
+    setIsDownloading(true);
+    try {
+      await downloadNoteAsPdf(activeNote);
+    } catch (err) {
+      console.error("Direct PDF download failed:", err);
+    } finally {
+      setIsDownloading(false);
+    }
   };
 
   const filteredNotes = useMemo(() => {
@@ -61,102 +93,221 @@ export default function StudentNotesPage() {
     });
   }, [notes, searchQuery, selectedSubject]);
 
+  // Current active note content and Table of Contents
+  const activeContent = activeNote?.content || "";
+  const tableOfContents = useMemo(() => {
+    if (!activeContent) return [];
+    return extractTableOfContents(activeContent);
+  }, [activeContent]);
+
+  const effectiveTakeaways = activeNote?.keyTakeaways || [];
+
+  // Font size class mapping
+  const fontSizeClasses = {
+    sm: "text-xs md:text-sm prose-p:text-xs md:prose-p:text-sm",
+    base: "text-sm md:text-base prose-p:text-sm md:prose-p:text-base",
+    lg: "text-base md:text-lg prose-p:text-base md:prose-p:text-lg",
+    xl: "text-lg md:text-xl prose-p:text-lg md:prose-p:text-xl",
+  };
+
   return (
-    <div className="max-w-[1520px] mx-auto min-h-[calc(100vh-8rem)] font-sans text-slate-100 pb-16">
+    <div className="-mx-4 md:-mx-8 -mt-6 -mb-40 md:-mb-20 px-4 md:px-8 py-8 min-h-screen bg-[#faf7f0] text-slate-900">
+      <div className="max-w-[1520px] mx-auto font-sans pb-16">
         
-        {/* If Active Note is selected, show Interactive PDF Viewer Studio */}
+        {/* ========================================================================= */}
+        {/* VIEW 1: INTERACTIVE BLOG ARTICLE STUDIO (STUDENT READER)                  */}
+        {/* ========================================================================= */}
         <AnimatePresence mode="wait">
           {activeNote ? (
             <motion.div
-              key="pdf-viewer"
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.98 }}
-              className={`space-y-4 ${isFullscreen ? 'fixed inset-0 z-[150] bg-slate-950 p-4' : ''}`}
+              key="blog-reader"
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -15 }}
+              className={`space-y-6 ${isFullscreen ? 'fixed inset-0 z-[150] bg-[#faf7f0] p-4 md:p-8 overflow-y-auto' : ''}`}
             >
-              {/* Studio Top Action Bar */}
-              <div className="bg-[#0b1120] rounded-2xl p-4 border border-white/10 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div ref={articleTopRef} />
+
+              {/* Sticky Top Action Bar */}
+              <div className="no-print print:hidden sticky top-4 z-40 bg-white/95 backdrop-blur-xl rounded-[6px] p-4 border border-[#e5dcce] shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <button
                     onClick={handleCloseViewer}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-300 hover:text-white transition group"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[6px] bg-[#faf7f2] hover:bg-white border border-[#e5dcce] text-xs font-bold text-slate-800 hover:text-amber-700 transition group"
                   >
-                    <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform text-amber-400" />
-                    Back to Notes
+                    <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform text-amber-600" />
+                    Back to Notes Catalogue
                   </button>
 
-                  <div className="h-6 w-px bg-white/10 hidden sm:block" />
+                  <div className="h-6 w-px bg-[#e5dcce] hidden sm:block" />
 
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                        {activeNote.subject}
-                      </span>
-                      {activeNote.badge && (
-                        <span className="text-[10px] font-bold text-emerald-400 hidden sm:inline-block">
-                          ★ {activeNote.badge}
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="text-base sm:text-lg font-black text-white truncate max-w-md sm:max-w-xl mt-0.5">
-                      {activeNote.title}
-                    </h2>
+                  <div className="hidden sm:flex items-center gap-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-700">
+                      {activeNote.subject}
+                    </span>
                   </div>
                 </div>
 
-                {/* Quick Action Tools */}
-                <div className="flex items-center gap-2 shrink-0">
-                  <a
-                    href={activeNote.pdfUrl}
-                    download={activeNote.fileName || "note.pdf"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 transition"
-                    title="Download original PDF"
-                  >
-                    <Download className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="hidden sm:inline">Download</span>
-                  </a>
+                {/* Reader Tools Bar */}
+                <div className="flex items-center gap-2 flex-wrap">
 
-                  <a
-                    href={activeNote.pdfUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-200 transition"
-                    title="Open PDF in new browser window"
+                  {/* Direct Download Official PDF */}
+                  <button
+                    onClick={handleDownload}
+                    disabled={isDownloading}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-75 text-slate-950 font-black text-xs transition shadow-md shadow-amber-500/20 cursor-pointer"
+                    title="Download official PrepAssist PDF document"
                   >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Pop Out</span>
-                  </a>
+                    {isDownloading ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Generating PDF...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Download className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Download PDF</span>
+                      </>
+                    )}
+                  </button>
 
+                  {/* Copy Link */}
+                  <button
+                    onClick={handleCopyLink}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] bg-[#faf7f2] hover:bg-white border border-[#e5dcce] text-xs font-bold text-slate-700 transition"
+                    title="Share note link"
+                  >
+                    {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+                    <span className="hidden sm:inline">{copiedLink ? "Copied!" : "Share"}</span>
+                  </button>
+
+                  {/* Fullscreen Toggle */}
                   <button
                     onClick={() => setIsFullscreen(!isFullscreen)}
-                    className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 hover:text-white transition"
-                    title={isFullscreen ? "Exit Fullscreen" : "Fullscreen Viewer"}
+                    className="p-2 rounded-[6px] bg-[#faf7f2] hover:bg-white border border-[#e5dcce] text-slate-700 transition"
+                    title={isFullscreen ? "Exit Focus Mode" : "Focus Reading Mode"}
                   >
                     {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
                   </button>
                 </div>
               </div>
 
-              {/* Exact PDF Canvas Container */}
-              <div className={`bg-slate-900 rounded-2xl border border-white/10 overflow-hidden shadow-2xl relative ${isFullscreen ? 'h-[calc(100vh-6rem)]' : 'h-[78vh]'}`}>
-                <iframe
-                  src={`${activeNote.pdfUrl}#toolbar=1&navpanes=0`}
-                  title={activeNote.title}
-                  className="w-full h-full border-0 bg-slate-950"
-                />
+              {/* Main Article Container Layout */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                
+                {/* LEFT/CENTER COLUMN: OFFICIAL PREPASSIST PDF TEMPLATE ARTICLE BODY */}
+                <div className="lg:col-span-8 xl:col-span-9 space-y-8 flex justify-center w-full">
+                  <PrepAssistPdfTemplateSheet
+                    note={activeNote}
+                    fontSize={fontSize}
+                    isHelpful={isHelpful}
+                    onHelpfulToggle={setIsHelpful}
+                    onScrollToTop={() => articleTopRef.current?.scrollIntoView({ behavior: "smooth" })}
+                    showToolbar={false}
+                  />
+                </div>
 
-                {/* Fallback overlay message in case third-party cookies or browser blocks iframe */}
-                <div className="absolute bottom-2 right-4 pointer-events-none opacity-40 hover:opacity-100 transition-opacity">
-                  <span className="text-[10px] text-slate-400 bg-slate-900/80 px-2 py-1 rounded border border-white/10">
-                    Native PDF Engine • {formatBytes(activeNote.fileSizeBytes)}
-                  </span>
+                {/* RIGHT COLUMN: STICKY SIDEBAR */}
+                <div className="no-print print:hidden lg:col-span-4 xl:col-span-3 space-y-6 lg:sticky lg:top-24">
+                  
+                  {/* Table of Contents Box */}
+                  {tableOfContents.length > 0 && (
+                    <div className="bg-white rounded-[6px] p-6 border border-[#e5dcce] shadow-sm space-y-4">
+                      <div className="flex items-center gap-2 text-amber-700 font-black text-xs uppercase tracking-wider pb-2 border-b border-[#e5dcce]">
+                        <Hash className="w-4 h-4 text-amber-600" />
+                        <span>Table of Contents</span>
+                      </div>
+                      <nav className="space-y-1.5 max-h-[50vh] overflow-y-auto no-scrollbar">
+                        {tableOfContents.map((item) => (
+                          <a
+                            key={item.id}
+                            href={`#${item.id}`}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              const el = document.getElementById(item.id);
+                              if (el) {
+                                el.scrollIntoView({ behavior: "smooth" });
+                              }
+                            }}
+                            className={`block text-xs leading-relaxed transition py-1 rounded-[4px] ${
+                              item.level === 1 
+                                ? 'font-black text-slate-900 hover:text-amber-700' 
+                                : item.level === 2
+                                ? 'pl-3 font-semibold text-slate-700 hover:text-amber-700'
+                                : 'pl-6 font-medium text-slate-500 hover:text-slate-800'
+                            }`}
+                          >
+                            {item.title}
+                          </a>
+                        ))}
+                      </nav>
+                    </div>
+                  )}
+
+                  {/* Document Quick Specs Box */}
+                  <div className="bg-white rounded-[6px] p-6 border border-[#e5dcce] shadow-sm space-y-4">
+                    <div className="flex items-center gap-2 text-indigo-700 font-black text-xs uppercase tracking-wider pb-2 border-b border-[#e5dcce]">
+                      <FileText className="w-4 h-4 text-indigo-600" />
+                      <span>Document Specs</span>
+                    </div>
+
+                    <div className="space-y-2.5 text-xs">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Format</span>
+                        <span className="font-bold text-slate-950">Official Study Note</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Estimated Time</span>
+                        <span className="font-bold text-slate-950">{activeNote.readTimeMinutes || calculateReadTime(activeContent)} min</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Published</span>
+                        <span className="font-mono text-slate-800">{new Date(activeNote.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Subject Module</span>
+                        <span className="font-bold text-amber-700">{activeNote.subject}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Related Subject Notes */}
+                  {notes.filter(n => n.id !== activeNote.id && n.subject === activeNote.subject).length > 0 && (
+                    <div className="bg-white rounded-[6px] p-6 border border-[#e5dcce] shadow-sm space-y-4">
+                      <div className="flex items-center gap-2 text-emerald-700 font-black text-xs uppercase tracking-wider pb-2 border-b border-[#e5dcce]">
+                        <Layers className="w-4 h-4 text-emerald-600" />
+                        <span>More in {activeNote.subject}</span>
+                      </div>
+                      <div className="space-y-2.5">
+                        {notes
+                          .filter(n => n.id !== activeNote.id && n.subject === activeNote.subject)
+                          .slice(0, 3)
+                          .map((relNote) => (
+                            <button
+                              key={relNote.id}
+                              onClick={() => handleOpenNote(relNote)}
+                              className="w-full text-left p-3 rounded-[6px] bg-[#faf7f2] hover:bg-[#f4efe4] border border-[#e5dcce] transition group"
+                            >
+                              <h4 className="text-xs font-bold text-slate-900 group-hover:text-amber-700 transition-colors line-clamp-2 leading-snug">
+                                {relNote.title}
+                              </h4>
+                              <span className="text-[10px] text-slate-500 mt-1 block">
+                                {relNote.readTimeMinutes || calculateReadTime(relNote.content)} min read
+                              </span>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
                 </div>
               </div>
             </motion.div>
           ) : (
-            /* Main Catalogue View */
+
+            /* ========================================================================= */
+            /* VIEW 2: MAIN CATALOGUE GRID VIEW                                          */
+            /* ========================================================================= */
             <motion.div
               key="catalogue-view"
               initial={{ opacity: 0 }}
@@ -165,29 +316,24 @@ export default function StudentNotesPage() {
               className="space-y-8"
             >
               {/* Header Banner */}
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0f172a] via-[#1e1b4b] to-[#0f172a] border border-white/10 shadow-2xl p-6 lg:p-10">
+              <div className="relative overflow-hidden rounded-[6px] bg-gradient-to-br from-white via-[#f7f0e4] to-[#f4ede1] border border-[#e5dcce] shadow-sm p-6 lg:p-10">
                 <div className="absolute -top-24 -right-24 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-                <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
+                <div className="absolute -bottom-24 -left-24 w-96 h-96 bg-orange-400/10 rounded-full blur-3xl pointer-events-none" />
 
                 <div className="relative z-10 max-w-3xl space-y-3">
-                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-black uppercase tracking-wider">
-                    <StickyNote className="w-3.5 h-3.5 text-amber-400" />
-                    Curated UPSC Study Vault
-                  </div>
-
-                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
+                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-slate-950 tracking-tight">
                     Official Notes System
                   </h1>
 
-                  <p className="text-sm sm:text-base text-slate-300 font-medium leading-relaxed">
-                    Verified subject compendiums, synopses, and standard book extractions curated for civil services aspirants. Click on any document to study inside the high-fidelity PDF reader.
+                  <p className="text-sm sm:text-base text-slate-700 font-medium leading-relaxed">
+                    Verified subject compendiums, high-yield synopses, and foundational standard book extractions presented as interactive blog articles. Choose any document below to begin reading.
                   </p>
                 </div>
               </div>
 
               {/* Filter and Search Matrix */}
-              <div className="bg-[#0b1120] rounded-3xl p-5 border border-white/10 shadow-xl space-y-4">
-                <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch md:items-center">
+              <div className="bg-white rounded-[6px] p-4 sm:p-5 border border-[#e5dcce] shadow-sm space-y-4">
+                <div className="flex flex-col md:flex-row gap-3 justify-between items-stretch md:items-center">
                   
                   {/* Search Bar */}
                   <div className="relative flex-1">
@@ -197,57 +343,60 @@ export default function StudentNotesPage() {
                       placeholder="Search notes by subject, keyword, or chapter title..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-11 pr-10 py-3 bg-white/5 border border-white/10 rounded-2xl text-sm font-semibold text-white placeholder:text-slate-500 outline-none focus:bg-white/10 focus:border-amber-400 transition"
+                      className="w-full pl-11 pr-10 py-2.5 bg-[#faf7f2] border border-[#e5dcce] rounded-[6px] text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:bg-white focus:border-amber-500 transition"
                     />
                     {searchQuery && (
                       <button 
                         onClick={() => setSearchQuery("")} 
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white"
+                        className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-800 rounded-[4px]"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 text-xs font-bold text-slate-400 shrink-0">
-                    <BookMarked className="w-4 h-4 text-amber-400" />
-                    <span>{filteredNotes.length} Document{filteredNotes.length === 1 ? '' : 's'} Available</span>
-                  </div>
-                </div>
+                  {/* Subject Dropdown Filter */}
+                  <div className="flex items-center gap-3">
+                    <div className="relative w-full sm:w-64">
+                      <Filter className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-600 pointer-events-none" />
+                      <select
+                        value={selectedSubject}
+                        onChange={(e) => setSelectedSubject(e.target.value)}
+                        className="w-full pl-10 pr-9 py-2.5 bg-[#faf7f2] border border-[#e5dcce] rounded-[6px] text-xs font-bold text-slate-800 outline-none focus:bg-white focus:border-amber-500 transition cursor-pointer appearance-none"
+                      >
+                        {NOTE_SUBJECTS.map((sub) => (
+                          <option key={sub} value={sub} className="bg-white text-slate-900 py-1.5">
+                            {sub}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className="absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+                    </div>
 
-                {/* Subject Filter Pills */}
-                <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-2 border-t border-white/5">
-                  {NOTE_SUBJECTS.map((sub) => (
-                    <button
-                      key={sub}
-                      onClick={() => setSelectedSubject(sub)}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                        selectedSubject === sub
-                          ? 'bg-amber-500 text-slate-950 font-black shadow-lg shadow-amber-500/20 scale-[1.02]'
-                          : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/5'
-                      }`}
-                    >
-                      {sub}
-                    </button>
-                  ))}
+                    <div className="hidden lg:flex items-center gap-2 text-xs font-bold text-slate-600 shrink-0 pl-2">
+                      <BookMarked className="w-4 h-4 text-amber-600" />
+                      <span>{filteredNotes.length} Article{filteredNotes.length === 1 ? '' : 's'}</span>
+                    </div>
+                  </div>
+
                 </div>
               </div>
 
               {/* Notes Grid */}
               {isLoading ? (
-                <div className="bg-[#0b1120] rounded-3xl border border-white/10 p-20 text-center shadow-xl">
-                  <RefreshCw className="w-8 h-8 animate-spin text-amber-400 mx-auto mb-3" />
-                  <p className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                    Loading Study Notes...
+                <div className="bg-white rounded-[6px] border border-[#e5dcce] p-20 text-center shadow-sm">
+                  <RefreshCw className="w-8 h-8 animate-spin text-amber-600 mx-auto mb-3" />
+                  <p className="text-xs font-bold uppercase tracking-widest text-slate-500">
+                    Loading Study Articles...
                   </p>
                 </div>
               ) : filteredNotes.length === 0 ? (
-                <div className="bg-[#0b1120] rounded-3xl border border-white/10 p-16 text-center shadow-xl space-y-3">
-                  <div className="w-16 h-16 rounded-3xl bg-amber-500/10 text-amber-400 mx-auto flex items-center justify-center border border-amber-500/20">
+                <div className="bg-white rounded-[6px] border border-[#e5dcce] p-16 text-center shadow-sm space-y-3">
+                  <div className="w-16 h-16 rounded-[6px] bg-amber-500/10 text-amber-600 mx-auto flex items-center justify-center border border-amber-500/20">
                     <BookOpen className="w-8 h-8" />
                   </div>
-                  <h3 className="text-lg font-black text-white">No Notes Available in this Category</h3>
-                  <p className="text-xs text-slate-400 max-w-sm mx-auto">
+                  <h3 className="text-lg font-black text-slate-900">No Notes Available in this Category</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
                     {notes.length === 0 
                       ? "Official notes are currently being indexed by the faculty. Please check back shortly."
                       : "Try selecting 'All Subjects' or clearing your search query."}
@@ -255,68 +404,55 @@ export default function StudentNotesPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {filteredNotes.map((note) => (
-                    <motion.div
-                      key={note.id}
-                      layout
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="bg-[#0b1120] rounded-3xl border border-white/10 hover:border-amber-500/50 transition-all duration-300 shadow-xl hover:shadow-amber-500/10 flex flex-col justify-between overflow-hidden group"
-                    >
-                      <div className="p-6 space-y-4">
-                        {/* Badges */}
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                            <BookOpen className="w-3 h-3" />
-                            {note.subject}
-                          </span>
-
-                          {note.badge && (
-                            <span className="text-[10px] font-bold text-emerald-400">
-                              ★ {note.badge}
+                  {filteredNotes.map((note) => {
+                    return (
+                      <motion.div
+                        key={note.id}
+                        layout
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="bg-white rounded-[6px] border border-[#e5dcce] hover:border-amber-500/80 transition-all duration-300 shadow-sm hover:shadow-xl flex flex-col justify-between overflow-hidden group cursor-pointer"
+                        onClick={() => handleOpenNote(note)}
+                      >
+                        <div className="p-6 space-y-4">
+                          {/* Subject */}
+                          <div className="flex items-center justify-start gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-700">
+                              <BookOpen className="w-3.5 h-3.5 text-amber-600" />
+                              {note.subject}
                             </span>
-                          )}
-                        </div>
-
-                        {/* Title & Description */}
-                        <div>
-                          <h3 className="font-black text-white text-base lg:text-lg group-hover:text-amber-400 transition-colors leading-snug">
-                            {note.title}
-                          </h3>
-                          {note.description && (
-                            <p className="text-xs text-slate-400 line-clamp-3 mt-2 leading-relaxed font-medium">
-                              {note.description}
-                            </p>
-                          )}
-                        </div>
-
-                        {/* Meta Specs */}
-                        <div className="p-3 rounded-2xl bg-white/5 border border-white/5 flex items-center justify-between text-[11px] font-mono font-bold text-slate-300">
-                          <div className="flex items-center gap-2 truncate">
-                            <FileText className="w-4 h-4 text-amber-400 shrink-0" />
-                            <span className="truncate max-w-[150px]">{note.fileName || 'Document.pdf'}</span>
                           </div>
-                          <span className="text-slate-400 shrink-0 font-sans">{formatBytes(note.fileSizeBytes)}</span>
+
+                          {/* Title & Description */}
+                          <div>
+                            <h3 className="font-black text-slate-950 text-base lg:text-lg group-hover:text-amber-700 transition-colors leading-snug">
+                              {note.title}
+                            </h3>
+                            {note.description && (
+                              <p className="text-xs text-slate-600 line-clamp-3 mt-2 leading-relaxed font-medium">
+                                {note.description}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Card Action Footer */}
-                      <div className="p-4 px-6 bg-white/[0.02] border-t border-white/5 flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400 font-medium flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-slate-500" />
-                          {new Date(note.createdAt).toLocaleDateString()}
-                        </span>
-
-                        <button
-                          onClick={() => handleOpenNote(note)}
-                          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs transition shadow-md shadow-amber-500/20 group/btn"
-                        >
-                          <span>Open PDF Viewer</span>
-                          <ChevronRight className="w-3.5 h-3.5 group-hover/btn:translate-x-0.5 transition-transform" />
-                        </button>
-                      </div>
-                    </motion.div>
-                  ))}
+                        {/* Card Footer */}
+                        <div className="px-6 pb-6 pt-2 bg-white flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenNote(note);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs transition shadow-md shadow-amber-500/20 group/btn cursor-pointer"
+                          >
+                            <span>Read Study Note</span>
+                            <ChevronRight className="w-3.5 h-3.5 group-hover/btn:translate-x-0.5 transition-transform" />
+                          </button>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
                 </div>
               )}
             </motion.div>
@@ -324,5 +460,6 @@ export default function StudentNotesPage() {
         </AnimatePresence>
 
       </div>
+    </div>
   );
 }

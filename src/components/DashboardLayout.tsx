@@ -166,7 +166,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
    const publicRoutes = ["/", "/login", "/pricing", "/privacy-policy", "/terms", "/support", "/delete-account", "/services", "/services/explain-upsc-topics-with-ai", "/services/ai-explanation-for-ncert", "/services/upsc-concept-explanation-app", "/services/ai-powered-upsc-study-platform", "/services/ai-mentor-for-civil-services", "/services/personalised-ai-tutor-upsc", "/services/subject-wise-ai-mentor-upsc", "/services/ai-for-environment-upsc", "/services/ai-for-geography-upsc", "/services/ai-for-economy-upsc", "/services/ai-for-history-upsc-preparation", "/services/ai-for-polity-preparation-upsc", "/services/upsc-ai-assistant", "/services/ai-tutor-for-upsc", "/services/ai-upsc-study-tool", "/services/ai-for-upsc-preparation", "/services/upsc-ai-app", "/services/ai-upsc-preparation-platform", "/services/upsc-mains-answer-evaluation-ai", "/services/pdf-to-quiz-generator-upsc", "/services/upsc-notes-maker-ai", "/services/ai-upsc-test-series", "/services/upsc-ai-answer-writing-practice", "/services/upsc-current-affairs-ai-tool", "/services/prepassist-upsc-app", "/services/upsc-mains-answer-checker-online", "/services/ai-study-app-for-upsc-aspirants", "/services/best-ai-app-for-upsc-2025", "/services/best-ai-tool-for-upsc-preparation", "/services/upsc-preparation-app-with-ai", "/services/ai-vs-traditional-upsc-coaching", "/services/free-ai-tool-for-upsc-notes", "/services/upsc-ai-mock-test-platform", "/services/best-app-for-upsc-mains-writing-practice", "/services/upsc-study-app-with-current-affairs", "/services/ai-powered-upsc-coaching-alternative", "/services/upsc-app-with-pdf-quiz-maker", "/services/prepassist-vs-unacademy-ai"];
    const normalizedPathname = pathname.endsWith('/') && pathname.length > 1 ? pathname.slice(0, -1) : pathname;
-   if (publicRoutes.includes(normalizedPathname) || normalizedPathname.startsWith("/admin") || normalizedPathname.startsWith("/services") || normalizedPathname.startsWith("/blog") || normalizedPathname.startsWith("/404") || normalizedPathname.startsWith("/not-found")) {
+   if (
+      publicRoutes.includes(normalizedPathname) ||
+      normalizedPathname.startsWith("/verify-email") ||
+      normalizedPathname.startsWith("/auth") ||
+      normalizedPathname.startsWith("/admin") ||
+      normalizedPathname.startsWith("/services") ||
+      normalizedPathname.startsWith("/blog") ||
+      normalizedPathname.startsWith("/404") ||
+      normalizedPathname.startsWith("/not-found")
+   ) {
       return <>{children}</>;
    }
 
@@ -307,19 +316,20 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          <main className="flex-1 md:ml-72 flex flex-col min-h-screen relative text-white selection:bg-indigo-500/30 max-w-full overflow-x-hidden">
             {/* Top Glass Header - Hardened for Notches */}
             <header className="sticky top-0 h-auto min-h-[5rem] py-2 bg-[#020617]/60 backdrop-blur-xl border-b border-white/5 z-30 px-4 md:px-8 flex flex-col md:flex-row items-center justify-between shadow-2xl gap-2 pt-[env(safe-area-inset-top,0.5rem)]">
-               <div className="flex items-center justify-between w-full md:w-auto">
+               {/* Mobile-only header with pathname & menu trigger */}
+               <div className="flex md:hidden items-center justify-between w-full">
                   <div className="flex items-center gap-2">
-                     <span className="text-[9px] md:text-xs font-black uppercase tracking-widest text-white/30 truncate max-w-[100px] md:max-w-none">
+                     <span className="text-[10px] font-black uppercase tracking-widest text-white/40 truncate max-w-[140px]">
                         {pathname.replace('/', '').toUpperCase() || 'DASHBOARD'}
                      </span>
                   </div>
-                  {/* Mobile Menu Trigger for consistency */}
-                  <button onClick={() => setIsSidebarOpen(true)} className="md:hidden p-2 bg-white/5 rounded-lg border border-white/10">
+                  {/* Mobile Menu Trigger */}
+                  <button onClick={() => setIsSidebarOpen(true)} className="p-2 bg-white/5 rounded-lg border border-white/10">
                      <Menu className="w-4 h-4 text-white" />
                   </button>
                </div>
 
-               <div className="flex items-center gap-2 md:gap-5 w-full md:w-auto justify-end overflow-x-auto no-scrollbar pb-1 md:pb-0">
+               <div className="flex items-center gap-2 md:gap-5 w-full md:w-auto justify-end md:ml-auto overflow-x-auto no-scrollbar pb-1 md:pb-0">
                   {/* Realtime Engagespot Global Notification Hub */}
                   {process.env.NEXT_PUBLIC_ENGAGESPOT_API_KEY && (
                      <div className="relative p-1.5 bg-white/5 hover:bg-white/10 rounded-full transition-colors border border-white/5 cursor-pointer shadow-inner z-[100] flex items-center justify-center shrink-0">

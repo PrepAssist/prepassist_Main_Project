@@ -556,6 +556,21 @@ export default function InteractiveQuizEngine() {
         setIsProcessing(true);
         try {
           const accuracy = Math.round((correctCount / questions.length) * 100);
+
+          const subjectAnalytics: Record<string, { attempted: number; correct: number; wrong: number }> = {};
+          for (let i = 0; i < questions.length; i++) {
+             const sq = questions[i];
+             const sbj = sq.subject || "General Studies";
+             if (!subjectAnalytics[sbj]) subjectAnalytics[sbj] = { attempted: 0, correct: 0, wrong: 0 };
+             
+             const ans = userAnswers[i];
+             if (ans !== undefined) {
+                subjectAnalytics[sbj].attempted++;
+                if (ans) subjectAnalytics[sbj].correct++;
+                else subjectAnalytics[sbj].wrong++;
+             }
+          }
+
           await saveQuizResult({
             userId: userId || "guest_user",
             source: "PDF Quiz",
@@ -563,7 +578,8 @@ export default function InteractiveQuizEngine() {
             totalQuestions: questions.length,
             correctAnswers: correctCount,
             wrongAnswers: wrongCount,
-            accuracy
+            accuracy,
+            subjectAnalytics
           });
 
           if (userId && currentSeriesId) {
@@ -1060,12 +1076,6 @@ export default function InteractiveQuizEngine() {
                          <Target className="w-3.5 h-3.5" />
                          Q{currentIndex + 1} of {questions.length}
                       </span>
-                      {questions[currentIndex].subject && (
-                         <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 border border-indigo-100 text-indigo-700 font-bold text-xs rounded-xl">
-                            <BookOpen className="w-3.5 h-3.5 text-indigo-500" />
-                            {questions[currentIndex].subject}
-                         </span>
-                      )}
                    </div>
                    <span className="text-[11px] font-bold text-slate-400 uppercase tracking-widest bg-slate-100/80 px-3 py-1 rounded-lg border border-slate-200/60">
                       UPSC Prelims Standard
@@ -1099,35 +1109,37 @@ export default function InteractiveQuizEngine() {
                         );
 
                         if (isRevealed) {
-                           if (isCorrectAnswer) {
-                              containerStyle = "bg-gradient-to-r from-emerald-50 via-emerald-50/80 to-emerald-100/40 border-emerald-500 text-emerald-950 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/20 font-bold";
-                              letterBadgeStyle = "bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/30";
-                              icon = (
-                                 <div className="flex items-center gap-2">
-                                    <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 hidden sm:inline-block">
-                                       {isSelected ? "Your Choice • Correct" : "Correct Answer"}
-                                    </span>
-                                    <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/30">
-                                       <Check className="w-4 h-4 stroke-[3]" />
+                           if (isSelected) {
+                              if (isCorrectAnswer) {
+                                 containerStyle = "bg-gradient-to-r from-emerald-50 via-emerald-50/80 to-emerald-100/40 border-emerald-500 text-emerald-950 shadow-lg shadow-emerald-500/10 ring-2 ring-emerald-500/20 font-bold";
+                                 letterBadgeStyle = "bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/30";
+                                 icon = (
+                                    <div className="flex items-center gap-2">
+                                       <span className="text-[11px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-300 hidden sm:inline-block">
+                                          Your Choice
+                                       </span>
+                                       <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/30">
+                                          <Check className="w-4 h-4 stroke-[3]" />
+                                       </div>
                                     </div>
-                                 </div>
-                              );
-                           } else if (isSelected && !isCorrectAnswer) {
-                              containerStyle = "bg-gradient-to-r from-rose-50 via-rose-50/80 to-rose-100/40 border-rose-500 text-rose-950 shadow-lg shadow-rose-500/10 ring-2 ring-rose-500/20 font-semibold";
-                              letterBadgeStyle = "bg-rose-600 border-rose-600 text-white shadow-md shadow-rose-600/30";
-                              icon = (
-                                 <div className="flex items-center gap-2">
-                                    <span className="text-[11px] font-black uppercase tracking-wider text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-300 hidden sm:inline-block">
-                                       Your Choice
-                                    </span>
-                                    <div className="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/30">
-                                       <XCircle className="w-4 h-4 stroke-[2.5]" />
+                                 );
+                              } else {
+                                 containerStyle = "bg-gradient-to-r from-rose-50 via-rose-50/80 to-rose-100/40 border-rose-500 text-rose-950 shadow-lg shadow-rose-500/10 ring-2 ring-rose-500/20 font-semibold";
+                                 letterBadgeStyle = "bg-rose-600 border-rose-600 text-white shadow-md shadow-rose-600/30";
+                                 icon = (
+                                    <div className="flex items-center gap-2">
+                                       <span className="text-[11px] font-black uppercase tracking-wider text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg border border-rose-300 hidden sm:inline-block">
+                                          Your Choice
+                                       </span>
+                                       <div className="w-7 h-7 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-md shadow-rose-600/30">
+                                          <XCircle className="w-4 h-4 stroke-[2.5]" />
+                                       </div>
                                     </div>
-                                 </div>
-                              );
+                                 );
+                              }
                            } else {
-                              containerStyle = "bg-slate-50/60 border-slate-200/60 text-slate-400 opacity-50";
-                              letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-400";
+                              containerStyle = "bg-white border-slate-200 text-slate-800 shadow-xs";
+                              letterBadgeStyle = "bg-slate-100 border-slate-200 text-slate-700 font-bold";
                               icon = null;
                            }
                         }
@@ -1192,16 +1204,10 @@ export default function InteractiveQuizEngine() {
                                         {isCorrect ? "Brilliant Deduction! That's Correct" : "Incorrect Answer"}
                                      </h3>
                                      <p className="text-xs font-semibold text-slate-500">
-                                        {isCorrect ? "You scored full marks on this question." : "Review the conceptual rationale below."}
+                                        Review the conceptual rationale below.
                                      </p>
                                   </div>
                                </div>
-                               
-                               <span className={`text-xs font-black uppercase tracking-widest px-3 py-1.5 rounded-xl border ${
-                                  isCorrect ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-rose-100 text-rose-800 border-rose-200'
-                               }`}>
-                                  {isCorrect ? '+2.00 Marks' : '-0.66 Marks'}
-                               </span>
                             </div>
 
                             {/* Correct Option Callout if Wrong */}
@@ -1262,45 +1268,90 @@ export default function InteractiveQuizEngine() {
         )}
 
          {/* VIEW 3: Final Results Matrix */}
-        {isFinished && (
-           <motion.div initial={{opacity:0, scale:0.95}} animate={{opacity:1, scale:1}} className="pt-20 text-center">
-             <div className="w-24 h-24 bg-green-500/20 rounded-full flex items-center justify-center mx-auto mb-8 border border-green-500/50 shadow-[0_0_50px_rgba(34,197,94,0.3)]">
-                <CheckCircle2 className="w-12 h-12 text-green-400" />
+        {isFinished && (() => {
+           const totalQ = questions.length;
+           const percentage = totalQ > 0 ? Math.round((correctCount / totalQ) * 100) : 0;
+           
+           return (
+           <motion.div initial={{opacity:0, scale:0.95}} animate={{opacity:1, scale:1}} className="pt-12 md:pt-16 text-center max-w-4xl mx-auto px-4">
+             <div className="w-20 h-20 bg-emerald-50 border border-emerald-200 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-sm">
+                <CheckCircle2 className="w-10 h-10 text-emerald-600" />
              </div>
-             <h1 className="text-4xl md:text-5xl font-black tracking-tight mb-4">Exam <span className="text-green-400">Captured.</span></h1>
-             <p className="text-slate-500 text-lg mb-12">Your systemic reasoning has been synced to the primary tracking core.</p>
+             
+             <h1 className="text-3xl md:text-4xl font-black text-slate-900 tracking-tight mb-2">
+               Test Series Completed
+             </h1>
+             <p className="text-slate-500 text-sm md:text-base font-medium mb-8">
+               Here is your performance breakdown and accuracy score for this test paper.
+             </p>
 
-             <div className="grid grid-cols-3 gap-6 mb-12">
-                <div className="glass p-8 rounded-3xl border border-slate-200">
-                   <h3 className="text-5xl font-black text-slate-900 mb-2">{questions.length}</h3>
-                   <p className="text-xs uppercase tracking-widest font-bold text-slate-500">Total Array</p>
+             {/* Hero Percentage Card */}
+             <div className="max-w-md mx-auto mb-8 p-7 rounded-3xl bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/60 border border-indigo-100 shadow-md">
+                <span className="text-xs font-black uppercase tracking-widest text-indigo-600 mb-1 block">
+                   Overall Percentage Score
+                </span>
+                <div className="text-6xl md:text-7xl font-black text-slate-900 tracking-tight my-2">
+                   {percentage}<span className="text-3xl md:text-4xl text-indigo-600 font-extrabold">%</span>
                 </div>
-                <div className="glass p-8 rounded-3xl border border-green-500/20 shadow-[0_0_30px_rgba(34,197,94,0.1)]">
-                   <h3 className="text-5xl font-black text-green-400 mb-2">{correctCount}</h3>
-                   <p className="text-xs uppercase tracking-widest font-bold text-green-400/50">Correct Hits</p>
-                </div>
-                <div className="glass p-8 rounded-3xl border border-rose-500/20 shadow-[0_0_30px_rgba(244,63,94,0.1)]">
-                   <h3 className="text-5xl font-black text-rose-400 mb-2">{wrongCount}</h3>
-                   <p className="text-xs uppercase tracking-widest font-bold text-rose-400/50">Missed Logic</p>
+                <p className="text-sm font-semibold text-slate-600">
+                   You answered <strong className="text-emerald-600">{correctCount}</strong> out of <strong className="text-slate-900">{totalQ}</strong> questions correctly
+                </p>
+                <div className="mt-4 pt-4 border-t border-indigo-100/80 text-xs font-bold">
+                   {percentage >= 80 ? (
+                      <span className="text-emerald-700 bg-emerald-100/80 px-3 py-1 rounded-full border border-emerald-200">
+                         Excellent Performance — Strong Conceptual Mastery
+                      </span>
+                   ) : percentage >= 60 ? (
+                      <span className="text-indigo-700 bg-indigo-100/80 px-3 py-1 rounded-full border border-indigo-200">
+                         Good Attempt — Solid Clarity with Minor Revisions Needed
+                      </span>
+                   ) : percentage >= 40 ? (
+                      <span className="text-amber-700 bg-amber-100/80 px-3 py-1 rounded-full border border-amber-200">
+                         Fair Attempt — Review Explanations to Strengthen Concepts
+                      </span>
+                   ) : (
+                      <span className="text-rose-700 bg-rose-100/80 px-3 py-1 rounded-full border border-rose-200">
+                         Needs Revision — Revisit the Syllabus and Detailed Explanations
+                      </span>
+                   )}
                 </div>
              </div>
 
-             <div className="flex flex-col md:flex-row items-center justify-center gap-4">
+             {/* Detailed Metrics Grid */}
+             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10 max-w-2xl mx-auto">
+                <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                   <h3 className="text-3xl md:text-4xl font-black text-slate-900 mb-1">{totalQ}</h3>
+                   <p className="text-xs uppercase tracking-wider font-bold text-slate-500">Total Questions</p>
+                </div>
+                <div className="bg-white p-6 rounded-2xl border border-emerald-200/80 shadow-xs">
+                   <h3 className="text-3xl md:text-4xl font-black text-emerald-600 mb-1">{correctCount}</h3>
+                   <p className="text-xs uppercase tracking-wider font-bold text-emerald-700">Correct Answers</p>
+                </div>
+                <div className="bg-white p-6 rounded-2xl border border-rose-200/80 shadow-xs">
+                   <h3 className="text-3xl md:text-4xl font-black text-rose-600 mb-1">{wrongCount}</h3>
+                   <p className="text-xs uppercase tracking-wider font-bold text-rose-700">Incorrect Answers</p>
+                </div>
+             </div>
+
+             {/* Action Buttons */}
+             <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
                  <button 
                    onClick={() => router.push('/progress')}
-                   className="w-full md:w-auto px-10 py-5 bg-slate-900 text-white hover:bg-slate-800 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 shadow-2xl"
+                   className="w-full sm:w-auto px-8 py-4 bg-slate-900 text-white hover:bg-slate-800 rounded-xl font-bold text-sm transition-colors flex justify-center items-center gap-2.5 shadow-md"
                  >
-                   View Cumulative Analytics <Activity className="w-5 h-5" />
+                   <span>View Cumulative Analytics</span>
+                   <Activity className="w-4 h-4" />
                  </button>
                  <button 
                    onClick={() => window.location.reload()}
-                   className="w-full md:w-auto px-10 py-5 bg-indigo-500/10 text-indigo-400 hover:bg-indigo-500/20 rounded-2xl font-black text-lg transition-colors flex justify-center items-center gap-3 shadow-2xl border border-indigo-500/20"
+                   className="w-full sm:w-auto px-8 py-4 bg-white text-slate-700 hover:bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm transition-colors flex justify-center items-center gap-2.5 shadow-xs"
                  >
-                   Upload New Test Series
+                   Upload Another Test Series
                  </button>
              </div>
            </motion.div>
-        )}
+           );
+        })()}
 
         {/* MODAL: Close Session Confirmation */}
         <AnimatePresence>
