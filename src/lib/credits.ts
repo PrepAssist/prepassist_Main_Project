@@ -10,6 +10,9 @@ export interface UserSubscriptionProfile {
   storageLimitBytes?: number;
   storageUsedBytes?: number;
   isUnlimitedStorage?: boolean;
+  subscriptionExpiresAt?: unknown;
+  subscriptionExpiryReminderSentFor?: string;
+  zeroCreditsEmailSent?: boolean;
   createdAt?: unknown;
 }
 
@@ -95,6 +98,7 @@ export const unlockCloudVault = async (userId: string): Promise<void> => {
 /**
  * Mathematically deducts explicitly mapped AI Credits per action.
  * Throws 'Insufficient Credits' error if balance drops below 0 natively preventing Cloud execution.
+ * Automatically triggers zero-credits alert email when balance reaches 0.
  * Simultaneously generates a physical expenditure receipt.
  */
 export const deductCredit = async (userId: string, cost: number, featureName: string = "Core API Generation"): Promise<void> => {
@@ -110,11 +114,33 @@ export const deductCredit = async (userId: string, cost: number, featureName: st
       throw new Error("INSUFFICIENT_CREDITS");
    }
 
+   const remainingBalance = currentCredits - cost;
+
    // Deduct atomically 
    await updateDoc(userRef, {
       credits: increment(-cost)
    });
    
+   // If credits dropped to 0, trigger zero-credits notification once
+   if (remainingBalance <= 0) {
+      const userData = snap.data();
+      const targetEmail = userData.email;
+      if (targetEmail && !userData.zeroCreditsEmailSent) {
+         if (typeof window !== "undefined") {
+            fetch("/api/email/credits-depleted", {
+               method: "POST",
+               headers: { "Content-Type": "application/json" },
+               body: JSON.stringify({
+                  to: targetEmail,
+                  userName: userData.displayName || "",
+                  userId,
+                  lastFeatureUsed: featureName,
+               }),
+            }).catch((err) => console.error("[SMTP] Error triggering zero credits email:", err));
+         }
+      }
+   }
+
    // Emit absolute persistent telemetry receipt
    try {
        await addDoc(collection(db, "users", userId, "credit_usage"), {
@@ -130,22 +156,34 @@ export const deductCredit = async (userId: string, cost: number, featureName: st
 
 /**
  * Recharges specific Credit amounts to the ledger dynamically.
+ * Resets zeroCreditsEmailSent flag so user can be notified again on future depletion.
  */
 export const addCredits = async (userId: string, amount: number): Promise<void> => {
    const userRef = doc(db, "users", userId);
    await setDoc(userRef, {
-      credits: increment(amount)
+      credits: increment(amount),
+      zeroCreditsEmailSent: false,
    }, { merge: true });
 };
 
 /**
  * Upgrades the subscription tier natively.
+ * Sets 30-day validity window and resets expiry reminder flag.
  */
 export const upgradeTier = async (userId: string, tier: 'free'|'starter'|'pro'|'ultimate'): Promise<void> => {
    const userRef = doc(db, "users", userId);
-   const payload: any = { tier };
+   const payload: any = { 
+      tier,
+      zeroCreditsEmailSent: false,
+   };
    if (tier === 'ultimate') {
       payload.hasCloudNotes = true;
+   }
+   if (tier !== 'free') {
+      // 30 days subscription validity
+      const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      payload.subscriptionExpiresAt = expiresAt.toISOString();
+      payload.subscriptionExpiryReminderSentFor = null;
    }
    await setDoc(userRef, payload, { merge: true });
 };

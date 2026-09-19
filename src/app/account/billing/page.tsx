@@ -144,6 +144,7 @@ function AccountBillingContent() {
 
   const handleTopUp = async () => {
      if (!userId) return alert("Please authenticate first.");
+     const currentUser = auth.currentUser;
      setIsProcessing(true);
      const pack = topUpPricing[selectedPack as keyof typeof topUpPricing];
      
@@ -152,6 +153,20 @@ function AccountBillingContent() {
              addCredits(userId, selectedPack),
              logTransaction(userId, selectedPack, pack.price, pack.name, 'Success')
          ]);
+
+         if (userEmail || currentUser?.email) {
+             fetch("/api/email/receipt", {
+                 method: "POST",
+                 headers: { "Content-Type": "application/json" },
+                 body: JSON.stringify({
+                     to: userEmail || currentUser?.email,
+                     userName: currentUser?.displayName || "",
+                     planName: `${pack.name} (${selectedPack} Credits Top-up)`,
+                     amount: pack.price,
+                 })
+             }).catch((e) => console.error("Receipt email error:", e));
+         }
+
          router.push(`/payment-success?plan=${encodeURIComponent(pack.name)}&credits=${selectedPack}&amount=${pack.price}`);
      });
   };
@@ -177,6 +192,7 @@ function AccountBillingContent() {
 
   const handleBuyCloudNotes = async () => {
      if (!userId) return alert("Please authenticate first.");
+     const currentUser = auth.currentUser;
 
      const baseLimit = currentTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (1024 * 1024 * 1024) : 0);
      const totalLimit = baseLimit + userStorageLimit;
@@ -194,6 +210,20 @@ function AccountBillingContent() {
               unlockCloudVault(userId),
               logTransaction(userId, 0, 149, "Cloud Vault Storage", 'Success')
           ]);
+
+          if (userEmail || currentUser?.email) {
+              fetch("/api/email/receipt", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                      to: userEmail || currentUser?.email,
+                      userName: currentUser?.displayName || "",
+                      planName: "Cloud Vault Storage (1 GB Extra)",
+                      amount: 149,
+                  })
+              }).catch((e) => console.error("Receipt email error:", e));
+          }
+
           router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=149`);
       });
   };
