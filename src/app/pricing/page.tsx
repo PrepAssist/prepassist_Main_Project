@@ -156,14 +156,28 @@ function PricingContent() {
      
      const pack = topUpPricing[selectedPack as keyof typeof topUpPricing];
      
-     await processRazorpayPayment(pack.price * 100, pack.name, async () => {
-         await Promise.all([
-             addCredits(uid, selectedPack),
-             logTransaction(uid, selectedPack, pack.price, pack.name, 'Success')
-         ]);
-         router.push(`/payment-success?plan=${encodeURIComponent(pack.name)}&credits=${selectedPack}&amount=${pack.price}`);
-     });
-  };
+      await processRazorpayPayment(pack.price * 100, pack.name, async () => {
+          await Promise.all([
+              addCredits(uid, selectedPack),
+              logTransaction(uid, selectedPack, pack.price, pack.name, 'Success')
+          ]);
+          
+          if (currentUser.email || userEmail) {
+              fetch("/api/email/receipt", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                      to: currentUser.email || userEmail,
+                      userName: currentUser.displayName || "",
+                      planName: `${pack.name} (${selectedPack} Credits Top-up)`,
+                      amount: pack.price,
+                  })
+              }).catch((e) => console.error("Receipt email error:", e));
+          }
+
+          router.push(`/payment-success?plan=${encodeURIComponent(pack.name)}&credits=${selectedPack}&amount=${pack.price}`);
+      });
+   };
 
   const PAYMENT_LINKS = {
      starter: 'https://rzp.io/rzp/Robbfn2c',
@@ -185,32 +199,46 @@ function PricingContent() {
   };
 
   const handleBuyCloudNotes = async () => {
-     const currentUser = auth.currentUser;
-     if (!currentUser) {
-         router.push('/login');
-         return;
-     }
-     const uid = currentUser.uid;
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+          router.push('/login');
+          return;
+      }
+      const uid = currentUser.uid;
 
-     const baseLimit = currentTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (1024 * 1024 * 1024) : 0);
-     const totalLimit = baseLimit + userStorageLimit;
-     const maxLimit = currentTier === 'ultimate' ? (3 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (2 * 1024 * 1024 * 1024) : (1024 * 1024 * 1024));
-     if (totalLimit >= maxLimit) {
-         const displayMax = currentTier === 'ultimate' ? "3 GB" : (currentTier === 'pro' ? "2 GB" : "1 GB");
-         alert(`You have reached the maximum storage limit (${displayMax}) for your plan. To add new notes, please clear up space in your Cloud Vault.`);
-         return;
-     }
+      const baseLimit = currentTier === 'ultimate' ? (2 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (1024 * 1024 * 1024) : 0);
+      const totalLimit = baseLimit + userStorageLimit;
+      const maxLimit = currentTier === 'ultimate' ? (3 * 1024 * 1024 * 1024) : (currentTier === 'pro' ? (2 * 1024 * 1024 * 1024) : (1024 * 1024 * 1024));
+      if (totalLimit >= maxLimit) {
+          const displayMax = currentTier === 'ultimate' ? "3 GB" : (currentTier === 'pro' ? "2 GB" : "1 GB");
+          alert(`You have reached the maximum storage limit (${displayMax}) for your plan. To add new notes, please clear up space in your Cloud Vault.`);
+          return;
+      }
 
-     setIsProcessing(true);
+      setIsProcessing(true);
 
-     await processRazorpayPayment(14900, "Cloud Vault Storage", async () => {
-         await Promise.all([
-             unlockCloudVault(uid),
-             logTransaction(uid, 0, 149, "Cloud Vault Storage", 'Success')
-         ]);
-         router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=149`);
-     });
-  };
+      await processRazorpayPayment(14900, "Cloud Vault Storage", async () => {
+          await Promise.all([
+              unlockCloudVault(uid),
+              logTransaction(uid, 0, 149, "Cloud Vault Storage", 'Success')
+          ]);
+
+          if (currentUser.email || userEmail) {
+              fetch("/api/email/receipt", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                      to: currentUser.email || userEmail,
+                      userName: currentUser.displayName || "",
+                      planName: "Cloud Vault Storage (1 GB Extra)",
+                      amount: 149,
+                  })
+              }).catch((e) => console.error("Receipt email error:", e));
+          }
+
+          router.push(`/payment-success?plan=${encodeURIComponent("Cloud Vault Storage")}&credits=0&amount=149`);
+      });
+   };
 
   return (
     <div className="min-h-screen bg-[#020617] text-white selection:bg-indigo-500/30 selection:text-indigo-200">

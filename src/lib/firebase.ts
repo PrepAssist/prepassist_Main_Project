@@ -25,12 +25,15 @@ export const adminStorage = storage;
 // Firestore specifically configured with memoryLocalCache to prevent tab lock/closing errors in Next.js
 let dbInstance;
 try {
-  dbInstance = initializeFirestore(app, { localCache: memoryLocalCache(), experimentalForceLongPolling: true });
+  dbInstance = initializeFirestore(app, { 
+    localCache: memoryLocalCache(), 
+    experimentalAutoDetectLongPolling: true 
+  });
 } catch {
   try {
     dbInstance = getFirestore(app);
   } catch (err) {
-    console.error("Failed to initialize Firestore:", err);
+    console.warn("Failed to initialize Firestore with custom settings, using default:", err);
   }
 }
 if (!dbInstance) {

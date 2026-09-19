@@ -91,6 +91,92 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   } else {
                      setIsProfileModalOpen(false);
                   }
+
+                  // Dispatch Welcome Email once if not yet sent
+                  if (!data.welcomeEmailSent && (user.emailVerified || user.providerData.some((p: any) => p.providerId === 'google.com' || p.providerId === 'apple.com')) && (data.email || user.email)) {
+                     fetch("/api/email/welcome", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                           to: data.email || user.email,
+                           userName: data.fullName || user.displayName || "",
+                           userId: user.uid,
+                        }),
+                     }).catch((err) => console.error("[SMTP] Welcome email trigger error on dashboard:", err));
+                  }
+
+                  // 1. Subscription Expiry Check (3-Day Expiry Notice)
+                  if (data.tier && data.tier !== 'free' && data.subscriptionExpiresAt) {
+                     try {
+                        let expiresAtTime: number | null = null;
+                        if (typeof data.subscriptionExpiresAt === 'number') {
+                           expiresAtTime = data.subscriptionExpiresAt;
+                        } else if (typeof data.subscriptionExpiresAt === 'string') {
+                           const parsed = new Date(data.subscriptionExpiresAt).getTime();
+                           if (!isNaN(parsed)) expiresAtTime = parsed;
+                        } else if (data.subscriptionExpiresAt && typeof data.subscriptionExpiresAt.toDate === 'function') {
+                           expiresAtTime = data.subscriptionExpiresAt.toDate().getTime();
+                        } else if (data.subscriptionExpiresAt && typeof data.subscriptionExpiresAt.seconds === 'number') {
+                           expiresAtTime = data.subscriptionExpiresAt.seconds * 1000;
+                        }
+
+                        if (expiresAtTime) {
+                           const diffMs = expiresAtTime - Date.now();
+                           const diffDays = diffMs / (1000 * 60 * 60 * 24);
+                           const expiryDateStr = typeof data.subscriptionExpiresAt === 'string' ? data.subscriptionExpiresAt : new Date(expiresAtTime).toISOString();
+                           
+                           const planName = data.tier === 'ultimate' ? 'UPSC Ultimate Plan' : (data.tier === 'pro' ? 'UPSC Pro Plan' : 'UPSC Starter Plan');
+
+                           // Case A: 3-Day Expiry Notice
+                           if (diffDays > 0 && diffDays <= 3 && data.subscriptionExpiryReminderSentFor !== expiryDateStr && (data.email || user.email)) {
+                              fetch("/api/email/expiry-reminder", {
+                                 method: "POST",
+                                 headers: { "Content-Type": "application/json" },
+                                 body: JSON.stringify({
+                                    to: data.email || user.email,
+                                    userName: data.fullName || user.displayName || "",
+                                    userId: user.uid,
+                                    planName,
+                                    daysRemaining: Math.max(1, Math.ceil(diffDays)),
+                                    expiryDate: expiryDateStr,
+                                    tier: data.tier,
+                                 }),
+                              }).catch((err) => console.error("[SMTP] Expiry reminder trigger error on dashboard:", err));
+                           }
+                           // Case B: Expired Plan Notice
+                           else if (diffDays <= 0 && data.subscriptionExpiredEmailSentFor !== expiryDateStr && (data.email || user.email)) {
+                              fetch("/api/email/subscription-expired", {
+                                 method: "POST",
+                                 headers: { "Content-Type": "application/json" },
+                                 body: JSON.stringify({
+                                    to: data.email || user.email,
+                                    userName: data.fullName || user.displayName || "",
+                                    userId: user.uid,
+                                    planName,
+                                    expiredDate: expiryDateStr,
+                                    tier: data.tier,
+                                 }),
+                              }).catch((err) => console.error("[SMTP] Expired notice trigger error on dashboard:", err));
+                           }
+                        }
+                     } catch (expErr) {
+                        console.error("[Dashboard] Expiry check error:", expErr);
+                     }
+                  }
+
+                  // 2. Zero Credits Depleted Alert Check
+                  if (data.credits === 0 && !data.zeroCreditsEmailSent && (data.email || user.email)) {
+                     fetch("/api/email/credits-depleted", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                           to: data.email || user.email,
+                           userName: data.fullName || user.displayName || "",
+                           userId: user.uid,
+                           lastFeatureUsed: "AI Generation",
+                        }),
+                     }).catch((err) => console.error("[SMTP] Zero credits alert trigger error on dashboard:", err));
+                  }
                }
             });
 

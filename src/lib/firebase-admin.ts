@@ -73,6 +73,8 @@ try {
 
 export { adminDb, adminAuth, adminStorage };
 
+import { sendCreditsDepletedEmail } from "./email";
+
 /**
  * Server-side Firebase Admin equivalent of deductCredit.
  * Deducts credit atomically and adds a credit_usage log using Admin SDK to avoid client offline socket issues on the server.
@@ -95,10 +97,26 @@ export const deductCreditAdmin = async (userId: string, cost: number, featureNam
     throw new Error("INSUFFICIENT_CREDITS");
   }
 
+  const remaining = currentCredits - cost;
+
   // Deduct atomically
   await userRef.update({
     credits: admin.firestore.FieldValue.increment(-cost)
   });
+
+  // If credits reached 0, trigger zero-credits alert email once
+  if (remaining <= 0 && !data?.zeroCreditsEmailSent && data?.email) {
+    sendCreditsDepletedEmail({
+      to: data.email,
+      userName: data.fullName || data.displayName || "",
+      lastFeatureUsed: featureName,
+    }).catch(err => console.error("[SMTP Admin] Error sending zero credits alert:", err));
+
+    userRef.update({
+      zeroCreditsEmailSent: true,
+      zeroCreditsEmailSentAt: new Date().toISOString()
+    }).catch((err: any) => console.warn("[SMTP Admin] Error updating zeroCreditsEmailSent:", err));
+  }
 
   // Emit absolute persistent telemetry receipt
   try {

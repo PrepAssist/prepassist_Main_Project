@@ -46,6 +46,20 @@ export default function VerifyEmailPage() {
         await auth.currentUser.reload();
         if (auth.currentUser.emailVerified || isAdminEmail(auth.currentUser.email)) {
           setIsVerified(true);
+          
+          // Dispatch Welcome Email upon successful email verification
+          if (auth.currentUser.email) {
+            fetch("/api/email/welcome", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                to: auth.currentUser.email,
+                userName: auth.currentUser.displayName || auth.currentUser.email.split('@')[0] || "",
+                userId: auth.currentUser.uid,
+              }),
+            }).catch((err) => console.error("[SMTP] Welcome email error on verification:", err));
+          }
+
           setMessage({
             text: "Email verified successfully! Redirecting to dashboard...",
             type: "success"

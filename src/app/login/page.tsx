@@ -210,6 +210,19 @@ export default function LoginPage() {
         action: 'signup',
         method: 'google',
       });
+
+      // Dispatch automated Welcome Email for new Google/Apple signup
+      if (user.email) {
+        fetch("/api/email/welcome", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: user.email,
+            userName: user.displayName || user.email.split('@')[0] || "",
+            userId: user.uid,
+          }),
+        }).catch((err) => console.error("[SMTP] Welcome email error on signup:", err));
+      }
     }
 
     // Record login event

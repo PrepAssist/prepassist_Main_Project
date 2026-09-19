@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
+import { sendSubscriptionReceipt } from "@/lib/email";
+import { adminDb } from "@/lib/firebase-admin";
 
 export async function POST(req: Request) {
   try {
-    const { paymentId } = await req.json();
+    const body = await req.json();
+    const { paymentId, userEmail, userName, planName, amount } = body;
 
     if (!paymentId) {
       return NextResponse.json({ error: "Missing paymentId" }, { status: 400 });
@@ -23,12 +26,34 @@ export async function POST(req: Request) {
 
     // A successful payment will have status "captured"
     if (data.status === "captured") {
-        return NextResponse.json({ verified: true, data });
+      const recipient = userEmail || data.email;
+      if (recipient) {
+        sendSubscriptionReceipt({
+          to: recipient,
+          userName: userName || data.notes?.user_name || "",
+          planName: planName || data.notes?.plan_name || "Subscription Upgrade",
+          amount: amount || (data.amount ? data.amount / 100 : "Paid"),
+          paymentId: data.id,
+          orderId: data.order_id,
+        }).catch((err) => console.error("[SMTP] Error sending receipt on verification:", err));
+      }
+
+      // Reset zero-credits alert flag upon payment verification
+      const uId = body.userId || data.notes?.userId || data.notes?.user_id;
+      if (uId && adminDb) {
+        adminDb.collection("users").doc(uId).set(
+          { zeroCreditsEmailSent: false },
+          { merge: true }
+        ).catch((err: any) => console.warn("[Razorpay] Reset zeroCreditsEmailSent flag notice:", err));
+      }
+
+      return NextResponse.json({ verified: true, data });
     } else {
-        return NextResponse.json({ verified: false, status: data.status }, { status: 400 });
+      return NextResponse.json({ verified: false, status: data.status }, { status: 400 });
     }
   } catch (error: any) {
     console.error("Razorpay Verification API Error:", error);
     return NextResponse.json({ error: error.message || "Internal Server Error" }, { status: 500 });
   }
 }
+

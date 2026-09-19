@@ -40,19 +40,25 @@ function PaymentSuccessContent() {
                
                if (!txSnap.exists()) {
                   // Verify with Razorpay backend securely before applying upgrades
+                  const creditsToAdd = parseInt(credits, 10) || 0;
+                  const internalTier = plan.toLowerCase().includes('pro') ? 'pro' : plan.toLowerCase().includes('ultimate') ? 'ultimate' : plan.toLowerCase().includes('starter') ? 'starter' : 'free';
+                  const amountValue = parseFloat(amount) || 0;
+
                   const verifyRes = await fetch('/api/razorpay/verify', {
                      method: 'POST',
                      headers: { 'Content-Type': 'application/json' },
-                     body: JSON.stringify({ paymentId })
+                     body: JSON.stringify({ 
+                       paymentId,
+                       userEmail: user.email,
+                       userName: user.displayName || "",
+                       planName: plan,
+                       amount: amountValue
+                     })
                   });
                   const verifyData = await verifyRes.json();
 
                   if (verifyData.verified) {
                      // Payment is legitimate and captured!
-                     const creditsToAdd = parseInt(credits, 10) || 0;
-                     const internalTier = plan.toLowerCase().includes('pro') ? 'pro' : plan.toLowerCase().includes('ultimate') ? 'ultimate' : plan.toLowerCase().includes('starter') ? 'starter' : 'free';
-                     const amountValue = parseFloat(amount) || 0;
-                     
                      await Promise.all([
                         addCredits(user.uid, creditsToAdd),
                         upgradeTier(user.uid, internalTier as 'starter'|'pro'|'ultimate'),
