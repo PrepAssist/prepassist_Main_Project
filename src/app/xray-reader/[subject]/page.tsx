@@ -1113,7 +1113,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                           <Network className="w-3.5 h-3.5" /> Contextual Depth &amp; Analytical Breakdown
                         </h4>
                         <span className="bg-indigo-100 text-indigo-700 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-indigo-200">
-                          Cross-Source Deep Synthesis (Blogs + Static)
+                          Cross-Source Deep Synthesis
                         </span>
                       </div>
                       {renderReadableText(deepText)}

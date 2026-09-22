@@ -156,13 +156,25 @@ export function renderMarkdownWithAnchors(markdown?: string): string {
     const alt = altMatch && altMatch[1] ? altMatch[1] : "";
     if (!src) return match;
     const captionHtml = alt
-      ? `<figcaption class="mt-2.5 text-xs text-slate-400 font-medium tracking-wide flex items-center justify-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span>${alt}</figcaption>`
+      ? `<figcaption class="mt-1.5 text-xs text-slate-500 font-medium tracking-wide flex items-center justify-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span>${alt}</figcaption>`
       : "";
-    return `<figure class="my-8 text-center not-prose"><img src="${src}" alt="${alt}" class="rounded-2xl max-w-full mx-auto border border-white/10 shadow-2xl object-contain max-h-[600px] bg-slate-950/40" loading="lazy" />${captionHtml}</figure>`;
+    return `<figure class="my-3 text-center not-prose"><img src="${src}" alt="${alt}" class="rounded-xl max-w-full mx-auto border border-slate-200 shadow-xs object-contain max-h-[190px] bg-white" style="max-height: 190px;" loading="eager" />${captionHtml}</figure>`;
   });
 
   // 3. Unwrap figures nested inside empty or formatted <p> tags
   enhanced = enhanced.replace(/<p[^>]*>\s*(<figure[\s\S]*?<\/figure>)\s*(?:<br\s*\/?>)?\s*<\/p>/gi, "$1");
+
+  // 4. Ensure all external hyperlinks have target="_blank" and rel="noopener noreferrer"
+  enhanced = enhanced.replace(/<a\s+([^>]+)>/gi, (match, attrs) => {
+    let newAttrs = attrs;
+    if (!/target=/i.test(newAttrs) && !newAttrs.includes('href="#')) {
+      newAttrs += ' target="_blank"';
+    }
+    if (!/rel=/i.test(newAttrs) && !newAttrs.includes('href="#')) {
+      newAttrs += ' rel="noopener noreferrer"';
+    }
+    return `<a ${newAttrs}>`;
+  });
 
   return enhanced;
 }
