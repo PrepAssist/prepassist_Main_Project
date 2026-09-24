@@ -92,18 +92,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                      setIsProfileModalOpen(false);
                   }
 
-                  // Dispatch Welcome Email once if not yet sent
-                  if (!data.welcomeEmailSent && (user.emailVerified || user.providerData.some((p: any) => p.providerId === 'google.com' || p.providerId === 'apple.com')) && (data.email || user.email)) {
-                     fetch("/api/email/welcome", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                           to: data.email || user.email,
-                           userName: data.fullName || user.displayName || "",
-                           userId: user.uid,
-                        }),
-                     }).catch((err) => console.error("[SMTP] Welcome email trigger error on dashboard:", err));
-                  }
+
 
                   // 1. Subscription Expiry Check (3-Day Expiry Notice)
                   if (data.tier && data.tier !== 'free' && data.subscriptionExpiresAt) {
