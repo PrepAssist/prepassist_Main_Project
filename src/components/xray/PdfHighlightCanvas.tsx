@@ -97,8 +97,14 @@ export const PdfHighlightCanvas: React.FC<PdfHighlightCanvasProps> = ({
   const processedMarkdown = useMemo(() => {
     if (!extractedText) return "";
     
+    // Fix glued or inline ### headings (e.g. "word### HEADING" -> "word\n\n### HEADING\n\n")
+    let md = extractedText.replace(/([^\n\s])\s*#{1,6}\s*/g, '$1\n\n### ');
+    // Ensure any ### in the middle of a line starts on its own paragraph
+    md = md.replace(/(?<!\n)(#{1,6}\s+[^\n]+)/g, '\n\n$1\n\n');
+    // Strip raw rogue consecutive # symbols that are stuck inside words (e.g. "an###" -> "an")
+    md = md.replace(/#{2,}/g, '');
     // Fix hyphenated line breaks from OCR (e.g. "offi-\ncer" -> "officer")
-    let md = extractedText.replace(/-\s*\n\s*/g, '');
+    md = md.replace(/-\s*\n\s*/g, '');
     // Strip leading spaces to prevent markdown from rendering text as code blocks (dark boxes)
     md = md.replace(/^[ \t]+/gm, '');
     // Strip any rogue HTML <mark> tags that the AI vision model hallucinated in the OCR text

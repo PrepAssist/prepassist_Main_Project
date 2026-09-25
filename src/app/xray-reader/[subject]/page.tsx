@@ -9,6 +9,7 @@ import Image from "next/image";
 import { getCurrentUser, getAuthToken } from "@/lib/auth";
 import { cacheManager } from "@/lib/cacheManager";
 import { deductCredit } from "@/lib/credits";
+import { getExtractorApiUrl } from "@/lib/extractor-url";
 import { db } from "@/lib/firebase";
 import { collection, query, orderBy, onSnapshot, doc, setDoc, addDoc, serverTimestamp } from "firebase/firestore";
 import { getStorage, ref, uploadBytesResumable } from "firebase/storage";
@@ -37,6 +38,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
   const [activeSentence, setActiveSentence] = useState<any | null>(null);
   const [isSentenceModalOpen, setIsSentenceModalOpen] = useState(false);
   const [activeSubTab, setActiveSubTab] = useState<"DEPTH" | "HISTORY" | "PRELIMS" | "CURRENT" | "REFERENCES">("DEPTH");
+  const [isSentenceLoading, setIsSentenceLoading] = useState(false);
 
   // Dictionary States
   const [activeWord, setActiveWord] = useState<any | null>(null);
@@ -59,6 +61,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
     setIsSentenceModalOpen(false);
     setActiveWord(null);
     setIsWordModalOpen(false);
+    setIsSentenceLoading(false);
   }, [subject]);
 
   // Dynamic tab configuration based on active subject/agent
@@ -262,7 +265,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
 
       // Use NEXT_PUBLIC_API_URL to construct the direct Python API URL.
       // Fallback to localhost if not set (for local dev without .env).
-      const baseUrl = "https://prepassist-extractor-848376794933.asia-south1.run.app";
+      const baseUrl = getExtractorApiUrl();
       const directUrl = `${baseUrl.replace(/\/+$/, '')}/xray/process-file`;
 
       const res = await fetch(directUrl, {
@@ -872,7 +875,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
               dictionary={parsedData.dictionary}
               yellowHighlights={parsedData.yellow_highlights}
               blueHighlights={parsedData.blue_highlights}
-              onSentenceClick={(sentObj) => {
+              onSentenceClick={async (sentObj) => {
                 setActiveSentence(sentObj);
                 setIsSentenceModalOpen(true);
                 setActiveSubTab("DEPTH");
@@ -882,6 +885,50 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                   activeSubTab: "DEPTH",
                   activeWord: null,
                 });
+
+                const p = sentObj.payload;
+                if (!p || (!p.deep_dive && !p.context_depth)) {
+                  setIsSentenceLoading(true);
+                  try {
+                    const allSentences = parsedData?.sentences || [];
+                    const sIdx = allSentences.findIndex((s: any) => s.text === sentObj.text);
+                    const start = Math.max(0, sIdx - 3);
+                    const end = Math.min(allSentences.length, sIdx + 4);
+                    const localWindow = allSentences.slice(start, end).map((s: any) => s.text).join(" ");
+                    const heading = sentObj.section_heading || null;
+
+                    const res = await fetch("/api/xray-query", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        sentence: sentObj.text,
+                        subject: subject,
+                        local_context: localWindow,
+                        section_heading: heading
+                      })
+                    });
+
+                    if (res.ok) {
+                      const data = await res.json();
+                      const updatedSent = { ...sentObj, payload: data };
+                      setActiveSentence(updatedSent);
+                      if (sIdx !== -1) {
+                        allSentences[sIdx] = updatedSent;
+                        setParsedData({ ...parsedData, sentences: [...allSentences] });
+                      }
+                      syncActiveSession({
+                        ...parsedData,
+                        activeSentence: updatedSent,
+                        activeSubTab: "DEPTH",
+                        activeWord: null,
+                      });
+                    }
+                  } catch (fetchErr) {
+                    console.error("On-demand X-Ray query error:", fetchErr);
+                  } finally {
+                    setIsSentenceLoading(false);
+                  }
+                }
               }}
               onWordClick={(wordObj) => {
                 setActiveWord(wordObj);
@@ -1096,7 +1143,12 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 </button>
               ))}
             </div>
-            {(() => {
+            {isSentenceLoading ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-12 min-h-[220px] text-slate-400 space-y-3 bg-white rounded-b-3xl">
+                <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
+                <p className="text-xs font-bold text-slate-600 tracking-wide uppercase">Synthesizing Dual-Grounded X-Ray Insights...</p>
+              </div>
+            ) : (() => {
               const p = activeSentence?.payload || activeSentence || {};
               const deepText = p.deep_dive || p.context_depth || parsedData?.deep_dive;
               const historyText = p.history || parsedData?.history;

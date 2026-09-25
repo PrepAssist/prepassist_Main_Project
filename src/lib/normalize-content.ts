@@ -292,6 +292,10 @@ export function sanitizeXrayMarkdown(content: string): string {
   // 5. Strip any rogue HTML <mark> tags or hallucinated headline markers
   md = md.replace(/<\/?mark[^>]*>/gi, '');
   md = md.replace(/^--#\s*/gm, '');
+  // 5b. Fix glued or inline ### headings (e.g. "word### HEADING" -> "word\n\n### HEADING\n\n")
+  md = md.replace(/([^\n\s])\s*#{1,6}\s*/g, '$1\n\n### ');
+  md = md.replace(/(?<!\n)(#{1,6}\s+[^\n]+)/g, '\n\n$1\n\n');
+  md = md.replace(/#{2,}/g, '');
 
   // 6. Demote numbered micro-headings (e.g. ## 1.1 Title -> ### 1.1 Title) so they don't overpower body text
   md = md.replace(/^(#{1,2})\s+(\d+\.\d+\s+.*)/gm, (m, p1, p2) => `### ${p2}`);
