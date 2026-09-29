@@ -279,8 +279,8 @@ export function sanitizeXrayMarkdown(content: string): string {
   // 2. Fix hyphenated line breaks from OCR/column layouts (e.g. "offi-\ncer" -> "officer")
   md = md.replace(/([a-zA-Z])-\s*\n\s*([a-zA-Z])/g, '$1$2');
 
-  // 3. Strip LLM conversational preambles (e.g. "Here are the cleaned-up study notes...")
-  md = md.replace(/^(?:(?:Here (?:is|are|have been)|Below (?:is|are)|Sure!?|Certainly!?)[^\n]*\n+)+/i, '');
+  // 3. Strip LLM conversational preambles (e.g. "Here's the text from the image, transcribed into Markdown:", "Below is the text...")
+  md = md.replace(/(?:^|\n)\s*#*\s*(?:Here(?:'s|’s|\s+is|\s+are|\s+have\s+been)|Below\s+(?:is|are)|Sure!?|Certainly!?|Transcribed\s+text|Text\s+from\s+(?:the\s+)?image)[^\n]*(?:\n+|$)/gi, '\n\n');
   md = md.replace(/^---+\s*\n+/i, '');
 
   // 3b. Strip redundant top-level module/chapter duplicate banner if present
@@ -336,7 +336,62 @@ export function sanitizeXrayMarkdown(content: string): string {
     normalizedLines.push(curr);
   }
 
-  return normalizedLines.join('\n').trim();
+  const combined = normalizedLines.join('\n').trim();
+
+  // 10. Trim dangling incomplete/cut-off sentence fragment at the very end of extracted text
+  return trimIncompleteTrailingSentence(combined);
+}
+
+/**
+ * Trims incomplete, cut-off, or dangling trailing sentences at the end of extracted text
+ * caused by PDF page clipping or OCR bounds. Ensures the text terminates on a clean, complete sentence.
+ */
+export function trimIncompleteTrailingSentence(text: string): string {
+  if (!text || typeof text !== 'string') return '';
+  let trimmed = text.trim();
+  if (!trimmed) return '';
+
+  // 1. Preserve markdown headings, table rows, and code fence blocks at the end
+  if (/(?:^|\n)#{1,6}\s+[^\n]+$/.test(trimmed) || /[|`]$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  // 2. If it already ends with valid terminal punctuation (or terminal punctuation + quotes/brackets)
+  if (/[.!?]["'”’\)\]\}]*$/.test(trimmed)) {
+    return trimmed;
+  }
+
+  // 3. Check if the last line is a list item (e.g. "- Point" or "1. Point")
+  const lastLineMatch = trimmed.match(/(?:^|\n)([-*•]|\d+[.)])\s+([^\n]+)$/);
+  if (lastLineMatch) {
+    const listContent = lastLineMatch[2].trim();
+    if (listContent && !/[.!?]$/.test(listContent)) {
+      return trimmed + '.';
+    }
+    return trimmed;
+  }
+
+  // 4. Find the last terminal sentence boundary (. ! ?)
+  const match = trimmed.match(/^([\s\S]*[.!?]["'”’\)\]\}]*)([\s\S]*)$/);
+  if (match && match[1]) {
+    const validBody = match[1].trim();
+    const danglingTail = (match[2] || '').trim();
+
+    // If we have a solid block of complete sentences before this dangling tail
+    if (validBody.length >= 25 && danglingTail.length > 0) {
+      // Don't trim if the dangling tail is a valid markdown structure (e.g., table or code)
+      if (!danglingTail.startsWith('#') && !danglingTail.startsWith('|') && !danglingTail.startsWith('```')) {
+        return validBody;
+      }
+    }
+  }
+
+  // 5. If it's a standalone single phrase/sentence that simply misses a period
+  if (/^[a-zA-Z0-9]/.test(trimmed) && !/[.!?]$/.test(trimmed)) {
+    return trimmed + '.';
+  }
+
+  return trimmed;
 }
 
 export function normalizeToHTML(content: string): string {
