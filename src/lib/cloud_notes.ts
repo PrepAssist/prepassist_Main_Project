@@ -82,7 +82,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     
     // Intelligence checks against Live Admin Cloud DB utilizing Contextual Similarity Matching
     let activeUpdates: UpdatePayload[] = [];
-    if (combinedTags.length > 0 && !note.disableUpdates) {
+    if (combinedTags.length > 0 && !note.disableUpdates && !note.isStaged) {
        activeUpdates = await checkTopicUpdates(
           combinedTags, 
           noteId, 

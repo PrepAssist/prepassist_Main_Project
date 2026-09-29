@@ -410,9 +410,8 @@ export default function NotesTracker() {
        const loadingTimeout = setTimeout(() => setIsLoading(false), 8000);
        unsubscribe = subscribeCloudNotes(userId, (dbNotes) => {
           clearTimeout(loadingTimeout);
-          const activeNotes = dbNotes.filter(n => !n.isStaged);
-          setNotes(activeNotes);
-          cacheManager.set(`web_notes_${userId}`, activeNotes);
+          setNotes(dbNotes);
+          cacheManager.set(`web_notes_${userId}`, dbNotes);
           setIsLoading(false);
        });
        const storedOpt = localStorage.getItem(`local_optional_${userId}`);
@@ -436,6 +435,7 @@ export default function NotesTracker() {
      if (!subject) return [];
      return allNotes.filter(n => {
         if (n.subject !== subject) return false;
+        if (n.isStaged) return true;
         const plainText = (n.content || "").replace(/<[^>]*>?/gm, '').replace(/[#*_-]/g, '').trim();
         return plainText.length >= 300;
      });
@@ -557,32 +557,11 @@ export default function NotesTracker() {
       }
 
       try {
-          const apiUrl = getApiUrl("/api/notes/merge-updates");
-          let res: Response;
-          try {
-              res = await fetch(apiUrl, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
-              });
-          } catch (networkErr) {
-              console.warn("Direct Extractor API merge failed, falling back to Next.js route:", networkErr);
-              res = await fetch("/api/notes/merge-updates", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
-              });
-          }
-
-          if (!res.ok && res.status !== 400) {
-              console.warn();
-              const fallbackRes = await fetch("/api/notes/merge-updates", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
-              });
-              if (fallbackRes.ok) res = fallbackRes;
-          }
+          const res = await fetch("/api/notes/merge-updates", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
+          });
 
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || data.detail || "Failed to merge note updates");
@@ -600,15 +579,18 @@ export default function NotesTracker() {
 
               if (!fullContent && u.id) {
                  try {
-                    const isCommunity = u.title.startsWith("[Community Insight]") || 
-                                        u.source.includes("Global Cloud Vault") || 
-                                        u.source.includes("Global Database Matrix") || 
-                                        u.source.includes("Personal Data Vault") || 
-                                        u.source.includes("Cloud Vault") || 
-                                        u.title.includes("[Vault Data]");
-                    const collectionName = isCommunity ? "cloud_notes" : "current_affairs";
-                    const docRef = doc(db, collectionName, u.id);
-                    const docSnap = await getDoc(docRef);
+                    const isVault = u.type === 'vault' || 
+                                    (u.source && u.source.toLowerCase().includes("raw notes")) || 
+                                    (u.title && u.title.toLowerCase().includes("[personal vault]")) || 
+                                    (u.title && u.title.includes("[Vault Data]")) ||
+                                    (u.source && u.source.includes("Cloud Vault"));
+                    const primaryCollection = isVault ? "cloud_notes" : "current_affairs";
+                    const fallbackCollection = isVault ? "current_affairs" : "cloud_notes";
+                    
+                    let docSnap = await getDoc(doc(db, primaryCollection, u.id));
+                    if (!docSnap.exists()) {
+                       docSnap = await getDoc(doc(db, fallbackCollection, u.id));
+                    }
                     if (docSnap.exists()) {
                        fullContent = docSnap.data().content || "";
                     }
@@ -738,16 +720,16 @@ export default function NotesTracker() {
       try {
           const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
+          const currentTimestamp = Date.now();
 
-          await saveCloudNote({
-              ...noteItem,
+          await updateDoc(doc(db, "cloud_notes", noteItem.id!), {
               hasUpdates: false,
               updatesList: [],
               ignoredUpdateIds: Array.from(new Set(newIgnored)),
-              lastSyncDate: Date.now(),
-              lastRAGSyncDate: Date.now()
+              lastIgnoredTimestamp: currentTimestamp,
+              lastSyncDate: currentTimestamp,
+              lastRAGSyncDate: currentTimestamp
           });
-          await loadVault();
           setShowBlockchainUpdates(null);
       } catch (err) {
           alert("Ignore Sync Failed.");
@@ -1176,40 +1158,14 @@ export default function NotesTracker() {
       setSavingStatus("Invoking LangChain RAG Engine...");
       try {
           const { marked } = await import('marked');
-          const apiUrl = getApiUrl("/api/notes/generate");
-          let res: Response;
-          try {
-              res = await fetch(apiUrl, {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                      topic: aiTopic.trim(),
-                      subject: activeSubject || undefined
-                  })
-              });
-          } catch (networkErr) {
-              console.warn("Direct Extractor API note generation failed, falling back to Next.js route:", networkErr);
-              res = await fetch("/api/notes/generate", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                      topic: aiTopic.trim(),
-                      subject: activeSubject || undefined
-                  })
-              });
-          }
-
-          if (!res.ok && res.status !== 400) {
-              const fallbackRes = await fetch("/api/notes/generate", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                      topic: aiTopic.trim(),
-                      subject: activeSubject || undefined
-                  })
-              });
-              if (fallbackRes.ok) res = fallbackRes;
-          }
+          const res = await fetch("/api/notes/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                  topic: aiTopic.trim(),
+                  subject: activeSubject || undefined
+              })
+          });
 
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || data.detail || "LangChain Note Generation Failed");
@@ -1230,8 +1186,10 @@ export default function NotesTracker() {
 
 
   const filteredGlobalNotes = handleSortNotes(searchQuery.trim() ? allNotes.filter(n => {
-     const plainText = (n.content || "").replace(/<[^>]*>?/gm, '').replace(/[#*_-]/g, '').trim();
-     if (plainText.length < 300) return false;
+     if (!n.isStaged) {
+        const plainText = (n.content || "").replace(/<[^>]*>?/gm, '').replace(/[#*_-]/g, '').trim();
+        if (plainText.length < 300) return false;
+     }
      const q = searchQuery.toLowerCase();
      return (
         n.title.toLowerCase().includes(q) ||
@@ -1327,9 +1285,9 @@ export default function NotesTracker() {
                       <BellRing className="w-6 h-6 text-[#f97316]"/>
                    </div>
                    <div>
-                      <h4 className="text-sm font-black text-[#f97316] uppercase tracking-widest mb-1.5 flex items-center gap-2">Global Information Pipeline <span className="px-2 py-0.5 bg-[#f97316] text-white text-[10px] rounded-full animate-pulse">LIVE</span></h4>
+                      <h4 className="text-sm font-black text-[#f97316] uppercase tracking-widest mb-1.5 flex items-center gap-2">Laya Information Pipeline <span className="px-2 py-0.5 bg-[#f97316] text-white text-[10px] rounded-full animate-pulse">LIVE</span></h4>
                       <p className="text-sm font-medium text-[#8b5a2b]/80 leading-relaxed">
-                         Notice: The flow of new information from all sources into this User panel will be synchronized precisely every day at <strong>9:00 AM IST</strong> mapping against your isolated tags natively!
+                         Notice: The flow of new information from Current Affairs and Personal Vault into your Notes Tracker is synchronized continuously via <strong>Laya</strong> every day at <strong>9:00 AM IST</strong>!
                       </p>
                    </div>
                 </div>
@@ -1378,29 +1336,15 @@ export default function NotesTracker() {
                                   </div>
                                )}
                                
-                               <div className="flex gap-2 items-center mb-2 pr-24 mt-4 w-full">
+                               <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#f97316] fill-[#f97316] shrink-0" />}
                                   <h4 className="text-xl font-serif font-bold text-[#2a2a2a] group-hover:text-[#f97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
+                                  {note.isStaged && (
+                                     <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200/60 rounded text-[10px] font-bold tracking-wide shrink-0">
+                                        Cloud Vault
+                                     </span>
+                                  )}
                                </div>
-
-                               {Array.isArray(note.tags) && (() => {
-                                  const validTags = note.tags.filter((t: any) => typeof t === 'string' && t.trim().length > 0);
-                                  if (validTags.length === 0) return null;
-                                  return (
-                                     <div className="flex flex-wrap gap-1.5 mb-3">
-                                        {validTags.slice(0, 3).map((tag, tIdx) => (
-                                           <span key={tIdx} className="px-2 py-0.5 bg-[#fdf4ed] text-[#8b5a2b] border border-[#f97316]/20 rounded-md text-[10px] font-bold tracking-wide">
-                                              {tag.startsWith('#') ? tag : `#${tag}`}
-                                           </span>
-                                        ))}
-                                        {validTags.length > 3 && (
-                                           <span className="px-1.5 py-0.5 bg-[#f3efe9] text-[#a89f91] rounded text-[9px] font-bold">
-                                              +{validTags.length - 3}
-                                           </span>
-                                        )}
-                                     </div>
-                                  );
-                               })()}
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 whitespace-pre-wrap flex-1 line-clamp-3 overflow-hidden">
                                   {note.type === 'file' && !note.isExtracting ? (note.content && note.content.length > 5 ? getPlainPreview(note.content) : "Native file payload attached safely retaining original bytes entirely.") : getPlainPreview(note.content)}
@@ -1743,29 +1687,15 @@ export default function NotesTracker() {
                                   </div>
                                )}
                                
-                               <div className="flex gap-2 items-center mb-2 pr-24 mt-4 w-full">
+                               <div className="flex gap-2 items-center mb-3 pr-24 mt-4 w-full">
                                   {note.isStarred && <Star className="w-5 h-5 text-[#f97316] fill-[#f97316] shrink-0" />}
                                   <h4 className="text-xl font-serif font-bold text-[#2a2a2a] group-hover:text-[#f97316] transition-colors truncate">{formatNoteTitle(note.title)}</h4>
+                                  {note.isStaged && (
+                                     <span className="px-2 py-0.5 bg-purple-50 text-purple-700 border border-purple-200/60 rounded text-[10px] font-bold tracking-wide shrink-0">
+                                        Cloud Vault
+                                     </span>
+                                  )}
                                </div>
-
-                               {Array.isArray(note.tags) && (() => {
-                                  const validTags = note.tags.filter((t: any) => typeof t === 'string' && t.trim().length > 0);
-                                  if (validTags.length === 0) return null;
-                                  return (
-                                     <div className="flex flex-wrap gap-1.5 mb-3">
-                                        {validTags.slice(0, 3).map((tag, tIdx) => (
-                                           <span key={tIdx} className="px-2 py-0.5 bg-[#fdf4ed] text-[#8b5a2b] border border-[#f97316]/20 rounded-md text-[10px] font-bold tracking-wide">
-                                              {tag.startsWith('#') ? tag : `#${tag}`}
-                                           </span>
-                                        ))}
-                                        {validTags.length > 3 && (
-                                           <span className="px-1.5 py-0.5 bg-[#f3efe9] text-[#a89f91] rounded text-[9px] font-bold">
-                                              +{validTags.length - 3}
-                                           </span>
-                                        )}
-                                     </div>
-                                  );
-                               })()}
                                
                                <p className="text-[#666666] text-sm leading-relaxed mb-6 line-clamp-3 overflow-hidden flex-1">
                                   {note.type === 'file' ? (note.content && note.content.length > 5 ? getPlainPreview(note.content) : "Native file payload attached safely retaining original bytes entirely.") : getPlainPreview(note.content)}
@@ -2238,7 +2168,7 @@ export default function NotesTracker() {
                     <div className="p-6 border-b border-[#e5e0d8] bg-white shrink-0 flex items-center justify-between">
                        <div>
                           <h2 className="text-2xl font-serif font-black text-[#2a2a2a] mb-0 leading-tight">{formatNoteTitle(showBlockchainUpdates.title)}</h2>
-                          <p className="text-xs font-bold text-[#f97316] uppercase tracking-[0.2em] mb-2 mt-1">Updates Synchronization</p>
+                          <p className="text-xs font-bold text-[#f97316] uppercase tracking-[0.2em] mb-2 mt-1">Laya Updates Synchronization</p>
                           <p className="text-[11px] font-medium text-[#a89f91]">Global Current Affairs strictly mapping to: <span className="text-[#8b5a2b] font-bold">{(showBlockchainUpdates.tags || []).filter((t: any) => typeof t === 'string').join(', ') || "No Tags"}</span></p>
                        </div>
                       <button onClick={() => setShowBlockchainUpdates(null)} className="p-3 bg-[#f3efe9] text-[#2a2a2a] rounded-full hover:bg-[#e5e0d8] hover:text-[#f97316] transition-colors">
