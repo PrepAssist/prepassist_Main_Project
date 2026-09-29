@@ -235,14 +235,22 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       const fileCacheKey = `xray_file_web_analysis_${userId}_${selectedFile.name}_${selectedFile.size}_${displaySubject}`;
       const cachedData = await cacheManager.get<any>(fileCacheKey);
       if (cachedData) {
-        setParsedData(cachedData);
-        if (!cachedData.sentences) {
-          setIsDrawerOpen(true);
+        // Cache-bust: if cached data has no blue_highlights, it's stale — delete and re-process
+        const hasValidBlues = Array.isArray(cachedData.blue_highlights) && cachedData.blue_highlights.length > 0;
+        if (!hasValidBlues) {
+          await cacheManager.remove(fileCacheKey);
+          console.log("[X-Ray Cache] Stale cache (empty blue_highlights) cleared. Re-processing fresh.");
         } else {
-          setShowSuccess(true);
+          console.log("[X-Ray Cache] Serving from cache. blue_highlights:", JSON.stringify(cachedData.blue_highlights));
+          setParsedData(cachedData);
+          if (!cachedData.sentences) {
+            setIsDrawerOpen(true);
+          } else {
+            setShowSuccess(true);
+          }
+          setIsUploading(false);
+          return;
         }
-        setIsUploading(false);
-        return;
       }
 
       try {
@@ -262,6 +270,7 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       const formData = new FormData();
       formData.append("file", selectedFile);
       if (subject) formData.append("subject", subject);
+      formData.append("force_refresh", "true"); // Bypass backend SHA-256 disk cache for re-testing
 
       // Use NEXT_PUBLIC_API_URL to construct the direct Python API URL.
       // Fallback to localhost if not set (for local dev without .env).
@@ -284,6 +293,11 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       const data = await res.json();
 
       if (data) {
+        // DEBUG: Log exactly what backend returns for highlights
+        console.log("[X-Ray Debug] blue_highlights:", JSON.stringify(data.blue_highlights));
+        console.log("[X-Ray Debug] yellow_highlights:", JSON.stringify(data.yellow_highlights));
+        console.log("[X-Ray Debug] dictionary:", JSON.stringify(data.dictionary));
+        
         setParsedData(data);
         cacheManager.set(fileCacheKey, data, 7 * 24 * 60 * 60 * 1000);
         syncActiveSession(data);
@@ -890,11 +904,26 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                 if (!p || (!p.deep_dive && !p.context_depth)) {
                   setIsSentenceLoading(true);
                   try {
-                    const allSentences = parsedData?.sentences || [];
+                    const allSentences = [...(parsedData?.sentences || [])];
                     const sIdx = allSentences.findIndex((s: any) => s.text === sentObj.text);
-                    const start = Math.max(0, sIdx - 3);
-                    const end = Math.min(allSentences.length, sIdx + 4);
-                    const localWindow = allSentences.slice(start, end).map((s: any) => s.text).join(" ");
+                    let localWindow = "";
+
+                    if (sIdx !== -1) {
+                      const start = Math.max(0, sIdx - 3);
+                      const end = Math.min(allSentences.length, sIdx + 4);
+                      localWindow = allSentences.slice(start, end).map((s: any) => s.text).join(" ");
+                    } else {
+                      const fullText = parsedData?.extracted_text || parsedData?.plain_text || "";
+                      const pos = fullText.indexOf(sentObj.text);
+                      if (pos !== -1) {
+                        const start = Math.max(0, pos - 400);
+                        const end = Math.min(fullText.length, pos + sentObj.text.length + 400);
+                        localWindow = fullText.slice(start, end);
+                      } else {
+                        localWindow = sentObj.text;
+                      }
+                    }
+
                     const heading = sentObj.section_heading || null;
 
                     const res = await fetch("/api/xray-query", {
@@ -914,10 +943,13 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
                       setActiveSentence(updatedSent);
                       if (sIdx !== -1) {
                         allSentences[sIdx] = updatedSent;
-                        setParsedData({ ...parsedData, sentences: [...allSentences] });
+                      } else {
+                        allSentences.push(updatedSent);
                       }
+                      setParsedData({ ...parsedData, sentences: [...allSentences] });
                       syncActiveSession({
                         ...parsedData,
+                        sentences: [...allSentences],
                         activeSentence: updatedSent,
                         activeSubTab: "DEPTH",
                         activeWord: null,
