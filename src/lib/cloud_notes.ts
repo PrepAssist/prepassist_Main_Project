@@ -1,5 +1,5 @@
 import { db, storage } from "./firebase";
-import { collection, query, where, getDocs, doc, setDoc, deleteDoc, writeBatch, onSnapshot } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { getAuthToken } from "@/lib/auth";
 
@@ -47,7 +47,10 @@ export interface CloudNote {
   isStaged?: boolean; // If true, it belongs to Raw Notes Vault, not the Tracker
   isExtracting?: boolean;
   jobId?: string;
-  mergedSources?: { title: string; source: string; type?: string; date: string; excerpt?: string; content?: string; imageUrl?: string }[]; // Permanent record of all articles/data merged into this note
+  mergedSources?: { id?: string; title: string; source: string; type?: string; date: string; excerpt?: string; content?: string; imageUrl?: string }[]; // Permanent record of all articles/data merged into this note
+  isMerged?: boolean;
+  lastMergedTimestamp?: number;
+  lastIgnoredTimestamp?: number;
 }
 
 export const uploadNoteStorage = async (file: File, userId: string): Promise<string> => {
@@ -82,6 +85,7 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
     
     // Intelligence checks against Live Admin Cloud DB utilizing Contextual Similarity Matching
     let activeUpdates: UpdatePayload[] = [];
+    const isMergedDoc = !!(note.isMerged || note.lastMergedTimestamp || (note.mergedSources && note.mergedSources.length > 0));
     if (combinedTags.length > 0 && !note.disableUpdates && !note.isStaged) {
        activeUpdates = await checkTopicUpdates(
           combinedTags, 
@@ -90,7 +94,8 @@ export const saveCloudNote = async (note: CloudNote): Promise<string> => {
           note.ignoredUpdateIds || [], 
           note.userId, 
           note.title, 
-          note.subject
+          note.subject,
+          isMergedDoc
        );
     }
 
@@ -151,17 +156,88 @@ export const formatBytes = (bytes: number, decimals = 2) => {
    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 };
 
+/**
+ * Authoritative client-side sanitizer:
+ * 1. Merged notes (composed of sources) must NEVER accept raw/vault notes — only global news!
+ * 2. Purges any update matching ignoredUpdateIds or older than lastIgnoredTimestamp.
+ * 3. Flags document as dirty so Firestore can be synchronized back cleanly.
+ */
+export function sanitizeNoteUpdates(note: CloudNote): { sanitized: CloudNote; dirty: boolean } {
+  const isMerged = !!(note.isMerged || note.lastMergedTimestamp || (note.mergedSources && note.mergedSources.length > 0));
+  const ignoredSet = new Set(note.ignoredUpdateIds || []);
+  const lastIgnored = typeof note.lastIgnoredTimestamp === 'number' ? note.lastIgnoredTimestamp : 0;
+
+  let dirty = false;
+  const originalList = note.updatesList || [];
+
+  const filteredList = originalList.filter(u => {
+    // 1. If note is merged, strictly NEVER accept raw/vault notes
+    if (isMerged) {
+      const isVault = u.type === 'vault' ||
+        (u.source || '').toLowerCase().includes('raw notes') ||
+        (u.source || '').toLowerCase().includes('user upload') ||
+        (u.source || '').toLowerCase().includes('vault') ||
+        (u.title || '').toLowerCase().includes('[personal vault]') ||
+        (u.title || '').includes('[Vault Data]');
+      if (isVault) {
+        dirty = true;
+        return false;
+      }
+    }
+
+    // 2. If update was previously ignored
+    if (u.id && ignoredSet.has(u.id)) {
+      dirty = true;
+      return false;
+    }
+
+    // 3. If update is older than last ignored timestamp
+    if (lastIgnored > 0 && u.date) {
+      const uTime = new Date(u.date).getTime();
+      if (!isNaN(uTime) && uTime <= lastIgnored) {
+        dirty = true;
+        return false;
+      }
+    }
+
+    return true;
+  });
+
+  const shouldHaveUpdates = filteredList.length > 0;
+  if (dirty || note.hasUpdates !== shouldHaveUpdates || filteredList.length !== originalList.length) {
+    return {
+      sanitized: {
+        ...note,
+        updatesList: filteredList,
+        hasUpdates: shouldHaveUpdates
+      },
+      dirty: true
+    };
+  }
+
+  return { sanitized: note, dirty: false };
+}
+
 export const fetchCloudNotes = async (userId: string): Promise<CloudNote[]> => {
   try {
     const q = query(collection(db, "cloud_notes"), where("userId", "==", userId));
     const snap = await getDocs(q);
     const existing: CloudNote[] = [];
-    snap.forEach(doc => {
-        const data = doc.data() as CloudNote;
-        existing.push({
+    snap.forEach(docSnap => {
+        const data = docSnap.data() as CloudNote;
+        const noteWithId = {
            ...data,
-           id: data.id || doc.id
-        });
+           id: data.id || docSnap.id
+        };
+        const { sanitized, dirty } = sanitizeNoteUpdates(noteWithId);
+        existing.push(sanitized);
+
+        if (dirty && noteWithId.id) {
+          updateDoc(doc(db, "cloud_notes", noteWithId.id), {
+            updatesList: sanitized.updatesList,
+            hasUpdates: sanitized.hasUpdates
+          }).catch(e => console.warn("[Sanitize Note] Auto-purge update failed:", e));
+        }
     });
     
     // Natively sort desc by createdAt
@@ -185,12 +261,21 @@ export const subscribeCloudNotes = (userId: string, callback: (notes: CloudNote[
     }
 
     const existing: CloudNote[] = [];
-    snap.forEach((doc: any) => {
-      const data = doc.data() as CloudNote;
-      existing.push({
+    snap.forEach((docSnap: any) => {
+      const data = docSnap.data() as CloudNote;
+      const noteWithId = {
          ...data,
-         id: data.id || doc.id
-      });
+         id: data.id || docSnap.id
+      };
+      const { sanitized, dirty } = sanitizeNoteUpdates(noteWithId);
+      existing.push(sanitized);
+
+      if (dirty && noteWithId.id) {
+        updateDoc(doc(db, "cloud_notes", noteWithId.id), {
+          updatesList: sanitized.updatesList,
+          hasUpdates: sanitized.hasUpdates
+        }).catch(e => console.warn("[Sanitize Note] Auto-purge update failed:", e));
+      }
     });
     const sorted = existing.sort((a, b) => {
       const timeA = typeof a.createdAt === 'number' ? a.createdAt : 0;
@@ -276,7 +361,8 @@ export const checkTopicUpdates = async (
   ignoredUpdateIds: string[] = [], 
   userId?: string,
   noteTitle?: string,
-  noteSubject?: string
+  noteSubject?: string,
+  isMergedNote: boolean = false
 ): Promise<UpdatePayload[]> => {
    try {
       if (!tags || tags.length === 0) return [];
@@ -297,8 +383,8 @@ export const checkTopicUpdates = async (
          where("tags", "array-contains-any", lowerTags)
       );
 
-      // Restrict global notes matching to current user's own staged notes
-      const notesQueries = userId 
+      // Restrict global notes matching to current user's own staged notes ONLY IF note is not already merged
+      const notesQueries = (userId && !isMergedNote) 
          ? [query(collection(db, "cloud_notes"), where("userId", "==", userId), where("tags", "array-contains-any", lowerTags))]
          : [];
 

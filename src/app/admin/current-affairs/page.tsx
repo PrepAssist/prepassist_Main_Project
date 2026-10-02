@@ -380,8 +380,8 @@ export default function CurrentAffairsAdmin() {
          while (true) {
             batchNum++;
 
-            const extractorUrl = getApiUrl("/admin/rag-sync");
-            console.log(`[RAG Pipeline] Calling Extractor directly: ${extractorUrl}`);
+            const extractorUrl = "/api/admin/rag-sync";
+            console.log(`[RAG Pipeline] Calling proxy endpoint: ${extractorUrl}`);
             const res = await fetch(extractorUrl, {
                method: "POST",
                headers: { "Content-Type": "application/json" },

@@ -557,20 +557,34 @@ export default function NotesTracker() {
       }
 
       try {
+          const isNoteMerged = !!(noteItem.isMerged || noteItem.lastMergedTimestamp || (noteItem.mergedSources && noteItem.mergedSources.length > 0));
+          const validUpdates = (noteItem.updatesList || []).filter(u => {
+             if (isNoteMerged) {
+                const isVault = u.type === 'vault' ||
+                  (u.source || '').toLowerCase().includes('raw notes') ||
+                  (u.source || '').toLowerCase().includes('user upload') ||
+                  (u.source || '').toLowerCase().includes('vault') ||
+                  (u.title || '').toLowerCase().includes('[personal vault]') ||
+                  (u.title || '').includes('[Vault Data]');
+                if (isVault) return false;
+             }
+             return true;
+          });
+
           const res = await fetch("/api/notes/merge-updates", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ existingContent: noteItem.content, updates: noteItem.updatesList })
+              body: JSON.stringify({ existingContent: noteItem.content, updates: validUpdates })
           });
 
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || data.detail || "Failed to merge note updates");
 
-          const incomingIds = (noteItem.updatesList || []).map(u => u.id).filter(Boolean) as string[];
+          const incomingIds = validUpdates.map(u => u.id).filter(Boolean) as string[];
           const newIgnored = [...(noteItem.ignoredUpdateIds || []), ...incomingIds];
 
            // Capture merged items for success popup before clearing (include excerpt, full content, and imageUrl for expandable cards)
-           const updatesList = noteItem.updatesList || [];
+           const updatesList = validUpdates;
            const mergedItems = [];
            for (let i = 0; i < updatesList.length; i++) {
               const u = updatesList[i];
@@ -604,6 +618,7 @@ export default function NotesTracker() {
               }
 
               mergedItems.push({
+                  id: u.id || "",
                   title: u.title,
                   source: u.source,
                   type: u.type || "",
@@ -632,6 +647,7 @@ export default function NotesTracker() {
 
           // Use updateDoc directly to avoid saveCloudNote re-running the RAG pipeline,
           // which would overwrite content/updatesList/hasUpdates with stale data.
+          const mergeTimestamp = Date.now();
           await updateDoc(doc(db, "cloud_notes", noteItem.id!), {
               content: data.mergedText,
               hasUpdates: false,
@@ -639,8 +655,10 @@ export default function NotesTracker() {
               ignoredUpdateIds: Array.from(new Set(newIgnored)),
               mergedSources: allMergedSources,
               tags: mergedTagList,
-              lastSyncDate: Date.now(),
-              lastRAGSyncDate: Date.now()
+              isMerged: true,
+              lastMergedTimestamp: mergeTimestamp,
+              lastSyncDate: mergeTimestamp,
+              lastRAGSyncDate: mergeTimestamp
           });
 
           // Re-trigger background Pinecone vectorization so the vector index updates with new facts
@@ -731,10 +749,60 @@ export default function NotesTracker() {
               lastRAGSyncDate: currentTimestamp
           });
           setShowBlockchainUpdates(null);
+          if (viewingNote && viewingNote.id === noteItem.id) {
+              setViewingNote(prev => prev ? {
+                  ...prev,
+                  hasUpdates: false,
+                  updatesList: [],
+                  ignoredUpdateIds: Array.from(new Set(newIgnored)),
+                  lastIgnoredTimestamp: currentTimestamp
+              } : null);
+          }
       } catch (err) {
           alert("Ignore Sync Failed.");
       } finally {
           setIsMerging(false);
+      }
+   };
+
+   const executeIgnoreSingle = async (noteItem: CloudNote, updateToIgnore: any, index: number) => {
+      try {
+          const updateId = updateToIgnore.id;
+          const newList = (noteItem.updatesList || []).filter((_, i) => i !== index);
+          const currentTimestamp = Date.now();
+          const newIgnored = updateId 
+              ? Array.from(new Set([...(noteItem.ignoredUpdateIds || []), updateId]))
+              : (noteItem.ignoredUpdateIds || []);
+
+          await updateDoc(doc(db, "cloud_notes", noteItem.id!), {
+              hasUpdates: newList.length > 0,
+              updatesList: newList,
+              ignoredUpdateIds: newIgnored,
+              lastIgnoredTimestamp: currentTimestamp,
+              lastSyncDate: currentTimestamp,
+              lastRAGSyncDate: currentTimestamp
+          });
+
+          if (newList.length === 0) {
+              setShowBlockchainUpdates(null);
+          } else {
+              setShowBlockchainUpdates({
+                  ...noteItem,
+                  hasUpdates: newList.length > 0,
+                  updatesList: newList,
+                  ignoredUpdateIds: newIgnored
+              });
+          }
+          if (viewingNote && viewingNote.id === noteItem.id) {
+              setViewingNote(prev => prev ? {
+                  ...prev,
+                  hasUpdates: newList.length > 0,
+                  updatesList: newList,
+                  ignoredUpdateIds: newIgnored
+              } : null);
+          }
+      } catch (err) {
+          console.error("Failed to ignore single update:", err);
       }
    };
 
@@ -1278,19 +1346,7 @@ export default function NotesTracker() {
                    </div>
                 </div>
 
-                {/* Synchronization Notice Banner */}
-                <div className="mb-4 bg-[#fdf4ed] border border-[#f97316]/20 p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center gap-5 shadow-sm relative overflow-hidden">
-                   <div className="absolute top-0 left-0 w-1 h-full bg-[#f97316]/60"></div>
-                   <div className="w-12 h-12 rounded-full bg-white shadow-sm flex items-center justify-center shrink-0 border border-[#f97316]/10">
-                      <BellRing className="w-6 h-6 text-[#f97316]"/>
-                   </div>
-                   <div>
-                      <h4 className="text-sm font-black text-[#f97316] uppercase tracking-widest mb-1.5 flex items-center gap-2">Laya Information Pipeline <span className="px-2 py-0.5 bg-[#f97316] text-white text-[10px] rounded-full animate-pulse">LIVE</span></h4>
-                      <p className="text-sm font-medium text-[#8b5a2b]/80 leading-relaxed">
-                         Notice: The flow of new information from Current Affairs and Personal Vault into your Notes Tracker is synchronized continuously via <strong>Laya</strong> every day at <strong>9:00 AM IST</strong>!
-                      </p>
-                   </div>
-                </div>
+
 
                 <div className="mb-10 bg-[#fef2f2] border border-[#ef4444]/20 p-4 rounded-xl flex items-center gap-3">
                    <AlertCircle className="w-5 h-5 text-[#ef4444] shrink-0" />
@@ -2077,14 +2133,31 @@ export default function NotesTracker() {
                        )}
                       
                       {/* Appended Global Updates internally within Modal */}
-                      {viewingNote.hasUpdates && viewingNote.updatesList && viewingNote.updatesList.length > 0 && (
+                      {(() => {
+                        const isNoteMerged = !!(viewingNote.isMerged || viewingNote.lastMergedTimestamp || (viewingNote.mergedSources && viewingNote.mergedSources.length > 0));
+                        const validUpdates = (viewingNote.updatesList || []).filter(u => {
+                          if (isNoteMerged) {
+                            const isVault = u.type === 'vault' ||
+                              (u.source || '').toLowerCase().includes('raw notes') ||
+                              (u.source || '').toLowerCase().includes('user upload') ||
+                              (u.source || '').toLowerCase().includes('vault') ||
+                              (u.title || '').toLowerCase().includes('[personal vault]') ||
+                              (u.title || '').includes('[Vault Data]');
+                            if (isVault) return false;
+                          }
+                          return true;
+                        });
+
+                        if (!viewingNote.hasUpdates || validUpdates.length === 0) return null;
+
+                        return (
                          <div className="mt-16 pt-8 border-t-2 border-dashed border-[#f97316]/30">
                             <div className="bg-[#fdf4ed] rounded-2xl p-6 border border-[#f97316]/20">
                                <h4 className="text-sm font-black text-[#f97316] uppercase tracking-widest mb-6 flex items-center gap-2">
                                   <BellRing className="w-5 h-5"/> Global Synchronized Updates
                                </h4>
                                <div className="space-y-4">
-                                   {[...(viewingNote.updatesList || [])].map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
+                                   {validUpdates.map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
                                       const isAVault = a.update.type === 'vault' || a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
                                       const isBVault = b.update.type === 'vault' || b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
                                       if (isAVault && !isBVault) return -1;
@@ -2150,9 +2223,24 @@ export default function NotesTracker() {
                                       );
                                    })}
                                </div>
+                               <div className="mt-6 pt-4 border-t border-[#f97316]/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+                                  <div>
+                                     <p className="text-[10px] font-black uppercase text-[#8b5a2b] tracking-widest mb-1">Action Cost</p>
+                                     <p className="text-xs font-bold text-[#f97316] bg-white border border-[#f97316]/20 px-3 py-1 rounded-md inline-block">0.5 AI Credits</p>
+                                  </div>
+                                  <div className="flex items-center gap-3">
+                                     <button onClick={() => executeIgnore(viewingNote)} disabled={isMerging} className="px-5 py-2.5 bg-[#f3efe9] hover:bg-[#e5e0d8] text-[#8b5a2b] rounded-xl font-black text-xs uppercase tracking-widest transition-all">
+                                        Ignore All
+                                     </button>
+                                     <button onClick={() => executeMerge(viewingNote)} disabled={isMerging} className="px-6 py-2.5 bg-[#10b981] hover:bg-[#059669] text-white rounded-xl font-black text-xs uppercase tracking-widest transition-all shadow-[0_0_20px_rgba(16,185,129,0.3)] disabled:opacity-50 flex items-center gap-2">
+                                        {isMerging ? <Loader2 className="w-4 h-4 animate-spin"/> : "Summarize & Merge Updates"}
+                                     </button>
+                                  </div>
+                               </div>
                             </div>
                          </div>
-                      )}
+                       );
+                     })()}
                    </div>
 
                 </motion.div>
@@ -2178,7 +2266,19 @@ export default function NotesTracker() {
                    
                    <div className="p-8 overflow-y-auto w-full custom-scrollbar flex-1 bg-[#fdfcfb]">
                       <div className="relative pl-6 border-l-4 border-[#e5e0d8] space-y-12">
-                          {(showBlockchainUpdates.updatesList || []).map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
+                          {(showBlockchainUpdates.updatesList || []).filter(u => {
+                             const isMerged = !!(showBlockchainUpdates.isMerged || showBlockchainUpdates.lastMergedTimestamp || (showBlockchainUpdates.mergedSources && showBlockchainUpdates.mergedSources.length > 0));
+                             if (isMerged) {
+                               const isVault = u.type === 'vault' ||
+                                 (u.source || '').toLowerCase().includes('raw notes') ||
+                                 (u.source || '').toLowerCase().includes('user upload') ||
+                                 (u.source || '').toLowerCase().includes('vault') ||
+                                 (u.title || '').toLowerCase().includes('[personal vault]') ||
+                                 (u.title || '').includes('[Vault Data]');
+                               if (isVault) return false;
+                             }
+                             return true;
+                          }).map((update, originalIndex) => ({ update, originalIndex })).sort((a, b) => {
                              const isAVault = a.update.type === 'vault' || a.update.source?.toLowerCase().includes("vault") || a.update.source?.toLowerCase().includes("raw notes") || a.update.title.toLowerCase().includes("[personal vault]") || a.update.title.includes("[Vault Data]");
                              const isBVault = b.update.type === 'vault' || b.update.source?.toLowerCase().includes("vault") || b.update.source?.toLowerCase().includes("raw notes") || b.update.title.toLowerCase().includes("[personal vault]") || b.update.title.includes("[Vault Data]");
                              if (isAVault && !isBVault) return -1;
@@ -2208,8 +2308,7 @@ export default function NotesTracker() {
                                          <button 
                                             onClick={(e) => {
                                                e.stopPropagation();
-                                               const newList = showBlockchainUpdates.updatesList?.filter((_, i) => i !== idx) || [];
-                                               setShowBlockchainUpdates({...showBlockchainUpdates, updatesList: newList});
+                                               executeIgnoreSingle(showBlockchainUpdates, update, idx);
                                             }}
                                             className="ml-auto text-[#a89f91] hover:text-red-500 transition-colors cursor-pointer"
                                             title="Ignore this update"
