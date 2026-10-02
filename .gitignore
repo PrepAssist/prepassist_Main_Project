@@ -49,3 +49,5 @@ gcp-key.json
 .firebase/
 
 firebase-debug.log
+
+*.code-workspace
