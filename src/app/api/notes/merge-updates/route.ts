@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { marked } from "marked";
-import { cleanPythonDictOrJsonToMarkdown } from "@/lib/normalize-content";
+import { cleanPythonDictOrJsonToMarkdown, sanitizeXrayMarkdown } from "@/lib/normalize-content";
 import { getNotesMergePrompt } from "@/lib/constants/prompts";
 import { getExtractorApiUrl } from "@/lib/extractor-url";
 
@@ -36,7 +36,8 @@ export async function POST(req: Request) {
       if (backendResponse.ok) {
         const data = await backendResponse.json();
         if (data.mergedText) {
-          return NextResponse.json({ mergedText: data.mergedText });
+          const cleanedText = sanitizeXrayMarkdown(cleanPythonDictOrJsonToMarkdown(data.mergedText));
+          return NextResponse.json({ mergedText: cleanedText });
         }
       }
     } catch (extractorErr) {
@@ -72,8 +73,9 @@ export async function POST(req: Request) {
 
     mergedMarkdown = mergedMarkdown.replace(/^```[a-z]*\s*/i, '').replace(/```$/, '').trim();
     mergedMarkdown = cleanPythonDictOrJsonToMarkdown(mergedMarkdown);
+    const cleanedMarkdown = sanitizeXrayMarkdown(mergedMarkdown);
 
-    const mergedText = marked.parse(mergedMarkdown) as string;
+    const mergedText = marked.parse(cleanedMarkdown) as string;
 
     return NextResponse.json({ mergedText });
 

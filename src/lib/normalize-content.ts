@@ -215,11 +215,19 @@ export function cleanHtmlTagsToMarkdown(text: string): string {
     .replace(/&apos;/gi, "'")
     .replace(/&nbsp;/gi, ' ');
 
-  // 2. Convert headings to markdown
-  res = res.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, '\n# $1\n');
-  res = res.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, '\n## $1\n');
-  res = res.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, '\n### $1\n');
-  res = res.replace(/<h4[^>]*>([\s\S]*?)<\/h4>/gi, '\n#### $1\n');
+  // 1b. Strip empty HTML headings e.g. <h1></h1> or <h2>   </h2>
+  res = res.replace(/<h[1-6][^>]*>\s*<\/h[1-6]>/gi, '');
+
+  // 1c. Strip stray single-letter / digit artifacts inside <p> e.g. <p>n<br /> or <p>n</p>
+  res = res.replace(/<p[^>]*>\s*[a-zA-Z0-9]\s*<br\s*\/?>\s*/gi, '<p>');
+  res = res.replace(/<p[^>]*>\s*[a-zA-Z0-9]\s*<\/p>/gi, '');
+  res = res.replace(/<p[^>]*>\s*<\/p>/gi, '');
+
+  // 2. Convert headings to markdown (only if non-empty content)
+  res = res.replace(/<h1[^>]*>([\s\S]*?)<\/h1>/gi, (m, p1) => p1.trim() ? `\n# ${p1.trim()}\n` : '');
+  res = res.replace(/<h2[^>]*>([\s\S]*?)<\/h2>/gi, (m, p1) => p1.trim() ? `\n## ${p1.trim()}\n` : '');
+  res = res.replace(/<h3[^>]*>([\s\S]*?)<\/h3>/gi, (m, p1) => p1.trim() ? `\n### ${p1.trim()}\n` : '');
+  res = res.replace(/<h4[^>]*>([\s\S]*?)<\/h4>/gi, (m, p1) => p1.trim() ? `\n#### ${p1.trim()}\n` : '');
 
   // 3. Convert blockquotes and hr
   res = res.replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, '\n> $1\n');
@@ -263,7 +271,7 @@ export function cleanHtmlTagsToMarkdown(text: string): string {
 /**
  * sanitizeXrayMarkdown — X-Ray reading engine standard cleaner
  * Cleans OCR hyphenations, converts rogue HTML tags to Markdown, prevents accidental code blocks from leading indentation,
- * cleans OCR stuttering/hallucinations, and ensures broadsheet paragraph flow.
+ * strips stray margin single-letter artifacts (like "n"), cleans OCR stuttering/hallucinations, and ensures broadsheet paragraph flow.
  */
 export function sanitizeXrayMarkdown(content: string): string {
   if (!content || typeof content !== 'string') return '';
@@ -275,6 +283,15 @@ export function sanitizeXrayMarkdown(content: string): string {
 
   // 1b. Clean HTML tags (<li>, <b>, <ul>, <div>, etc.) into clean Markdown
   md = cleanHtmlTagsToMarkdown(md);
+
+  // 1c. Strip isolated single-letter lines (e.g. standalone "n", "p", etc. from OCR/margin notes)
+  md = md.replace(/(?:^|\n)\s*[a-zA-Z]\s*(?=\n|$)/g, '\n');
+
+  // 1d. Strip isolated page numbers or margin artifacts (e.g. "33", "33 n", "p. 42")
+  md = md.replace(/(?:^|\n)\s*\d{1,4}\s*[a-zA-Z]?\s*(?=\n|$)/g, '\n');
+
+  // 1e. Strip empty markdown headings e.g. "#" or "##" on a single line
+  md = md.replace(/(?:^|\n)\s*#{1,6}\s*(?=\n|$)/g, '\n');
 
   // 2. Fix hyphenated line breaks from OCR/column layouts (e.g. "offi-\ncer" -> "officer")
   md = md.replace(/([a-zA-Z])-\s*\n\s*([a-zA-Z])/g, '$1$2');
@@ -292,10 +309,10 @@ export function sanitizeXrayMarkdown(content: string): string {
   // 5. Strip any rogue HTML <mark> tags or hallucinated headline markers
   md = md.replace(/<\/?mark[^>]*>/gi, '');
   md = md.replace(/^--#\s*/gm, '');
+
   // 5b. Fix glued or inline ### headings (e.g. "word### HEADING" -> "word\n\n### HEADING\n\n")
   md = md.replace(/([^\n\s])\s*#{1,6}\s*/g, '$1\n\n### ');
   md = md.replace(/(?<!\n)(#{1,6}\s+[^\n]+)/g, '\n\n$1\n\n');
-  md = md.replace(/#{2,}/g, '');
 
   // 6. Demote numbered micro-headings (e.g. ## 1.1 Title -> ### 1.1 Title) so they don't overpower body text
   md = md.replace(/^(#{1,2})\s+(\d+\.\d+\s+.*)/gm, (m, p1, p2) => `### ${p2}`);
@@ -309,6 +326,10 @@ export function sanitizeXrayMarkdown(content: string): string {
   // 8. Remove single word stuttering from OCR (e.g. "the the" -> "the")
   md = md.replace(/\b(\w+)\s+\1\b/gi, '$1');
 
+  // 8b. Again strip empty headings or lone single-letter lines after formatting
+  md = md.replace(/(?:^|\n)\s*#{1,6}\s*(?=\n|$)/g, '\n');
+  md = md.replace(/(?:^|\n)\s*[a-zA-Z]\s*(?=\n|$)/g, '\n');
+
   // 9. Paragraph continuity: preserve real paragraphs (\n\n) but merge single line-breaks
   // that don't belong to list items, headers, blockquotes, tables, or code fences into spaces
   const lines = md.split('\n');
@@ -318,11 +339,14 @@ export function sanitizeXrayMarkdown(content: string): string {
     const curr = lines[i];
     const trimmed = curr.trim();
 
+    // Skip lone single letters
+    if (/^[a-zA-Z]$/.test(trimmed)) continue;
+
     // Check if this line is a header, bullet list, numbered list, blockquote, table row, or code fence
     const isSpecial = /^#{1,6}\s|^[-*•]\s|^\d+[.)]\s|^>\s|^---|^\s*\||^\s*```/.test(trimmed);
 
-    if (i > 0) {
-      const prev = lines[i - 1];
+    if (i > 0 && normalizedLines.length > 0) {
+      const prev = normalizedLines[normalizedLines.length - 1];
       const prevTrimmed = prev.trim();
       const prevIsSpecial = /^#{1,6}\s|^[-*•]\s|^\d+[.)]\s|^>\s|^---|^\s*\||^\s*```/.test(prevTrimmed);
 
@@ -336,7 +360,7 @@ export function sanitizeXrayMarkdown(content: string): string {
     normalizedLines.push(curr);
   }
 
-  const combined = normalizedLines.join('\n').trim();
+  const combined = normalizedLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 
   // 10. Trim dangling incomplete/cut-off sentence fragment at the very end of extracted text
   return trimIncompleteTrailingSentence(combined);
@@ -351,17 +375,50 @@ export function trimIncompleteTrailingSentence(text: string): string {
   let trimmed = text.trim();
   if (!trimmed) return '';
 
-  // 1. Preserve markdown headings, table rows, and code fence blocks at the end
+  // 0. Strip trailing empty headings e.g. "#" or "##"
+  trimmed = trimmed.replace(/(?:^|\n)\s*#{1,6}\s*$/g, '').trim();
+
+  // Helper: check if a string ends with an incomplete conjunction/preposition, cut-off abbreviation, or punctuation
+  const hasDanglingEnding = (str: string) => {
+    // Cut-off prepositions or conjunctions (optionally followed by c. or ca.):
+    // e.g. "From c.", "in c.", "such as", "including", "between", "from", "with", "and", "or", "during", "of", "at", "for", "about"
+    if (/\b(?:from|to|in|on|by|with|and|or|such as|including|between|during|of|at|for|about)(?:\s+(?:c|ca)?\.?)?\s*$/i.test(str)) return true;
+
+    // Cut-off introductory abbreviations (e.g. "e.g.", "i.e.", "viz.", "vs.", "fig.", "vol.", "no.", "p.", "pp.")
+    if (/\b(?:e\.g|i\.e|viz|vs|fig|vol|no|p|pp)\.\s*$/i.test(str)) return true;
+
+    // Standalone single-letter abbreviation at the end of a line (e.g. "c." for circa)
+    if (/(?:^|\s)[a-zA-Z]\.\s*$/.test(str)) return true;
+
+    // Ends with incomplete colon, dash, semicolon, comma, or ellipsis
+    if (/[:,\-;\u2013\u2014\u2026]\s*$/.test(str)) return true;
+
+    return false;
+  };
+
+  // If the text ends with a dangling fragment or abbreviation, peel it back
+  let peelIterations = 0;
+  while (hasDanglingEnding(trimmed) && peelIterations < 10) {
+    peelIterations++;
+    const beforePeel = trimmed;
+    // Strip trailing line if it ends with dangling word/abbreviation
+    trimmed = trimmed.replace(/\n+[^\n]*\b(?:from|to|in|on|by|with|and|or|such as|including|between|during|of|at|for|about|c|ca)\b.*$/i, '').trim();
+    if (trimmed === beforePeel) {
+      trimmed = trimmed.replace(/\s*\b(?:from|to|in|on|by|with|and|or|such as|including|between|during|of|at|for|about)(?:\s+(?:c|ca)?\.?)?\s*$/i, '').trim();
+      trimmed = trimmed.replace(/\s*\b(?:e\.g|i\.e|viz|vs|fig|vol|no|p|pp)\.\s*$/i, '').trim();
+      trimmed = trimmed.replace(/(?:^|\s)[a-zA-Z]\.\s*$/i, '').trim();
+    }
+    // Clean trailing commas, semicolons, dashes left behind
+    trimmed = trimmed.replace(/[,;:\-\u2013\u2014\u2026]\s*$/g, '').trim();
+    trimmed = trimmed.replace(/(?:^|\n)\s*#{1,6}[^\n]*$/g, '').trim();
+  }
+
+  // 1. Preserve markdown headings, tables and code fence blocks at the end
   if (/(?:^|\n)#{1,6}\s+[^\n]+$/.test(trimmed) || /[|`]$/.test(trimmed)) {
     return trimmed;
   }
 
-  // 2. If it already ends with valid terminal punctuation (or terminal punctuation + quotes/brackets)
-  if (/[.!?]["'”’\)\]\}]*$/.test(trimmed)) {
-    return trimmed;
-  }
-
-  // 3. Check if the last line is a list item (e.g. "- Point" or "1. Point")
+  // 2. Check if the last line is a list item (e.g. "- Point" or "1. Point")
   const lastLineMatch = trimmed.match(/(?:^|\n)([-*•]|\d+[.)])\s+([^\n]+)$/);
   if (lastLineMatch) {
     const listContent = lastLineMatch[2].trim();
@@ -371,17 +428,24 @@ export function trimIncompleteTrailingSentence(text: string): string {
     return trimmed;
   }
 
-  // 4. Find the last terminal sentence boundary (. ! ?)
-  const match = trimmed.match(/^([\s\S]*[.!?]["'”’\)\]\}]*)([\s\S]*)$/);
+  // 3. Check if ending terminates on true sentence punctuation (. ! ?) followed by optional quotes/brackets
+  // Ensure the period is NOT part of a single-letter abbreviation like "c."
+  const isCompleteTerminal = /(?:(?<!\b[a-zA-Z])[.!?])["'”’\)\]\}]*\s*$/.test(trimmed);
+  if (isCompleteTerminal) {
+    return trimmed;
+  }
+
+  // 4. Find the last clean sentence boundary (GREEDY match on the last [.!?])
+  const match = trimmed.match(/^([\s\S]*(?:(?<!\b[a-zA-Z])[.!?])["'”’\)\]\}]*)([\s\S]*)$/);
   if (match && match[1]) {
     const validBody = match[1].trim();
     const danglingTail = (match[2] || '').trim();
 
-    // If we have a solid block of complete sentences before this dangling tail
-    if (validBody.length >= 25 && danglingTail.length > 0) {
-      // Don't trim if the dangling tail is a valid markdown structure (e.g., table or code)
-      if (!danglingTail.startsWith('#') && !danglingTail.startsWith('|') && !danglingTail.startsWith('```')) {
-        return validBody;
+    // If dangling tail is short or starts with a heading that has no content
+    if (validBody.length >= 25) {
+      const wordsInTail = danglingTail.split(/\s+/).filter(Boolean);
+      if (wordsInTail.length <= 15 || danglingTail.startsWith('#') || !/[.!?]/.test(danglingTail)) {
+        return validBody.replace(/(?:^|\n)\s*#{1,6}[^\n]*$/g, '').trim();
       }
     }
   }
@@ -409,9 +473,11 @@ export function normalizeToHTML(content: string): string {
   // Step 0c: Apply X-Ray clean markdown sanitization
   const sanitized = sanitizeXrayMarkdown(cleanedContent);
 
-  // Already clean HTML — render as-is
+  // Already clean HTML — render as-is (after removing any stray single-letter paragraphs or empty headings)
   if (HAS_HTML.test(sanitized) && !HAS_RAW_MARKDOWN.test(sanitized)) {
-    return sanitized;
+    return sanitized
+      .replace(/<p[^>]*>\s*[a-zA-Z0-9]\s*<\/p>/gi, '')
+      .replace(/<h[1-6][^>]*>\s*<\/h[1-6]>/gi, '');
   }
 
   // Mixed HTML + markdown, or pure markdown — strip HTML wrappers and parse markdown
@@ -435,6 +501,12 @@ export function normalizeToHTML(content: string): string {
   }
 
   // Convert markdown → HTML
-  return marked.parse(plainMarkdown) as string;
+  const parsed = marked.parse(plainMarkdown) as string;
+
+  // Final cleanup on rendered HTML: strip any accidental single-letter paragraphs or empty headings
+  return parsed
+    .replace(/<p[^>]*>\s*[a-zA-Z0-9]\s*<\/p>/gi, '')
+    .replace(/<h[1-6][^>]*>\s*<\/h[1-6]>/gi, '');
 }
+
 

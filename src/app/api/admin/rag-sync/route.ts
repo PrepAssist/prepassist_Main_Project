@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { adminDb } from '@/lib/firebase-admin';
 
 // Next.js route segment config to allow a longer timeout if deploying to Vercel Pro/Enterprise (max 300s)
 export const maxDuration = 300;
@@ -55,9 +56,67 @@ export async function POST(req: Request) {
             data.error = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail);
         }
 
+        // Server-side authoritative sanitation: guarantee no merged note receives vault updates,
+        // and no ignored updates reappear in Firestore.
+        if (adminDb) {
+            try {
+                const snapshot = await adminDb.collection('cloud_notes').where('hasUpdates', '==', true).get();
+                const batch = adminDb.batch();
+                let cleanCount = 0;
+
+                snapshot.forEach((docSnap: any) => {
+                    const docData = docSnap.data();
+                    const isMerged = !!(docData.isMerged || docData.lastMergedTimestamp || (docData.mergedSources && docData.mergedSources.length > 0));
+                    const ignoredSet = new Set(docData.ignoredUpdateIds || []);
+                    const lastIgnored = typeof docData.lastIgnoredTimestamp === 'number' ? docData.lastIgnoredTimestamp : 0;
+
+                    const originalList = docData.updatesList || [];
+                    const filteredList = originalList.filter((u: any) => {
+                        // Merged notes must NEVER accept raw/vault notes
+                        if (isMerged) {
+                            const isVault = u.type === 'vault' ||
+                                (u.source || '').toLowerCase().includes('raw notes') ||
+                                (u.source || '').toLowerCase().includes('user upload') ||
+                                (u.source || '').toLowerCase().includes('vault') ||
+                                (u.title || '').toLowerCase().includes('[personal vault]') ||
+                                (u.title || '').includes('[Vault Data]');
+                            if (isVault) return false;
+                        }
+
+                        // Ignored IDs
+                        if (u.id && ignoredSet.has(u.id)) return false;
+
+                        // Older than last ignored timestamp
+                        if (lastIgnored > 0 && u.date) {
+                            const uTime = new Date(u.date).getTime();
+                            if (!isNaN(uTime) && uTime <= lastIgnored) return false;
+                        }
+
+                        return true;
+                    });
+
+                    if (filteredList.length !== originalList.length || (docData.hasUpdates && filteredList.length === 0)) {
+                        batch.update(docSnap.ref, {
+                            updatesList: filteredList,
+                            hasUpdates: filteredList.length > 0
+                        });
+                        cleanCount++;
+                    }
+                });
+
+                if (cleanCount > 0) {
+                    await batch.commit();
+                    console.log(`[NextJS Proxy] Cleaned and synchronized ${cleanCount} notes in Firestore.`);
+                }
+            } catch (cleanErr) {
+                console.warn("[NextJS Proxy] Post-sync Firestore cleanup warning:", cleanErr);
+            }
+        }
+
         return NextResponse.json(data, { status: res.status });
     } catch (e: any) {
         console.error("[NextJS Proxy] RAG Sync Proxy Error:", e);
         return NextResponse.json({ success: false, error: e.message || "Failed to contact Python Extractor backend" }, { status: 500 });
     }
 }
+
