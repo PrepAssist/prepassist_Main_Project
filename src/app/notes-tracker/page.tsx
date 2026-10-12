@@ -433,12 +433,7 @@ export default function NotesTracker() {
 
   const getNotesForSubject = (subject: string | null) => {
      if (!subject) return [];
-     return allNotes.filter(n => {
-        if (n.subject !== subject) return false;
-        if (n.isStaged) return true;
-        const plainText = (n.content || "").replace(/<[^>]*>?/gm, '').replace(/[#*_-]/g, '').trim();
-        return plainText.length >= 300;
-     });
+     return allNotes.filter(n => n.subject === subject);
   };
 
   const handleSortNotes = (notes: CloudNote[]) => {
@@ -473,6 +468,21 @@ export default function NotesTracker() {
 
   const executeExtractionCall = async (endpoint: string, payload: any) => {
      if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+     
+     const requiredCredits = activeMode === 'url' ? 1 : 2;
+     const creditDesc = activeMode === 'url' ? "Web URL Scraper" : "Vision Camera OCR";
+
+     try {
+        await deductCredit(userId, requiredCredits, creditDesc);
+     } catch (creditErr: any) {
+        if (creditErr.message === "INSUFFICIENT_CREDITS") {
+           setInsufficientCredits(true);
+        } else {
+           alert("Ledger validation failed.");
+        }
+        return;
+     }
+
      const jobId = `job_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
      const tempNoteId = `temp_${Date.now()}`;
      
@@ -557,19 +567,7 @@ export default function NotesTracker() {
       }
 
       try {
-          const isNoteMerged = !!(noteItem.isMerged || noteItem.lastMergedTimestamp || (noteItem.mergedSources && noteItem.mergedSources.length > 0));
-          const validUpdates = (noteItem.updatesList || []).filter(u => {
-             if (isNoteMerged) {
-                const isVault = u.type === 'vault' ||
-                  (u.source || '').toLowerCase().includes('raw notes') ||
-                  (u.source || '').toLowerCase().includes('user upload') ||
-                  (u.source || '').toLowerCase().includes('vault') ||
-                  (u.title || '').toLowerCase().includes('[personal vault]') ||
-                  (u.title || '').includes('[Vault Data]');
-                if (isVault) return false;
-             }
-             return true;
-          });
+          const validUpdates = (noteItem.updatesList || []);
 
           const res = await fetch("/api/notes/merge-updates", {
               method: "POST",
@@ -1222,8 +1220,24 @@ export default function NotesTracker() {
 
   const executeLangChainNoteGeneration = async () => {
       if (!aiTopic.trim()) return alert("Please enter a target UPSC topic for LangChain RAG generation.");
+      if (userId === "local_guest_tracker") return alert("Secure Authentication Required.");
+      
       setIsProcessing(true);
       setSavingStatus("Invoking LangChain RAG Engine...");
+
+      try {
+         await deductCredit(userId, 2, "LangChain RAG Topic Notes");
+      } catch (creditErr: any) {
+         setIsProcessing(false);
+         setSavingStatus("");
+         if (creditErr.message === "INSUFFICIENT_CREDITS") {
+            setInsufficientCredits(true);
+         } else {
+            alert("Ledger validation failed.");
+         }
+         return;
+      }
+
       try {
           const { marked } = await import('marked');
           const res = await fetch("/api/notes/generate", {
@@ -1231,7 +1245,8 @@ export default function NotesTracker() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                   topic: aiTopic.trim(),
-                  subject: activeSubject || undefined
+                  subject: activeSubject || undefined,
+                  userId: userId
               })
           });
 
@@ -1254,10 +1269,6 @@ export default function NotesTracker() {
 
 
   const filteredGlobalNotes = handleSortNotes(searchQuery.trim() ? allNotes.filter(n => {
-     if (!n.isStaged) {
-        const plainText = (n.content || "").replace(/<[^>]*>?/gm, '').replace(/[#*_-]/g, '').trim();
-        if (plainText.length < 300) return false;
-     }
      const q = searchQuery.toLowerCase();
      return (
         n.title.toLowerCase().includes(q) ||

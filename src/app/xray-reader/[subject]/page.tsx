@@ -270,6 +270,9 @@ export default function XRayDynamicSubjectPage({ params }: XRayReaderProps) {
       const formData = new FormData();
       formData.append("file", selectedFile);
       if (subject) formData.append("subject", subject);
+      if (pageRangeInput && pageRangeInput.trim()) {
+        formData.append("pages", pageRangeInput.trim());
+      }
       formData.append("force_refresh", "true"); // Bypass backend SHA-256 disk cache for re-testing
 
       // Use NEXT_PUBLIC_API_URL to construct the direct Python API URL.

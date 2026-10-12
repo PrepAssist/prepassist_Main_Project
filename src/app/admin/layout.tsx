@@ -2,7 +2,7 @@
 
 import { ReactNode, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { LayoutDashboard, Users, FileText, LogOut, BookOpen, ListChecks, Hash, Network, FolderCheck, Tag, PenTool, Layers, Database, Menu, X, HeadphonesIcon, CreditCard, BellRing, StickyNote } from "lucide-react";
+import { LayoutDashboard, Users, FileText, LogOut, BookOpen, ListChecks, Hash, Network, FolderCheck, Tag, PenTool, Layers, Database, Menu, X, HeadphonesIcon, CreditCard, BellRing, StickyNote, Coins, Mail } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { auth } from "@/lib/firebase";
@@ -64,6 +64,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             { name: 'User Ecosystem', icon: <Users className="w-5 h-5 text-indigo-400" />, href: '/admin/users' },
             { name: 'Notes System', icon: <StickyNote className="w-5 h-5 text-amber-500" />, href: '/admin/notes-system' },
             { name: 'Global Financial Ledger', icon: <CreditCard className="w-5 h-5 text-emerald-500" />, href: '/admin/payments' },
+            { name: 'Credits Deduct History & Analytics', icon: <Coins className="w-5 h-5 text-amber-500" />, href: '/admin/credits-history' },
             { name: 'Support Requests', icon: <HeadphonesIcon className="w-5 h-5 text-rose-400" />, href: '/admin/support' },
             { name: 'Hashtag Ontology', icon: <Hash className="w-5 h-5" />, href: '/admin/tags' },
             { name: 'Notes Staging Triage', icon: <FolderCheck className="w-5 h-5" />, href: '/admin/notes' },
@@ -75,6 +76,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             { name: 'Flash Cards Config', icon: <Layers className="w-5 h-5 text-emerald-400" />, href: '/admin/flashcards' },
             { name: 'Promotional Matrix', icon: <Tag className="w-5 h-5" />, href: '/admin/promocodes' },
             { name: 'Push Notifications', icon: <BellRing className="w-5 h-5 text-amber-400" />, href: '/admin/notifications' },
+            { name: 'Email Templates Preview', icon: <Mail className="w-5 h-5 text-sky-500" />, href: '/admin/email-preview' },
             { name: 'Content Blog', icon: <FileText className="w-5 h-5 text-amber-400" />, href: '/admin/blog' },
             { name: 'Marketing Reels', icon: <Menu className="w-5 h-5 text-rose-500" />, href: '/admin/reels' },
             { name: 'User Auth Logs', icon: <FileText className="w-5 h-5 text-indigo-400" />, href: '/admin/logs' },
@@ -101,7 +103,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
       {/* Main Content */}
       <main className="flex-1 lg:ml-72 p-4 md:p-8 pt-24 lg:pt-8 relative overflow-x-hidden min-h-screen w-full flex flex-col max-w-[100vw]">
         <div className="absolute top-0 right-0 w-[600px] h-[600px] bg-indigo-500/5 blur-[120px] rounded-full pointer-events-none opacity-50" />
-        <div className="max-w-7xl mx-auto w-full">
+        <div className={pathname.startsWith('/admin/email-preview') ? "w-full -mx-0" : "max-w-7xl mx-auto w-full"}>
           {children}
         </div>
       </main>

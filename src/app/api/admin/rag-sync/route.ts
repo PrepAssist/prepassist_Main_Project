@@ -69,6 +69,8 @@ export async function POST(req: Request) {
                     const isMerged = !!(docData.isMerged || docData.lastMergedTimestamp || (docData.mergedSources && docData.mergedSources.length > 0));
                     const ignoredSet = new Set(docData.ignoredUpdateIds || []);
                     const lastIgnored = typeof docData.lastIgnoredTimestamp === 'number' ? docData.lastIgnoredTimestamp : 0;
+                    const lastMerged = typeof docData.lastMergedTimestamp === 'number' ? docData.lastMergedTimestamp : 0;
+                    const cutoffTime = Math.max(lastIgnored, lastMerged);
 
                     const originalList = docData.updatesList || [];
                     const filteredList = originalList.filter((u: any) => {
@@ -86,19 +88,20 @@ export async function POST(req: Request) {
                         // Ignored IDs
                         if (u.id && ignoredSet.has(u.id)) return false;
 
-                        // Older than last ignored timestamp
-                        if (lastIgnored > 0 && u.date) {
+                        // Older than cutoff timestamp (lastIgnored or lastMerged)
+                        if (cutoffTime > 0 && u.date) {
                             const uTime = new Date(u.date).getTime();
-                            if (!isNaN(uTime) && uTime <= lastIgnored) return false;
+                            if (!isNaN(uTime) && uTime <= cutoffTime) return false;
                         }
 
                         return true;
                     });
 
-                    if (filteredList.length !== originalList.length || (docData.hasUpdates && filteredList.length === 0)) {
+                    const cappedList = filteredList.slice(0, 50);
+                    if (cappedList.length !== originalList.length || (docData.hasUpdates && cappedList.length === 0)) {
                         batch.update(docSnap.ref, {
-                            updatesList: filteredList,
-                            hasUpdates: filteredList.length > 0
+                            updatesList: cappedList,
+                            hasUpdates: cappedList.length > 0
                         });
                         cleanCount++;
                     }

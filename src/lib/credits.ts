@@ -298,7 +298,17 @@ export const fetchCreditUsageHistory = async (userId: string): Promise<CreditUsa
    try {
       const q = query(collection(db, "users", userId, "credit_usage"), orderBy("createdAt", "desc"));
       const snap = await getDocs(q);
-      return snap.docs.map(doc => ({ id: doc.id, ...doc.data() })) as CreditUsageRecord[];
+      return snap.docs.map(doc => {
+         const data = doc.data() as any;
+         return {
+            id: doc.id,
+            userId: data.userId || userId,
+            cost: typeof data.cost === 'number' ? data.cost : (Number(data.cost) || 0),
+            featureName: data.featureName || data.feature || data.action || data.description || 'AI Feature Execution',
+            createdAt: data.createdAt,
+            ...data,
+         };
+      }) as CreditUsageRecord[];
    } catch(e) {
       console.error("[Telemetry Fault] Usage arrays dropped.", e);
       return [];

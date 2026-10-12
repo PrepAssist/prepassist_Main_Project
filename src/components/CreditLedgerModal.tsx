@@ -25,7 +25,7 @@ export default function CreditLedgerModal({ isOpen, onClose, userId, currentBala
 
    if (!isOpen) return null;
 
-   const filteredHistory = history.filter(h => h.featureName.toLowerCase().includes(search.toLowerCase()));
+   const filteredHistory = history.filter(h => (h.featureName || "").toLowerCase().includes((search || "").toLowerCase()));
 
    return (
       <AnimatePresence>
@@ -120,7 +120,7 @@ export default function CreditLedgerModal({ isOpen, onClose, userId, currentBala
                                        {isDeduction ? <ArrowDownRight className="w-5 h-5" /> : <ArrowUpRight className="w-5 h-5" />}
                                     </div>
                                     <div>
-                                       <h4 className="text-sm font-bold text-white/90 group-hover:text-white transition-colors">{record.featureName}</h4>
+                                       <h4 className="text-sm font-bold text-white/90 group-hover:text-white transition-colors">{record.featureName || 'AI Feature Execution'}</h4>
                                        <div className="flex items-center gap-2 mt-1">
                                           <Clock className="w-3 h-3 text-white/30" />
                                           <span className="text-[10px] font-medium text-white/40 uppercase tracking-wider">

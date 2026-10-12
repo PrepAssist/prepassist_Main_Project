@@ -41,6 +41,41 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "No topic provided" }, { status: 400 });
     }
 
+    if (!userId) {
+      return NextResponse.json({ error: "Authentication required to query database." }, { status: 401 });
+    }
+
+    // ── Subscription Tier Check: Reserved for Pro & Ultimate accounts ────────
+    try {
+      const { adminDb } = await import('@/lib/firebase-admin');
+      if (adminDb) {
+        const userDoc = await adminDb.collection("users").doc(userId).get();
+        if (!userDoc.exists) {
+          return NextResponse.json(
+            { error: "Query Database is locked. UPSC Pro or Ultimate subscription required." },
+            { status: 403 }
+          );
+        }
+        const profile = userDoc.data();
+        const userTier = (profile?.tier || 'free').toLowerCase();
+        const granted =
+          userTier === 'pro' ||
+          userTier === 'ultimate' ||
+          userTier === 'premium' ||
+          !!profile?.hasCloudNotes ||
+          !!profile?.isUnlimitedStorage;
+
+        if (!granted) {
+          return NextResponse.json(
+            { error: "Query Database is locked. UPSC Pro or Ultimate subscription required." },
+            { status: 403 }
+          );
+        }
+      }
+    } catch (authErr) {
+      console.warn("User tier verification error in notes generate API:", authErr);
+    }
+
     // ── Tier 1: BFF KV Cache Hit ──────────────────────────────────────────────
     const cacheKey = computeNotesGenKey(topic, subject, userId);
     const cached = notesGenKVCache.get(cacheKey);
