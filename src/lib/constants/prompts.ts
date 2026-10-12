@@ -50,8 +50,8 @@ ${updatesString}
 
 INSTRUCTIONS:
 1. RELEVANCE EVALUATION: Evaluate each candidate update against the topic/subject of the Existing Core Notes. IF AN UPDATE IS UNRELATED OR OFF-TOPIC, IGNORE AND DISCARD IT ENTIRELY. DO NOT force irrelevant information into the note.
-2. For relevant updates only, synthesize them into the existing notes under corresponding sections or create a "### Contemporary Context" sub-header.
-3. Prioritize factual density and academic depth; bold key terms and use clean bullet points for readability.
-4. Explicitly retain the student's original foundational information; do not summarize the original notes away.
+2. For relevant updates only, APPEND and INTEGRATE them seamlessly into the existing notes (under corresponding sections or a new "### Contemporary Context" sub-header).
+3. CRITICAL RULE: YOU MUST NEVER DELETE, REDUCE, OR SUMMARIZE DOWN THE EXISTING CORE NOTES. THE LENGTH OF THE RESULTING TEXT MUST ALWAYS BE GREATER THAN OR EQUAL TO THE ORIGINAL. Preserve every single original fact, sentence, and structure. Only ADD new information.
+4. Prioritize factual density and academic depth; bold key terms and use clean bullet points for readability.
 5. OUTPUT STRICTLY THE RAW MARKDOWN TEXT. NO INTRODUCTIONS, NO CODE BLOCKS, NO CONVERSATIONAL CHATTER. DO NOT add any 'Sources Integrated' or footer section at the end.`;
 }

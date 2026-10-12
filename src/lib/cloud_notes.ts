@@ -2,6 +2,7 @@ import { db, storage } from "./firebase";
 import { collection, query, where, getDocs, doc, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { getAuthToken } from "@/lib/auth";
+import { getExtractorApiUrl } from "@/lib/extractor-url";
 
 // Foundational UPSC Classification Nodes
 export const CORE_SUBJECTS = ["Geography", "History", "Art & Culture", "Economy", "Environment", "Polity", "Science and Technology"];
@@ -17,6 +18,7 @@ export interface UpdatePayload {
   title: string;
   source: string;
   date: string;
+  timestamp?: number;
   excerpt: string;
   imageUrl?: string;
   id?: string;
@@ -166,35 +168,23 @@ export function sanitizeNoteUpdates(note: CloudNote): { sanitized: CloudNote; di
   const isMerged = !!(note.isMerged || note.lastMergedTimestamp || (note.mergedSources && note.mergedSources.length > 0));
   const ignoredSet = new Set(note.ignoredUpdateIds || []);
   const lastIgnored = typeof note.lastIgnoredTimestamp === 'number' ? note.lastIgnoredTimestamp : 0;
+  const lastMerged = typeof note.lastMergedTimestamp === 'number' ? note.lastMergedTimestamp : 0;
+  const cutoffTime = Math.max(lastIgnored, lastMerged);
 
   let dirty = false;
   const originalList = note.updatesList || [];
 
   const filteredList = originalList.filter(u => {
-    // 1. If note is merged, strictly NEVER accept raw/vault notes
-    if (isMerged) {
-      const isVault = u.type === 'vault' ||
-        (u.source || '').toLowerCase().includes('raw notes') ||
-        (u.source || '').toLowerCase().includes('user upload') ||
-        (u.source || '').toLowerCase().includes('vault') ||
-        (u.title || '').toLowerCase().includes('[personal vault]') ||
-        (u.title || '').includes('[Vault Data]');
-      if (isVault) {
-        dirty = true;
-        return false;
-      }
-    }
-
-    // 2. If update was previously ignored
+    // 1. If update was previously ignored
     if (u.id && ignoredSet.has(u.id)) {
       dirty = true;
       return false;
     }
 
-    // 3. If update is older than last ignored timestamp
-    if (lastIgnored > 0 && u.date) {
-      const uTime = new Date(u.date).getTime();
-      if (!isNaN(uTime) && uTime <= lastIgnored) {
+    // 2. If update is older than cutoff timestamp (lastIgnored or lastMerged)
+    if (cutoffTime > 0) {
+      const uTime = u.timestamp || (u.date ? new Date(u.date).getTime() : 0);
+      if (uTime > 0 && uTime <= cutoffTime) {
         dirty = true;
         return false;
       }
@@ -203,12 +193,13 @@ export function sanitizeNoteUpdates(note: CloudNote): { sanitized: CloudNote; di
     return true;
   });
 
-  const shouldHaveUpdates = filteredList.length > 0;
-  if (dirty || note.hasUpdates !== shouldHaveUpdates || filteredList.length !== originalList.length) {
+  const cappedList = filteredList.slice(0, 50);
+  const shouldHaveUpdates = cappedList.length > 0;
+  if (dirty || note.hasUpdates !== shouldHaveUpdates || cappedList.length !== originalList.length) {
     return {
       sanitized: {
         ...note,
-        updatesList: filteredList,
+        updatesList: cappedList,
         hasUpdates: shouldHaveUpdates
       },
       dirty: true
@@ -383,8 +374,9 @@ export const checkTopicUpdates = async (
          where("tags", "array-contains-any", lowerTags)
       );
 
-      // Restrict global notes matching to current user's own staged notes ONLY IF note is not already merged
-      const notesQueries = (userId && !isMergedNote) 
+      // Restrict global notes matching to current user's own staged notes
+      // We allow matching even if merged, because timestamp filtering will handle old notes
+      const notesQueries = (userId) 
          ? [query(collection(db, "cloud_notes"), where("userId", "==", userId), where("tags", "array-contains-any", lowerTags))]
          : [];
 
@@ -409,10 +401,13 @@ export const checkTopicUpdates = async (
          const score = calculateContextualScore(nTitle, nContent, candTitle, candContent, lowerTags, docTags);
 
          if (score >= CONTEXTUAL_THRESHOLD) {
+            const dateStr = data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0];
+            const ts = data.publishTimestamp || (dateStr ? new Date(dateStr).getTime() : Date.now());
             updates.push({
                title: candTitle || "Target Synchronization Node",
                source: data.source || data.sourceType || "Daily Global DB",
-               date: data.publishDate || data.publishedDate || new Date().toISOString().split('T')[0],
+               date: dateStr,
+               timestamp: ts,
                excerpt: candContent ? candContent.substring(0, 300) + "..." : "Additional synchronization parameters mapped securely.",
                imageUrl: data.imageUrl || data.fileUrl,
                id: docSnap.id,
@@ -448,6 +443,7 @@ export const checkTopicUpdates = async (
                         title: candTitle || "Raw Note",
                         source: `Raw Notes - ${data.source || candTitle || "User Upload"}`,
                         date: data.createdAt ? new Date(data.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+                        timestamp: data.createdAt || Date.now(),
                         excerpt: candContent ? candContent.substring(0, 300) + "..." : "Mapping new database matrix intelligence.",
                         imageUrl: data.fileUrl || data.imageUrl,
                         id: docSnap.id,
@@ -467,8 +463,24 @@ export const checkTopicUpdates = async (
 
 export const deleteCloudNote = async (note: CloudNote): Promise<void> => {
    try {
+      if (note.fileUrl && (note.fileUrl.includes("firebasestorage") || note.fileUrl.includes("google"))) {
+         try {
+            const qSameFile = query(collection(db, "cloud_notes"), where("fileUrl", "==", note.fileUrl));
+            const snap = await getDocs(qSameFile);
+            if (snap.docs.length <= 1) {
+               const fileRef = ref(storage, note.fileUrl);
+               await deleteObject(fileRef);
+            }
+         } catch (storageErr) {
+            console.warn("Storage Blob Purge Warning:", storageErr);
+         }
+      }
       if (note.id) {
          await deleteDoc(doc(db, "cloud_notes", note.id));
+         try {
+            const extUrl = getExtractorApiUrl();
+            fetch(`${extUrl}/api/notes/${note.id}`, { method: 'DELETE' }).catch(() => {});
+         } catch (_) {}
       }
    } catch(error) {
       console.error("Cloud Vault Deletion Error:", error);
@@ -498,6 +510,13 @@ export const bulkDeleteCloudNotes = async (userId: string, noteIds: string[]): P
          batch.delete(sfRef);
       });
       await batch.commit();
+
+      try {
+         const extUrl = getExtractorApiUrl();
+         noteIds.forEach(id => {
+            fetch(`${extUrl}/api/notes/${id}`, { method: 'DELETE' }).catch(() => {});
+         });
+      } catch (_) {}
    } catch (error) {
       console.error("Cloud Vault Bulk Deletion Error:", error);
       throw error;

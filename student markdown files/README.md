@@ -8,10 +8,10 @@ Welcome to the comprehensive technical and operational documentation for the **P
 
 | # | Module Name | Documentation Link | Primary Purpose & UPSC Focus |
 |---|---|---|---|
-| 01 | **Notes Tracker** | [notes-tracker.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/notes-tracker.md) | Subject-wise notes repository, document extraction, rich editing & revision tagging |
+| 01 | **Notes Tracker** | [notes-tracker.md](file:///Users/xrmarketing/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/notes-tracker.md) | Subject-wise notes repository, document extraction, rich editing & revision tagging |
 | 02 | **Test Quiz Series** | [test-quiz-series.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/test-quiz-series.md) | Document-to-MCQ test engine with bilingual support and detailed UPSC logic |
 | 03 | **AI Mentor** | [ai-mentor.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/ai-mentor.md) | 24/7 personalized UPSC strategy coach with telemetry & streak awareness |
-| 04 | **X-Ray Reading** | [x-ray.md](../../x-ray.md) | 5-layer sentence-level breakdown of PDFs & textbooks (Statics, Traps, Dynamic linkages) |
+| 04 | **X-Ray Reading** | [x-ray.md](file:///Users/xrmarketing/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/x-ray.md) | 5-layer sentence-level breakdown of PDFs & textbooks (Statics, Traps, Dynamic linkages) |
 | 05 | **AI Prelims Array** | [ai-prelims-array.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/ai-prelims-array.md) | On-demand UPSC-style multi-statement MCQ generation by topic and difficulty |
 | 06 | **Progress Analytics** | [progress-analytics.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/progress-analytics.md) | Cross-module performance telemetry, subject accuracy heatmaps & error diagnostics |
 | 07 | **Mains Answer Bank** | [mains-answer-bank.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/mains-answer-bank.md) | Curated GS 1-4 & Essay model questions with structured bilingual model answers |
@@ -22,6 +22,7 @@ Welcome to the comprehensive technical and operational documentation for the **P
 | 12 | **Upload to Cloud** | [upload-to-cloud.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/upload-to-cloud.md) | Multi-tenant cloud vault for PDFs, handwritten scans, vector embeddings & quota management |
 | 13 | **Query Your Database** | [query-your-database.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/query-your-database.md) | RAG-powered natural language conversational search over private documents & current affairs |
 | 14 | **AI-Mindmaps** | [ai-mindmaps.md](file:///Users/praneeth/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/ai-mindmaps.md) | Recursive visual mindmap generator for rapid conceptual mastery and pre-exam revision |
+| 15 | **KV Caching Architecture** | [kv-caching.md](file:///Users/xrmarketing/Desktop/PrepAssist-dashboard/Website/student%20markdown%20files/kv-caching.md) | Multi-tier Key-Value caching across Next.js BFF, FastAPI Extractor, Firestore & Mobile |
 
 ---
 
@@ -46,7 +47,7 @@ graph TD
         F1 & F2 & F4 & F5 & F6 --> ExtractorAPI[Python FastAPI Extractor]
         F3 & F5 & F8 --> LLM[Google Gemini 2.0 / OpenAI GPT-4o]
         F6 & F1 --> VectorService[Embeddings & Pinecone Vector Store]
-        F1 & F7 & F9 --> Firebase[Firebase Auth / Firestore / Cloud Storage]
+        F1 & F7 & F8 --> Firebase[Firebase Auth / Firestore / Cloud Storage]
     end
 
     subgraph Vector Multi-Tenancy

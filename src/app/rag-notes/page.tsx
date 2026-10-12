@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
-import { Send, UploadCloud, Database, Sparkles, Loader2, Key, Clock, ArrowRight, BookOpen, Plus, Network, XCircle } from "lucide-react";
+import { Send, UploadCloud, Database, Sparkles, Loader2, Key, Clock, ArrowRight, BookOpen, Plus, Network, XCircle, Lock } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
-import { getCurrentUser } from "@/lib/auth";
+import { auth, db } from "@/lib/firebase";
+import { onAuthStateChanged } from "firebase/auth";
+import { doc, onSnapshot } from "firebase/firestore";
 import { deductCredit } from "@/lib/credits";
 import { fetchRagHistory, saveRagHistory, RAGHistoryEntry } from "@/lib/rag_history";
 import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS } from "@/lib/cloud_notes";
@@ -12,6 +14,8 @@ import { saveCloudNote, CORE_SUBJECTS, OPTIONAL_SUBJECTS, OTHER_SUBJECTS } from 
 export default function RAGNotesPage() {
   const [insufficientCredits, setInsufficientCredits] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
+  const [hasAccess, setHasAccess] = useState<boolean>(true);
+  const [isVerifyingAccess, setIsVerifyingAccess] = useState<boolean>(true);
   
   // Knowledge Ingestion
   const [ingestText, setIngestText] = useState("");
@@ -33,14 +37,54 @@ export default function RAGNotesPage() {
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const initAuth = async () => {
-       const user = await getCurrentUser();
-       if (user) {
-         setUserId(user.uid);
-         loadHistory(user.uid);
-       }
+    let unsubscribeUser: (() => void) | undefined;
+    const unsubscribeAuth = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        setUserId(user.uid);
+        try {
+          unsubscribeUser = onSnapshot(
+            doc(db, "users", user.uid),
+            (docSnap) => {
+              if (docSnap.exists()) {
+                const profile = docSnap.data();
+                const userTier = (profile.tier || "free").toLowerCase();
+                const granted =
+                  userTier === "pro" ||
+                  userTier === "ultimate" ||
+                  userTier === "premium" ||
+                  !!profile.hasCloudNotes ||
+                  !!profile.isUnlimitedStorage;
+
+                setHasAccess(granted);
+                if (granted) {
+                  loadHistory(user.uid);
+                }
+              } else {
+                setHasAccess(false);
+              }
+              setIsVerifyingAccess(false);
+            },
+            (err) => {
+              console.error("User tier snapshot error in rag-notes:", err);
+              setIsVerifyingAccess(false);
+            }
+          );
+        } catch (e) {
+          console.error("Failed to fetch user access tier", e);
+          setIsVerifyingAccess(false);
+        }
+      } else {
+        setUserId(null);
+        setHasAccess(false);
+        setIsVerifyingAccess(false);
+        if (unsubscribeUser) unsubscribeUser();
+      }
+    });
+
+    return () => {
+      unsubscribeAuth();
+      if (unsubscribeUser) unsubscribeUser();
     };
-    initAuth();
   }, []);
 
   const loadHistory = async (uid: string) => {
@@ -53,6 +97,9 @@ export default function RAGNotesPage() {
   }, [messages]);
 
   const handleSeed = async () => {
+     if (!hasAccess) {
+        return alert("Vector Ingestion is locked for Free/Starter accounts. Please upgrade to UPSC Pro or Ultimate.");
+     }
      if (!ingestText.trim()) return alert("Provide contextual data to embed.");
      setIsSeeding(true);
      setSeedSuccess(false);
@@ -61,22 +108,28 @@ export default function RAGNotesPage() {
         const res = await fetch('/api/notes/seed', {
            method: 'POST',
            headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({ content: ingestText, source: "Manual User Input Natively" })
+           body: JSON.stringify({ content: ingestText, source: "Manual User Input Natively", userId })
         });
         
-        if (!res.ok) throw new Error("Vector Embedding Failed.");
+        if (!res.ok) {
+           const errData = await res.json().catch(() => ({}));
+           throw new Error(errData.error || "Vector Embedding Failed.");
+        }
         
         setIngestText("");
         setSeedSuccess(true);
         setTimeout(() => setSeedSuccess(false), 3000);
-     } catch (err) {
-        alert("Failed to seed vector DB.");
+     } catch (err: any) {
+        alert(err.message || "Failed to seed vector DB.");
      } finally {
         setIsSeeding(false);
      }
   };
 
   const handleGenerate = async () => {
+     if (!hasAccess) {
+        return alert("Query Database is locked for Free/Starter accounts. Please upgrade to UPSC Pro or Ultimate.");
+     }
      if (!query.trim()) return;
      if (!userId) return alert("Secure Authentication Required.");
 
@@ -262,133 +315,176 @@ export default function RAGNotesPage() {
             </div>
          </div>
 
-         {/* Generation Input Grid */}
-         <div className="w-full max-w-4xl bg-white p-2 rounded-2xl border border-slate-200 flex shadow-xl shadow-slate-200/50 mt-4 relative z-20">
-            <input 
-               type="text"
-               value={query}
-               onChange={(e) => setQuery(e.target.value)}
-               placeholder="Enter Complex Query (e.g., Analyze the evolution of Federalism in India)..."
-               className="flex-1 bg-transparent border-none outline-none px-6 text-lg font-medium text-slate-800 placeholder-slate-400 font-sans"
-               onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
-            />
-            <button 
-               onClick={handleGenerate}
-               disabled={isGenerating || !query.trim()}
-               className="px-8 py-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl font-bold transition-all flex items-center gap-2 font-sans"
-            >
-               {isGenerating ? <Loader2 className="w-5 h-5 animate-spin" /> : <><Sparkles className="w-5 h-5 text-indigo-400" /> Synthesize</>}
-            </button>
-         </div>
       </header>
 
-      <div className="max-w-4xl mx-auto font-sans mb-16">
-         {/* RAG Chat Matrix */}
-         {messages.length > 0 && (
-            <div className="bg-white border border-slate-200 rounded-3xl p-8 shadow-xl shadow-slate-200/40 relative">
-               <div className="space-y-8">
-                  {messages.map((m, idx) => (
-                     <motion.div 
-                        initial={{ opacity: 0, y: 10 }} 
-                        animate={{ opacity: 1, y: 0 }} 
-                        key={idx} 
-                        className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                     >
-                        <div className={`p-6 rounded-2xl max-w-[95%] leading-relaxed shadow-sm border ${m.role === 'user' ? 'bg-slate-900 border-slate-800 text-white rounded-tr-sm' : 'bg-slate-50 border-slate-200 text-slate-800 rounded-tl-sm w-full'}`}>
-                           <div className="flex items-center justify-between mb-4 border-b border-black/5 pb-4">
-                              {m.role === 'user' ? (
-                                 <div className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">User Sequence</div>
-                              ) : (
-                                 <div className="flex items-center gap-3">
-                                    <div className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-600 flex items-center gap-1 bg-indigo-100 px-3 py-1 rounded-md border border-indigo-200">
-                                       <Sparkles className="w-3 h-3"/> Multi-Source Output
-                                    </div>
-                                 </div>
-                              )}
+      {isVerifyingAccess ? (
+        <div className="max-w-4xl mx-auto p-16 border-2 border-slate-200 border-dashed rounded-3xl flex flex-col items-center justify-center min-h-[350px] mb-16 bg-white/40">
+           <Loader2 className="w-8 h-8 animate-spin text-indigo-600 mb-3" />
+           <p className="text-xs font-black tracking-widest text-slate-400 uppercase font-sans">
+              Verifying Subscription Access Tier...
+           </p>
+        </div>
+      ) : !hasAccess ? (
+        <motion.div 
+           initial={{ opacity: 0, y: 10 }}
+           animate={{ opacity: 1, y: 0 }}
+           className="max-w-4xl mx-auto p-12 md:p-16 border-2 border-slate-200 border-dashed rounded-3xl flex flex-col items-center justify-center transition-all bg-gradient-to-br from-slate-50 to-indigo-50/10 min-h-[400px] shadow-sm relative overflow-hidden text-center font-sans mb-16"
+        >
+           <div className="absolute top-0 w-full h-1 bg-gradient-to-r from-red-500 to-orange-400"></div>
+           <div className="p-5 bg-white rounded-full mb-6 shadow-sm border border-slate-200">
+              <UploadCloud className="w-10 h-10 text-slate-400" />
+           </div>
+           <h3 className="text-3xl font-black text-slate-800 mb-4 tracking-tight">Database Query Engine Locked</h3>
+           <p className="text-slate-500 font-medium text-base mb-8 max-w-md">
+              Free tier accounts do not receive Query Database access. Unlock the engine to synthesize study notes across your Vault documents, real-time Current Affairs, and AI knowledge.
+           </p>
+           
+           <div className="flex flex-col sm:flex-row items-center gap-3">
+              <Link 
+                 href="/pricing" 
+                 className="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm rounded-xl transition-all shadow-[0_0_20px_rgba(79,70,229,0.3)] flex items-center justify-center gap-2"
+              >
+                 <Sparkles className="w-4 h-4 text-indigo-200" />
+                 Unlock with UPSC Pro or Ultimate
+              </Link>
+              <Link 
+                 href="/pricing" 
+                 className="px-6 py-3.5 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm rounded-xl border border-slate-200 transition-all shadow-sm"
+              >
+                 View All Plans
+              </Link>
+           </div>
+        </motion.div>
+      ) : (
+        <>
+           {/* Generation Input Grid */}
+           <div className="w-full max-w-4xl mx-auto bg-white p-2 rounded-2xl border border-slate-200 flex shadow-xl shadow-slate-200/50 mb-12 relative z-20">
+              <input 
+                 type="text"
+                 value={query}
+                 onChange={(e) => setQuery(e.target.value)}
+                 placeholder="Enter Complex Query (e.g., Analyze the evolution of Federalism in India)..."
+                 className="flex-1 bg-transparent border-none outline-none px-6 text-lg font-medium text-slate-800 placeholder-slate-400 font-sans"
+                 onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
+              />
+              <button 
+                 onClick={handleGenerate}
+                 disabled={isGenerating || !query.trim()}
+                 className="px-8 py-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl font-bold transition-all flex items-center gap-2 font-sans"
+              >
+                 {isGenerating ? <Loader2 className="w-5 h-5 animate-spin" /> : <><Sparkles className="w-5 h-5 text-indigo-400" /> Synthesize</>}
+              </button>
+           </div>
 
-                              {m.role === 'assistant' && !isGenerating && (
-                                 <button onClick={() => openSaveNotesModal(m.content)} className="flex items-center gap-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 hover:text-slate-900 px-4 py-2 rounded-lg transition-colors shadow-sm">
-                                    <BookOpen className="w-4 h-4 text-emerald-500"/> Save to Notes Tracker
-                                 </button>
-                              )}
-                           </div>
-                           <div 
-                              className="whitespace-pre-wrap font-sans text-[15px] leading-relaxed text-slate-700"
-                              dangerouslySetInnerHTML={{ __html: m.role === 'assistant' ? formatRichText(m.content + '\n') : m.content }}
-                           />
-                        </div>
-                     </motion.div>
-                  ))}
-               </div>
-               
-               {isGenerating && (
-                  <div className="mt-8 flex justify-start">
-                     <div className="px-6 py-4 rounded-2xl bg-white border border-slate-200 text-slate-500 rounded-tl-sm w-full flex items-center justify-center gap-3 font-semibold shadow-sm animate-pulse">
-                        <Loader2 className="w-5 h-5 animate-spin text-indigo-600"/> Scanning Semantic Database (Vault / Current Affairs / Logic)...
-                     </div>
-                  </div>
-               )}
-               <div ref={chatEndRef} />
-            </div>
-         )}
-      </div>
+           {/* RAG Chat Matrix */}
+           {messages.length > 0 && (
+              <div className="max-w-4xl mx-auto font-sans mb-16">
+                 <div className="bg-white border border-slate-200 rounded-3xl p-8 shadow-xl shadow-slate-200/40 relative">
+                    <div className="space-y-8">
+                       {messages.map((m, idx) => (
+                          <motion.div 
+                             initial={{ opacity: 0, y: 10 }} 
+                             animate={{ opacity: 1, y: 0 }} 
+                             key={idx} 
+                             className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                          >
+                             <div className={`p-6 rounded-2xl max-w-[95%] leading-relaxed shadow-sm border ${m.role === 'user' ? 'bg-slate-900 border-slate-800 text-white rounded-tr-sm' : 'bg-slate-50 border-slate-200 text-slate-800 rounded-tl-sm w-full'}`}>
+                                <div className="flex items-center justify-between mb-4 border-b border-black/5 pb-4">
+                                   {m.role === 'user' ? (
+                                      <div className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">User Sequence</div>
+                                   ) : (
+                                      <div className="flex items-center gap-3">
+                                         <div className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-600 flex items-center gap-1 bg-indigo-100 px-3 py-1 rounded-md border border-indigo-200">
+                                            <Sparkles className="w-3 h-3"/> Multi-Source Output
+                                         </div>
+                                      </div>
+                                   )}
 
-      {/* Manual Vector Seeding Layer */}
-      <div className="max-w-4xl mx-auto mb-16">
-         <div className="bg-white border border-slate-200 rounded-3xl flex flex-col overflow-hidden shadow-sm font-sans hover:shadow-md transition-shadow">
-            <div className="p-6 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
-               <h2 className="font-bold flex items-center gap-2 text-slate-800">
-                  <UploadCloud className="w-5 h-5 text-indigo-500"/> Explicit Pre-Training Ingestion
-               </h2>
-               <span className="text-xs font-black uppercase tracking-widest text-emerald-600 bg-emerald-100 px-3 py-1 rounded-md border border-emerald-200">Vector Space Active</span>
-            </div>
-            <div className="p-6 flex flex-col gap-4">
-               <textarea
-                  value={ingestText}
-                  onChange={(e) => setIngestText(e.target.value)}
-                  placeholder="Paste raw unstructured text natively here to aggressively fuse it into the internal Vector Embeddings array globally..."
-                  className="w-full h-32 bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-800 placeholder:text-slate-400 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 resize-none font-sans text-sm"
-               />
-               <button 
-                  onClick={handleSeed}
-                  disabled={isSeeding || !ingestText.trim()}
-                  className="px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold flex items-center gap-2 self-end disabled:opacity-50 transition-colors"
-               >
-                  {isSeeding ? <Loader2 className="w-5 h-5 animate-spin"/> : <Key className="w-4 h-4 text-emerald-400"/>}
-                  {seedSuccess ? "Embed Success" : "Commit to Neural Vector"}
-               </button>
-            </div>
-         </div>
-      </div>
+                                   {m.role === 'assistant' && !isGenerating && (
+                                      <button onClick={() => openSaveNotesModal(m.content)} className="flex items-center gap-2 text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 hover:text-slate-900 px-4 py-2 rounded-lg transition-colors shadow-sm">
+                                         <BookOpen className="w-4 h-4 text-emerald-500"/> Save to Notes Tracker
+                                      </button>
+                                   )}
+                                </div>
+                                <div 
+                                   className="whitespace-pre-wrap font-sans text-[15px] leading-relaxed text-slate-700"
+                                   dangerouslySetInnerHTML={{ __html: m.role === 'assistant' ? formatRichText(m.content + '\n') : m.content }}
+                                />
+                             </div>
+                          </motion.div>
+                       ))}
+                    </div>
+                    
+                    {isGenerating && (
+                       <div className="mt-8 flex justify-start">
+                          <div className="px-6 py-4 rounded-2xl bg-white border border-slate-200 text-slate-500 rounded-tl-sm w-full flex items-center justify-center gap-3 font-semibold shadow-sm animate-pulse">
+                             <Loader2 className="w-5 h-5 animate-spin text-indigo-600"/> Scanning Semantic Database (Vault / Current Affairs / Logic)...
+                          </div>
+                       </div>
+                    )}
+                    <div ref={chatEndRef} />
+                 </div>
+              </div>
+           )}
 
-      {/* Persistence Cached History Grid */}
-      <section className="max-w-5xl mx-auto pt-16 border-t border-slate-200 relative z-20 font-sans pb-32">
-         <h3 className="text-2xl font-black mb-8 flex items-center gap-3 text-slate-800"><Clock className="w-6 h-6 text-slate-400" /> Recent Extractions (0 Credits)</h3>
-         {history.length === 0 ? (
-            <div className="text-center p-12 rounded-3xl bg-slate-50 border border-slate-100 text-slate-400 font-bold uppercase tracking-widest text-sm">No historical RAG arrays extracted.</div>
-         ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-               {history.map(hist => (
-                  <div key={hist.id} onClick={() => loadFromHistory(hist)} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-lg cursor-pointer transition-all hover:-translate-y-1 group flex flex-col justify-between min-h-[160px]">
-                     <div className="flex items-start gap-4 mb-4">
-                        <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-200 group-hover:bg-slate-900 group-hover:text-indigo-400 text-slate-400 transition-colors shrink-0 mt-1">
-                           <Database className="w-5 h-5" />
-                        </div>
-                        <div className="flex-1 overflow-hidden">
-                           <h4 className="font-bold text-slate-800 text-base line-clamp-3 leading-snug">{hist.query}</h4>
-                        </div>
-                     </div>
-                     <div className="flex items-center justify-between mt-4">
-                        <span className="text-[10px] font-black tracking-[0.2em] uppercase text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-md border border-emerald-100">
-                           {hist.createdAt ? new Date(hist.createdAt.seconds * 1000).toLocaleDateString() : 'Active'}
-                        </span>
-                        <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-slate-800 transition-colors" />
-                     </div>
-                  </div>
-               ))}
-            </div>
-         )}
-      </section>
+           {/* Manual Vector Seeding Layer */}
+           <div className="max-w-4xl mx-auto mb-16">
+              <div className="bg-white border border-slate-200 rounded-3xl flex flex-col overflow-hidden shadow-sm font-sans hover:shadow-md transition-shadow">
+                 <div className="p-6 border-b border-slate-100 bg-slate-50 flex items-center justify-between">
+                    <h2 className="font-bold flex items-center gap-2 text-slate-800">
+                       <UploadCloud className="w-5 h-5 text-indigo-500"/> Explicit Pre-Training Ingestion
+                    </h2>
+                    <span className="text-xs font-black uppercase tracking-widest text-emerald-600 bg-emerald-100 px-3 py-1 rounded-md border border-emerald-200">Vector Space Active</span>
+                 </div>
+                 <div className="p-6 flex flex-col gap-4">
+                    <textarea
+                       value={ingestText}
+                       onChange={(e) => setIngestText(e.target.value)}
+                       placeholder="Paste raw unstructured text natively here to aggressively fuse it into the internal Vector Embeddings array globally..."
+                       className="w-full h-32 bg-slate-50 border border-slate-200 rounded-xl p-4 text-slate-800 placeholder:text-slate-400 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 resize-none font-sans text-sm"
+                    />
+                    <button 
+                       onClick={handleSeed}
+                       disabled={isSeeding || !ingestText.trim()}
+                       className="px-6 py-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold flex items-center gap-2 self-end disabled:opacity-50 transition-colors"
+                    >
+                       {isSeeding ? <Loader2 className="w-5 h-5 animate-spin"/> : <Key className="w-4 h-4 text-emerald-400"/>}
+                       {seedSuccess ? "Embed Success" : "Commit to Neural Vector"}
+                    </button>
+                 </div>
+              </div>
+           </div>
+
+           {/* Persistence Cached History Grid */}
+           <section className="max-w-5xl mx-auto pt-16 border-t border-slate-200 relative z-20 font-sans pb-32">
+              <h3 className="text-2xl font-black mb-8 flex items-center gap-3 text-slate-800"><Clock className="w-6 h-6 text-slate-400" /> Recent Extractions (0 Credits)</h3>
+              {history.length === 0 ? (
+                 <div className="text-center p-12 rounded-3xl bg-slate-50 border border-slate-100 text-slate-400 font-bold uppercase tracking-widest text-sm">No historical RAG arrays extracted.</div>
+              ) : (
+                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {history.map(hist => (
+                       <div key={hist.id} onClick={() => loadFromHistory(hist)} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-sm hover:shadow-lg cursor-pointer transition-all hover:-translate-y-1 group flex flex-col justify-between min-h-[160px]">
+                          <div className="flex items-start gap-4 mb-4">
+                             <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center border border-slate-200 group-hover:bg-slate-900 group-hover:text-indigo-400 text-slate-400 transition-colors shrink-0 mt-1">
+                                <Database className="w-5 h-5" />
+                             </div>
+                             <div className="flex-1 overflow-hidden">
+                                <h4 className="font-bold text-slate-800 text-base line-clamp-3 leading-snug">{hist.query}</h4>
+                             </div>
+                          </div>
+                          <div className="flex items-center justify-between mt-4">
+                             <span className="text-[10px] font-black tracking-[0.2em] uppercase text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-md border border-emerald-100">
+                                {hist.createdAt ? new Date(hist.createdAt.seconds * 1000).toLocaleDateString() : 'Active'}
+                             </span>
+                             <ArrowRight className="w-4 h-4 text-slate-300 group-hover:text-slate-800 transition-colors" />
+                          </div>
+                       </div>
+                    ))}
+                 </div>
+              )}
+           </section>
+        </>
+      )}
 
       {/* Save to Notes Modal */}
       <AnimatePresence>
