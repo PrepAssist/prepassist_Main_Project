@@ -1,31 +1,92 @@
-import nodemailer, { Transporter } from "nodemailer";
+import nodemailer, { Transporter, SendMailOptions } from "nodemailer";
 
-// Lazy-create transporter to ensure environment variables are loaded at runtime
-let transporterInstance: Transporter | null = null;
+// Serverless-resilient SMTP transporter factory
+// In serverless / Cloud Run environments, pooled connections (pool: true) are severed across
+// container freeze/thaw cycles, leading to "Connection closed unexpectedly".
+// We use unpooled, fresh connections with automatic fallback (Port 465 SSL -> Port 587 STARTTLS).
+
+export function createTransporter(options?: { port?: number; secure?: boolean }) {
+  const host = process.env.SMTP_HOST || "smtp.hostinger.com";
+  const port = options?.port ?? parseInt(process.env.SMTP_PORT || "465", 10);
+  const secure = options?.secure ?? (process.env.SMTP_SECURE === "true" || port === 465);
+  const user = process.env.SMTP_USER || "support@prepassist.in";
+  const pass = process.env.SMTP_PASS || "";
+
+  if (!pass) {
+    console.warn("[SMTP WARNING] SMTP_PASS is not configured. Outgoing emails will fail.");
+  }
+
+  return nodemailer.createTransport({
+    pool: false, // Critical for Cloud Run / serverless to prevent stale socket reuse
+    host,
+    port,
+    secure,
+    auth: {
+      user,
+      pass,
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+    tls: {
+      rejectUnauthorized: process.env.SMTP_IGNORE_TLS === "true" ? false : true,
+      minVersion: "TLSv1.2",
+    },
+  });
+}
 
 function getTransporter() {
-  if (!transporterInstance) {
-    const host = process.env.SMTP_HOST || "smtp.hostinger.com";
-    const port = parseInt(process.env.SMTP_PORT || "465", 10);
-    const secure = process.env.SMTP_SECURE === "true" || port === 465;
-    const user = process.env.SMTP_USER || "support@prepassist.in";
-    const pass = process.env.SMTP_PASS || "";
+  return createTransporter();
+}
 
-    transporterInstance = nodemailer.createTransport({
-      host,
-      port,
-      secure, // true for 465, false for other ports
-      auth: {
-        user,
-        pass,
-      },
-      tls: {
-        // Do not fail on invalid certs
-        rejectUnauthorized: false,
-      },
+/**
+ * Resilient SMTP dispatch with automatic port fallback (465 SSL <-> 587 STARTTLS)
+ * to guard against transient Cloud Run network drops or Hostinger socket resets.
+ */
+export async function sendMailWithResilience(
+  mailOptions: SendMailOptions
+): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  const defaultPort = parseInt(process.env.SMTP_PORT || "465", 10);
+  const isDefault465 = defaultPort === 465;
+
+  // Primary attempt
+  try {
+    const primaryTransporter = createTransporter({
+      port: defaultPort,
+      secure: isDefault465,
     });
+    const info = await primaryTransporter.sendMail(mailOptions);
+    return { success: true, messageId: info.messageId };
+  } catch (primaryErr: any) {
+    console.warn(
+      `[SMTP Primary Port ${defaultPort} Notice]: ${primaryErr?.message || primaryErr}. Retrying via fallback...`
+    );
+
+    // Fallback attempt: alternate port (587 STARTTLS if 465 was primary, or 465 SSL if 587 was primary)
+    try {
+      const fallbackPort = isDefault465 ? 587 : 465;
+      const fallbackSecure = fallbackPort === 465;
+      const fallbackTransporter = createTransporter({
+        port: fallbackPort,
+        secure: fallbackSecure,
+      });
+
+      const info = await fallbackTransporter.sendMail(mailOptions);
+      console.log(
+        `[SMTP Fallback Succeeded on Port ${fallbackPort}] Message ID: ${info.messageId}`
+      );
+      return { success: true, messageId: info.messageId };
+    } catch (fallbackErr: any) {
+      console.error("[SMTP ERROR] Both primary and fallback dispatch failed:", {
+        primary: primaryErr?.message,
+        fallback: fallbackErr?.message,
+      });
+      return {
+        success: false,
+        error: fallbackErr?.message || primaryErr?.message || "Failed to dispatch email",
+      };
+    }
   }
-  return transporterInstance;
 }
 
 export interface ReceiptPayload {
@@ -563,7 +624,8 @@ export interface WelcomePayload {
  */
 export function generateWelcomeHtml(payload: WelcomePayload): string {
   const { to, userName } = payload;
-  const displayName = userName && userName.trim() ? userName.trim() : "Scholar";
+  const rawName = userName && userName.trim() ? userName.trim() : "Scholar";
+  const displayName = escapeHtml(rawName);
 
   return `
 <!DOCTYPE html>
@@ -972,12 +1034,13 @@ export async function sendWelcomeEmail(payload: WelcomePayload): Promise<{ succe
     const transporter = getTransporter();
     const fromAddress = process.env.SMTP_FROM || `"PrepAssist AI" <${process.env.SMTP_USER || "support@prepassist.in"}>`;
     const html = generateWelcomeHtml(payload);
-    const displayName = userName && userName.trim() ? userName.trim() : "Scholar";
+    const rawName = userName && userName.trim() ? userName.trim() : "Scholar";
+    const safeSubjectName = rawName.replace(/[\r\n]/g, " ");
 
     const info = await transporter.sendMail({
       from: fromAddress,
-      to,
-      subject: `Welcome to PrepAssist AI, ${displayName}! 🎉`,
+      to: to.trim().toLowerCase(),
+      subject: `Welcome to PrepAssist AI, ${safeSubjectName}! 🎉`,
       html,
     });
 
@@ -2220,6 +2283,148 @@ export async function sendSubscriptionExpiredEmail(payload: SubscriptionExpiredP
     return { success: true, messageId: info.messageId };
   } catch (error: any) {
     console.error("[SMTP ERROR] Failed to send subscription expired email:", error);
+    return { success: false, error: error?.message || "Unknown SMTP error" };
+  }
+}
+
+export interface OtpEmailPayload {
+  to: string;
+  otp: string;
+  userName?: string;
+  expiryMinutes?: number;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+/**
+ * Generates an executive, branded OTP verification email HTML.
+ */
+function generateOtpHtml(payload: OtpEmailPayload): string {
+  const { otp, userName, expiryMinutes = 10 } = payload;
+  const rawName = userName && userName.trim() ? userName.trim() : "Aspirant";
+  const name = escapeHtml(rawName);
+  const cleanOtp = escapeHtml(String(otp).trim());
+
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PrepAssist Verification Code</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #020617; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #ffffff;">
+
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #020617; padding: 40px 15px;">
+    <tr>
+      <td align="center">
+        
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 540px; background-color: #0a0f1c; border-radius: 24px; border: 1px solid rgba(255, 255, 255, 0.08); overflow: hidden; box-shadow: 0 20px 40px rgba(0,0,0,0.6);">
+          
+          <!-- Brand Header -->
+          <tr>
+            <td style="padding: 36px 36px 20px; text-align: center; border-bottom: 1px solid rgba(255, 255, 255, 0.05);">
+              <div style="display: inline-block; padding: 10px 20px; border-radius: 100px; background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.25); color: #818cf8; font-size: 11px; font-weight: 800; letter-spacing: 2px; text-transform: uppercase;">
+                PrepAssist Ecosystem Verification
+              </div>
+              <h1 style="margin: 20px 0 8px; font-size: 26px; font-weight: 900; letter-spacing: -0.5px; color: #ffffff;">
+                Verify Your Email
+              </h1>
+              <p style="margin: 0; font-size: 14px; color: #94a3b8; line-height: 1.5;">
+                Hello <strong style="color: #e2e8f0;">${name}</strong>, please use the secure code below to confirm your email address and activate your account.
+              </p>
+            </td>
+          </tr>
+
+          <!-- OTP Code Box -->
+          <tr>
+            <td style="padding: 32px 36px; text-align: center;">
+              <div style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(14, 165, 233, 0.08) 100%); border: 1.5px dashed rgba(99, 102, 241, 0.4); border-radius: 20px; padding: 28px 20px;">
+                <div style="font-size: 11px; font-weight: 800; letter-spacing: 2.5px; text-transform: uppercase; color: #818cf8; margin-bottom: 12px;">
+                  Your Single-Use Verification Code
+                </div>
+                <div style="font-family: 'Courier New', Courier, monospace; font-size: 42px; font-weight: 900; letter-spacing: 12px; color: #ffffff; text-shadow: 0 0 20px rgba(99, 102, 241, 0.5); padding-left: 12px;">
+                  ${cleanOtp}
+                </div>
+                <div style="margin-top: 14px; font-size: 12px; color: #64748b; font-weight: 600;">
+                  ⏱️ Valid for <span style="color: #cbd5e1; font-weight: 700;">${expiryMinutes} minutes</span> &bull; Do not share with anyone
+                </div>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Security Notice -->
+          <tr>
+            <td style="padding: 0 36px 32px;">
+              <div style="background: rgba(255, 255, 255, 0.02); border-radius: 14px; padding: 16px 20px; border: 1px solid rgba(255, 255, 255, 0.04); font-size: 12px; color: #94a3b8; line-height: 1.6;">
+                <strong style="color: #f1f5f9;">Security Note:</strong> PrepAssist will never call or message you asking for this code. If you did not request this verification, please disregard this email.
+              </div>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 24px 36px; background: rgba(0, 0, 0, 0.3); border-top: 1px solid rgba(255, 255, 255, 0.04); text-align: center;">
+              <p style="margin: 0; font-size: 11px; color: #64748b; font-weight: 500;">
+                &copy; ${new Date().getFullYear()} PrepAssist AI &bull; Engineered for UPSC Civil Services Excellence
+              </p>
+              <p style="margin: 6px 0 0; font-size: 11px; color: #475569;">
+                Need help? Contact <a href="mailto:support@prepassist.in" style="color: #818cf8; text-decoration: none;">support@prepassist.in</a>
+              </p>
+            </td>
+          </tr>
+
+        </table>
+
+      </td>
+    </tr>
+  </table>
+
+</body>
+</html>
+  `;
+}
+
+/**
+ * Sends a 6-digit OTP verification email via Hostinger SMTP.
+ */
+export async function sendOtpEmail(payload: OtpEmailPayload): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  try {
+    const { to, otp } = payload;
+    if (!to || !otp) {
+      return { success: false, error: "Missing recipient email or OTP code" };
+    }
+
+    const cleanOtp = String(otp).trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return { success: false, error: "Invalid OTP format. Must be a 6-digit numeric code." };
+    }
+
+    const fromAddress = process.env.SMTP_FROM || `"PrepAssist AI" <${process.env.SMTP_USER || "support@prepassist.in"}>`;
+    const html = generateOtpHtml({ ...payload, otp: cleanOtp });
+
+    const result = await sendMailWithResilience({
+      from: fromAddress,
+      to: to.trim().toLowerCase(),
+      subject: `Your PrepAssist Verification Code is ${cleanOtp}`,
+      html,
+    });
+
+    if (result.success) {
+      console.log(`[SMTP SUCCESS] Verification code email sent to ${to}, Message ID: ${result.messageId}`);
+    } else {
+      console.error(`[SMTP ERROR] Failed to send OTP email: ${result.error}`);
+    }
+    return result;
+  } catch (error: any) {
+    console.error("[SMTP ERROR] Failed to send OTP email:", error);
     return { success: false, error: error?.message || "Unknown SMTP error" };
   }
 }

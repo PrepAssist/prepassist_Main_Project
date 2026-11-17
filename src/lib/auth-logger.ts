@@ -5,25 +5,56 @@
 
 export interface AuthLogPayload {
   userId: string;
-  email: string;
+  email?: string | null;
+  phoneNumber?: string | null;
   fullName?: string | null;
   action: 'signup' | 'login' | 'logout';
-  method?: 'password' | 'google' | 'admin' | 'system';
+  method?: 'password' | 'google' | 'admin' | 'system' | 'phone' | 'otp' | 'email-otp';
   metadata?: Record<string, any>;
+}
+
+function sanitizeValue(v: any): any {
+  if (v instanceof Date) {
+    return v.toISOString();
+  }
+  if (Array.isArray(v)) {
+    return v.map((item) => sanitizeValue(item));
+  }
+  if (v && typeof v === "object" && Object.prototype.toString.call(v) === "[object Object]") {
+    const clean: Record<string, any> = {};
+    const sensitiveKeys = /password|secret|token|otp|code|pin|credential|auth/i;
+    for (const [k, val] of Object.entries(v)) {
+      if (sensitiveKeys.test(k)) {
+        clean[k] = "[REDACTED]";
+      } else {
+        clean[k] = sanitizeValue(val);
+      }
+    }
+    return clean;
+  }
+  return v;
+}
+
+function sanitizeMetadata(data?: Record<string, any>): Record<string, any> | undefined {
+  if (!data) return undefined;
+  return sanitizeValue(data);
 }
 
 export async function recordAuthLog(payload: AuthLogPayload): Promise<void> {
   try {
-    if (!payload.userId && !payload.email) {
-      console.warn("[AuthLogger] Skipping log: missing userId and email");
+    if (!payload.userId && !payload.email && !payload.phoneNumber) {
+      console.warn("[AuthLogger] Skipping log: missing userId, email, and phoneNumber");
       return;
     }
 
-    const body = JSON.stringify({
+    const sanitizedPayload = {
       ...payload,
+      metadata: sanitizeMetadata(payload.metadata),
       timestamp: new Date().toISOString(),
       userAgent: typeof navigator !== "undefined" ? navigator.userAgent : "unknown",
-    });
+    };
+
+    const body = JSON.stringify(sanitizedPayload);
 
     // Use sendBeacon if available during logout/page unload, otherwise fetch with keepalive
     if (payload.action === 'logout' && typeof navigator !== "undefined" && navigator.sendBeacon) {
@@ -32,6 +63,7 @@ export async function recordAuthLog(payload: AuthLogPayload): Promise<void> {
       return;
     }
 
+    // Non-blocking asynchronous dispatch
     fetch("/api/auth/log", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

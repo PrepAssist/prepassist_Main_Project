@@ -20,6 +20,17 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
 
   const publicRoutes = ["/", "/login", "/admin/login", "/pricing", "/privacy-policy", "/terms", "/support", "/delete-account", "/payment-success", "/payment-failed", "/services", "/services/explain-upsc-topics-with-ai", "/services/ncert-explanation-app-for-upsc", "/services/ai-explanation-for-ncert", "/services/upsc-topic-deep-explanation-ai", "/services/upsc-concept-explanation-app", "/services/ai-powered-upsc-study-platform", "/services/ai-mentor-for-civil-services", "/services/personalised-ai-tutor-upsc", "/services/ai-based-upsc-coaching-app", "/services/subject-wise-ai-mentor-upsc", "/services/ai-for-environment-upsc", "/services/ai-for-geography-upsc", "/services/ai-for-economy-upsc", "/services/ai-for-history-upsc-preparation", "/services/ai-for-polity-preparation-upsc", "/services/upsc-ai-assistant", "/services/ai-tutor-for-upsc", "/services/ai-upsc-study-tool", "/services/ai-for-upsc-preparation", "/services/upsc-ai-app", "/services/ai-upsc-preparation-platform", "/services/upsc-mains-answer-evaluation-ai", "/services/pdf-to-quiz-generator-upsc", "/services/upsc-notes-maker-ai", "/services/ai-upsc-test-series", "/services/upsc-ai-answer-writing-practice", "/services/upsc-current-affairs-ai-tool", "/services/prepassist-upsc-app", "/services/upsc-mains-answer-checker-online", "/services/ai-study-app-for-upsc-aspirants", "/services/best-ai-app-for-upsc-2025", "/services/best-ai-tool-for-upsc-preparation", "/services/upsc-preparation-app-with-ai", "/services/ai-vs-traditional-upsc-coaching", "/services/free-ai-tool-for-upsc-notes", "/services/upsc-ai-mock-test-platform", "/services/best-app-for-upsc-mains-writing-practice", "/services/upsc-study-app-with-current-affairs", "/services/ai-powered-upsc-coaching-alternative", "/services/upsc-app-with-pdf-quiz-maker", "/services/prepassist-vs-unacademy-ai"];
 
+  const isPublicRoute = (path: string) => {
+    return (
+      publicRoutes.includes(path) ||
+      path.startsWith("/services") ||
+      path.startsWith("/blog") ||
+      path.startsWith("/auth/action") ||
+      path.startsWith("/404") ||
+      path.startsWith("/not-found")
+    );
+  };
+
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
        setUser(u);
@@ -47,11 +58,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     if (!authResolved) return;
 
     const checkAccess = async () => {
-      const isPublic = publicRoutes.includes(normalizedPathname) || 
-                       normalizedPathname.startsWith("/services") ||
-                       normalizedPathname.startsWith("/blog") || 
-                       normalizedPathname.startsWith("/404") ||
-                       normalizedPathname.startsWith("/not-found");
+      const isPublic = isPublicRoute(normalizedPathname);
 
       if (isAdminRoute) {
         if (pathname === "/admin/login") {
@@ -81,7 +88,13 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
       } else {
         if (user) {
            const isAdmin = isAdminEmail(user.email);
-           if (!user.emailVerified && !isAdmin && !isPublic && !normalizedPathname.startsWith("/verify-email") && !normalizedPathname.startsWith("/auth/action")) {
+           const isPhoneAuthenticated = !!user.phoneNumber || user.providerData.some((p: any) => p.providerId === 'phone');
+           const hasEmail = !!user.email;
+           // If user has an email, it MUST be verified unless admin.
+           // Merely possessing a phone number does not bypass unverified email requirement.
+           const hasVerifiedIdentity = isAdmin || (hasEmail ? user.emailVerified : isPhoneAuthenticated);
+
+           if (!hasVerifiedIdentity && !isPublic && !normalizedPathname.startsWith("/verify-email") && !normalizedPathname.startsWith("/auth/action")) {
                router.push("/verify-email");
                setIsAuthenticated(false);
            } else {
@@ -99,12 +112,13 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     checkAccess();
   }, [pathname, user, authResolved, router]);
 
-  // Allow unauthenticated access to public routes
-  if (publicRoutes.includes(normalizedPathname) || normalizedPathname.startsWith("/blog")) {
+  // Allow unauthenticated access to public routes immediately without layout flash / CLS
+  if (isPublicRoute(normalizedPathname)) {
     return <>{children}</>;
   }
 
-  if (isAuthenticated === null) {
+  // Prevent DOM leak: when !isAuthenticated (null or false during redirects), render loading/redirecting spinner
+  if (!isAuthenticated) {
       return (
          <div className="min-h-screen bg-[#020617] flex flex-col justify-center items-center">
             <Loader2 className="w-12 h-12 text-indigo-500 animate-spin mb-4" />
