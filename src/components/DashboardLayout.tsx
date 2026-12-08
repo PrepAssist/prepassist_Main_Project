@@ -14,7 +14,6 @@ import { Engagespot } from "@engagespot/react-component";
 import SupportWidget from "./SupportWidget";
 import ReferralWidget from "./ReferralWidget";
 import CreditLedgerModal from "./CreditLedgerModal";
-import ProfileCompletionModal from "./ProfileCompletionModal";
 import { recordAuthLog } from "@/lib/auth-logger";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -34,7 +33,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    const [unreadNotesMap, setUnreadNotesMap] = useState<any[]>([]);
    const [notesTrackerBadge, setNotesTrackerBadge] = useState<number>(0);
    const [userData, setUserData] = useState<any>(null);
-   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
 
    useEffect(() => {
       if (!userId) return;
@@ -85,14 +83,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   if (data.tier) setUserTier(data.tier);
                   setSubjectViewedAt(data.subjectViewedAt || {});
                   setUserData(data);
-                  
-                  if (!data.fullName || !data.phoneNumber || data.phoneNumber.length < 10) {
-                     setIsProfileModalOpen(true);
-                  } else {
-                     setIsProfileModalOpen(false);
-                  }
-
-
 
                   // 1. Subscription Expiry Check (3-Day Expiry Notice)
                   if (data.tier && data.tier !== 'free' && data.subscriptionExpiresAt) {
@@ -507,16 +497,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             <SupportWidget />
             <CreditLedgerModal isOpen={isLedgerOpen} onClose={() => setIsLedgerOpen(false)} userId={userId} currentBalance={creditBalance} />
-         
-         {userId && (
-            <ProfileCompletionModal 
-               userId={userId} 
-               isOpen={isProfileModalOpen} 
-               onComplete={() => setIsProfileModalOpen(false)}
-               currentFullName={userData?.fullName}
-               email={userData?.email}
-            />
-         )}
       </main>
    </div>
 );

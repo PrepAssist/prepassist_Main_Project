@@ -7,12 +7,11 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 function getBackendUrl() {
-  // Prioritize EXTRACTOR_API_URL (which defaults to local 127.0.0.1:8000 in .env.local) for server-side proxy
-  let base = (process.env.EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_API_URL || "").trim();
-  if (!base) {
-    base = "https://prepassist-extractor-848376794933.asia-south1.run.app";
+  if (process.env.NODE_ENV === 'development') {
+    const localBase = (process.env.EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_EXTRACTOR_API_URL || process.env.NEXT_PUBLIC_API_URL || "").trim();
+    if (localBase) return localBase.replace(/\/+$/, "");
   }
-  return base.replace(/\/+$/, "");
+  return getExtractorApiUrl();
 }
 
 export async function GET(req: Request) {

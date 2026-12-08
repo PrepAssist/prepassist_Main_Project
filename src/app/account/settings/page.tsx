@@ -28,7 +28,7 @@ export default function AccountSettingsPage() {
             tier: data.tier || 'free',
          });
          setFullName(data.fullName || "");
-         setPhoneNumber(data.phoneNumber || "");
+         setPhoneNumber(data.phoneNumber || user.phoneNumber || "");
       }
       setLoading(false);
    };
@@ -42,8 +42,7 @@ export default function AccountSettingsPage() {
       setSaving(true);
       try {
          await updateDoc(doc(db, "users", profile.id), {
-            fullName: fullName.trim(),
-            phoneNumber: phoneNumber.trim()
+            fullName: fullName.trim()
          });
          
          const notificationEvent = new CustomEvent("dashboard_notifs_read");
@@ -126,11 +125,14 @@ export default function AccountSettingsPage() {
                               </div>
                            </div>
                            <div className="space-y-2">
-                              <label className="text-[10px] uppercase font-black tracking-widest text-white/30">Phone Number *</label>
-                              <div className="relative">
-                                 <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
-                                 <input type="tel" value={phoneNumber} onChange={(e)=>setPhoneNumber(e.target.value.replace(/\D/g, '').slice(0, 10))} maxLength={10} className="w-full bg-[#020617]/50 border border-white/5 pl-10 pr-4 py-3 rounded-xl text-white/90 text-sm focus:outline-none focus:border-indigo-500/50 transition-colors" placeholder="9999999999" />
+                              <label className="text-[10px] uppercase font-black tracking-widest text-white/30">Verified Phone Number</label>
+                              <div className="bg-[#020617]/50 border border-white/5 px-4 py-3 rounded-xl text-white/50 font-semibold flex items-center gap-3 cursor-not-allowed">
+                                 <Phone className="w-4 h-4 text-emerald-400 shrink-0" />
+                                 <span className="truncate">{phoneNumber || "Not linked"}</span>
                               </div>
+                              <p className="text-[10px] text-white/40 font-medium ml-1">
+                                 Verified &amp; permanently linked to your account for sign-in.
+                              </p>
                            </div>
                         </div>
 
@@ -142,7 +144,7 @@ export default function AccountSettingsPage() {
                            </div>
                         </div>
 
-                        <button onClick={handleSave} disabled={saving || !fullName.trim() || phoneNumber.length < 10} className="w-full mt-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
+                        <button onClick={handleSave} disabled={saving || !fullName.trim()} className="w-full mt-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed">
                            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Save className="w-4 h-4" /> Sync Coordinates</>}
                         </button>
                      </div>

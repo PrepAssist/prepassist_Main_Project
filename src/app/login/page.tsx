@@ -13,6 +13,8 @@ import {
   onAuthStateChanged,
   RecaptchaVerifier,
   signInWithPhoneNumber,
+  signInWithCustomToken,
+  linkWithPhoneNumber,
   PhoneAuthProvider,
   linkWithCredential,
   ConfirmationResult,
@@ -62,6 +64,73 @@ function formatPhoneE164(raw: string): string {
     return `+91${digits}`;
   }
   return `+${digits}`;
+}
+
+function normalizePhoneDigits(raw: string): string {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  } else if (digits.length === 12 && digits.startsWith("91")) {
+    digits = digits.slice(2);
+  }
+  return digits;
+}
+
+function isValidIndianMobile(raw: string): boolean {
+  return /^[6-9]\d{9}$/.test(normalizePhoneDigits(raw));
+}
+
+function toFriendlyAuthError(err: any, fallback = "Something went wrong. Please try again."): string {
+  if (!err) return fallback;
+  const code = String(err?.code || "");
+  const raw = typeof err === "string" ? err : err?.message ? String(err.message) : String(err);
+  const check = `${code} ${raw}`;
+  if (check.includes("auth/invalid-credential") || check.includes("auth/wrong-password") || check.includes("auth/user-not-found")) {
+    return "Invalid login credentials. Please verify your email and password.";
+  }
+  if (check.includes("auth/email-already-in-use")) {
+    return "An account with this email already exists. Please sign in instead.";
+  }
+  if (check.includes("auth/credential-already-in-use")) {
+    return "This email or mobile number is already associated with another account.";
+  }
+  if (check.includes("auth/provider-already-linked")) {
+    return "This mobile number is already verified for your account.";
+  }
+  if (check.includes("auth/too-many-requests")) {
+    return "Too many attempts. Please wait a few minutes and try again.";
+  }
+  if (check.includes("auth/quota-exceeded")) {
+    return "Daily SMS quota reached. Please try again later or contact support.";
+  }
+  if (check.includes("auth/network-request-failed")) {
+    return "Network unavailable. Please check your internet connection.";
+  }
+  if (check.includes("auth/invalid-verification-code") || check.includes("auth/missing-verification-code")) {
+    return "Incorrect 6-digit SMS verification code. Please check and try again.";
+  }
+  if (check.includes("auth/code-expired") || check.includes("auth/session-expired")) {
+    return "Verification code has expired. Please request a new code.";
+  }
+  if (check.includes("auth/invalid-phone-number")) {
+    return "Invalid mobile number format. Please check your number.";
+  }
+  if (check.includes("auth/user-disabled")) {
+    return "This account has been disabled. Please contact support.";
+  }
+  if (check.includes("auth/captcha-check-failed")) {
+    return "Security check failed. Please refresh and try again.";
+  }
+  if (check.includes("auth/invalid-app-credential") || check.includes("auth/app-not-authorized")) {
+    return `App verification failed on '${typeof window !== "undefined" ? window.location.hostname : "this domain"}'. Ensure this domain is authorized in Firebase Console.`;
+  }
+  if (check.includes("auth/operation-not-allowed")) {
+    return "Verification service is temporarily unavailable. Please try again later.";
+  }
+  if (/firebase:\s*error|auth\//i.test(raw)) {
+    return fallback;
+  }
+  return raw || fallback;
 }
 
 // Detect whether input identifier is mobile or email
@@ -120,6 +189,7 @@ export default function LoginPage() {
   const isLoggingInRef = useRef(false);
   const phoneVerifySeqRef = useRef(0);
   const regGenRef = useRef(0);
+  const authInFlightRef = useRef(false);
 
   const [emailCooldown, setEmailCooldown] = useState(0);
   const [phoneCooldown, setPhoneCooldown] = useState(0);
@@ -131,7 +201,41 @@ export default function LoginPage() {
   // Forgot password email
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState("");
 
+  // ==========================================
+  // GOOGLE ONBOARDING STATE (Details + SMS OTP)
+  // ==========================================
+  const [googleOnboardingUser, setGoogleOnboardingUser] = useState<any | null>(null);
+  const [googleName, setGoogleName] = useState("");
+  const [googleCity, setGoogleCity] = useState("");
+  const [googlePhone, setGooglePhone] = useState("");
+  const [googlePhoneStep, setGooglePhoneStep] = useState<"input" | "otp">("input");
+  const [googlePhoneOtp, setGooglePhoneOtp] = useState("");
+  const [googlePhoneConfirmResult, setGooglePhoneConfirmResult] = useState<ConfirmationResult | null>(null);
+  const [googlePhoneCooldown, setGooglePhoneCooldown] = useState(0);
+  const [googleSending, setGoogleSending] = useState(false);
+  const [googleVerifying, setGoogleVerifying] = useState(false);
+
   const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
+  const TRUSTED_DEVICE_STORAGE_KEY = "prepassist_trusted_device_token";
+
+  const issueTrustedDeviceToken = async (user: any) => {
+    if (!user || typeof window === "undefined") return;
+    try {
+      const idToken = await user.getIdToken(true);
+      const res = await fetch("/api/auth/trusted-device/issue", {
+        method: "POST",
+        headers: { "Authorization": `Bearer ${idToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data.deviceToken) {
+          localStorage.setItem(TRUSTED_DEVICE_STORAGE_KEY, data.deviceToken);
+        }
+      }
+    } catch (e) {
+      console.warn("[Trusted Device] Issue skipped:", e);
+    }
+  };
 
   // Countdown timer hooks
   useEffect(() => {
@@ -151,6 +255,12 @@ export default function LoginPage() {
     const t = setInterval(() => setPhoneCooldown((c) => Math.max(0, c - 1)), 1000);
     return () => clearInterval(t);
   }, [phoneCooldown]);
+
+  useEffect(() => {
+    if (googlePhoneCooldown <= 0) return;
+    const t = setInterval(() => setGooglePhoneCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [googlePhoneCooldown]);
 
   // Clean up reCAPTCHA verifier on unmount
   useEffect(() => {
@@ -173,8 +283,15 @@ export default function LoginPage() {
       if (user) {
         try {
           const profileDoc = await getDoc(doc(db, "users", user.uid));
-          if (profileDoc.exists()) {
+          const storedPhone = profileDoc.exists() ? String(profileDoc.data()?.phoneNumber || "").replace(/\D/g, "") : "";
+          const isGoogleUser = user.providerData?.some((p: any) => p.providerId === "google.com");
+
+          if (profileDoc.exists() && (!isGoogleUser || storedPhone.length >= 10)) {
             window.location.href = "/dashboard";
+          } else if (isGoogleUser) {
+            setGoogleOnboardingUser(user);
+            setGoogleName(user.displayName || user.email?.split("@")[0] || "");
+            setAuthChecked(true);
           } else {
             setAuthChecked(true);
           }
@@ -255,6 +372,33 @@ export default function LoginPage() {
   const handleSuccessfulLogin = async (user: any, method: "password" | "google" | "phone" = "password") => {
     const profileRef = doc(db, "users", user.uid);
     const profileSnap = await getDoc(profileRef);
+    const existingPhoneDigits = profileSnap.exists()
+      ? String(profileSnap.data()?.phoneNumber || "").replace(/\D/g, "")
+      : "";
+    const isGoogleMethod = method === "google" || user.providerData?.some((p: any) => p.providerId === "google.com");
+
+    // Require user details + SMS OTP verification for Google signups (or existing Google accounts missing a phone number)
+    if (isGoogleMethod && (!profileSnap.exists() || existingPhoneDigits.length < 10)) {
+      setGoogleOnboardingUser(user);
+      setGoogleName(
+        (profileSnap.exists() && profileSnap.data()?.fullName) ||
+          user.displayName ||
+          user.email?.split("@")[0] ||
+          ""
+      );
+      setGoogleCity((profileSnap.exists() && profileSnap.data()?.city) || "");
+      setGooglePhone("");
+      setGooglePhoneStep("input");
+      setGooglePhoneOtp("");
+      setGooglePhoneConfirmResult(null);
+      setMessage({
+        text: "Google email verified! Please enter your details and verify your mobile number via SMS OTP to continue.",
+        type: "success",
+      });
+      setLoading(false);
+      isLoggingInRef.current = false;
+      return;
+    }
 
     if (!profileSnap.exists()) {
       await setDoc(profileRef, {
@@ -278,6 +422,11 @@ export default function LoginPage() {
       });
     }
 
+    // Issue/refresh trusted device token on ALL returning logins (including Email/Password & Google) when user has a verified phone
+    if (user.phoneNumber || existingPhoneDigits.length === 10) {
+      await issueTrustedDeviceToken(user);
+    }
+
     await recordAuthLog({
       userId: user.uid,
       email: user.email || user.phoneNumber || "",
@@ -291,22 +440,201 @@ export default function LoginPage() {
   };
 
   // ==========================================
+  // GOOGLE ONBOARDING: PHONE OTP + PROFILE
+  // ==========================================
+  const handleGoogleSendPhoneOtp = async () => {
+    if (authInFlightRef.current) return;
+    setMessage({ text: "", type: "" });
+    if (!googleName.trim()) {
+      return setMessage({ text: "Please enter your Full Name.", type: "error" });
+    }
+    const cleanPhone = normalizePhoneDigits(googlePhone);
+    if (!isValidIndianMobile(cleanPhone)) {
+      return setMessage({ text: "Please enter a valid 10-digit mobile number (starting with 6–9).", type: "error" });
+    }
+    if (!auth.currentUser) {
+      return setMessage({ text: "Google session expired. Please sign in with Google again.", type: "error" });
+    }
+
+    authInFlightRef.current = true;
+    setGoogleSending(true);
+    try {
+      // 1. Check phone availability
+      const availRes = await fetch("/api/auth/check-availability", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: cleanPhone }),
+      });
+      const availData = await availRes.json();
+      if (!availRes.ok || !availData.available) {
+        return setMessage({
+          text: availData.error || "This mobile number is already associated with another account.",
+          type: "error",
+        });
+      }
+
+      // 2. Link phone number via Firebase SMS OTP
+      const formattedPhone = formatPhoneE164(cleanPhone);
+      const verifier = getRecaptchaVerifier("recaptcha-container", true);
+      const confirmResult = await linkWithPhoneNumber(auth.currentUser, formattedPhone, verifier);
+      setGooglePhoneConfirmResult(confirmResult);
+      setGooglePhoneStep("otp");
+      setGooglePhoneCooldown(60);
+      setMessage({ text: `SMS OTP sent to ${formattedPhone}. Please enter the 6-digit code.`, type: "success" });
+    } catch (err: any) {
+      console.error("[Google Onboarding SMS OTP Error]:", err);
+      setMessage({ text: toFriendlyAuthError(err, "Failed to send SMS OTP."), type: "error" });
+    } finally {
+      setGoogleSending(false);
+      authInFlightRef.current = false;
+    }
+  };
+
+  const handleGoogleVerifyAndComplete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authInFlightRef.current) return;
+    setMessage({ text: "", type: "" });
+    if (!googleName.trim()) {
+      return setMessage({ text: "Please enter your Full Name.", type: "error" });
+    }
+    if (!googlePhoneConfirmResult) {
+      return setMessage({ text: "Please request an SMS OTP first.", type: "error" });
+    }
+    if (googlePhoneOtp.trim().length !== 6) {
+      return setMessage({ text: "Please enter the 6-digit SMS OTP.", type: "error" });
+    }
+
+    authInFlightRef.current = true;
+    setGoogleVerifying(true);
+    try {
+      const cred = await googlePhoneConfirmResult.confirm(googlePhoneOtp.trim());
+      const user = cred.user || auth.currentUser;
+      if (!user) {
+        throw new Error("Verification session lost. Please try again.");
+      }
+
+      const idToken = await user.getIdToken(true);
+      const cleanPhone = normalizePhoneDigits(googlePhone);
+      const completeRes = await fetch("/api/auth/complete-signup", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          fullName: googleName.trim(),
+          email: user.email || googleOnboardingUser?.email || "",
+          phoneNumber: cleanPhone,
+          city: googleCity.trim(),
+        }),
+      });
+      const completeData = await completeRes.json();
+      if (!completeRes.ok || !completeData.success) {
+        throw new Error(completeData.error || "Failed to complete Google profile setup.");
+      }
+
+      await issueTrustedDeviceToken(user);
+
+      await recordAuthLog({
+        userId: user.uid,
+        email: user.email || "",
+        phoneNumber: user.phoneNumber || `+91${cleanPhone}`,
+        fullName: googleName.trim(),
+        action: "signup",
+        method: "google",
+      });
+      await recordAuthLog({
+        userId: user.uid,
+        email: user.email || "",
+        phoneNumber: user.phoneNumber || `+91${cleanPhone}`,
+        fullName: googleName.trim(),
+        action: "login",
+        method: "google",
+      });
+
+      setMessage({ text: "Mobile verified & profile saved! Redirecting to dashboard...", type: "success" });
+      setTimeout(() => {
+        window.location.href = "/dashboard";
+      }, 800);
+    } catch (err: any) {
+      console.error("[Google Verify & Complete Error]:", err);
+      setMessage({ text: toFriendlyAuthError(err, "Invalid SMS OTP code."), type: "error" });
+      setGoogleVerifying(false);
+    } finally {
+      authInFlightRef.current = false;
+    }
+  };
+
+  const handleCancelGoogleOnboarding = async () => {
+    setGoogleOnboardingUser(null);
+    setGooglePhoneStep("input");
+    setGooglePhoneOtp("");
+    setGooglePhoneConfirmResult(null);
+    setMessage({ text: "", type: "" });
+    if (auth.currentUser) {
+      try {
+        await signOut(auth);
+      } catch (e) {}
+    }
+  };
+
+  // ==========================================
   // LOGIN FLOW (AUTO-DETECT EMAIL vs MOBILE)
   // ==========================================
   const detectedType = detectIdentifierType(loginIdentifier);
 
   // Send SMS OTP for Login
   const handleLoginSendSmsOtp = async () => {
+    if (authInFlightRef.current) return;
     setMessage({ text: "", type: "" });
     const targetIdentifier = loginIdentifier.trim();
-    const stripped = targetIdentifier.replace(/\D/g, "");
-    if (stripped.length < 10) {
-      setMessage({ text: "Please enter a valid 10-digit mobile number.", type: "error" });
+    const cleanDigits = normalizePhoneDigits(targetIdentifier);
+    if (!isValidIndianMobile(cleanDigits)) {
+      setMessage({ text: "Please enter a valid 10-digit mobile number (starting with 6–9).", type: "error" });
       return;
     }
 
+    authInFlightRef.current = true;
     setLoading(true);
     try {
+      // Check Trusted Device Token first to skip SMS OTP on returning verified devices
+      const storedDeviceToken =
+        typeof window !== "undefined" ? localStorage.getItem(TRUSTED_DEVICE_STORAGE_KEY) : null;
+
+      if (storedDeviceToken) {
+        try {
+          const tdRes = await fetch("/api/auth/trusted-device/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              phoneNumber: targetIdentifier,
+              deviceToken: storedDeviceToken,
+            }),
+          });
+          const tdData = await tdRes.json();
+          if (tdRes.ok && tdData?.success && tdData.customToken) {
+            isVerifyingLoginRef.current = true;
+            isLoggingInRef.current = true;
+            const customCred = await signInWithCustomToken(auth, tdData.customToken);
+            if (loginIdentifier.trim() !== targetIdentifier) {
+              isVerifyingLoginRef.current = false;
+              isLoggingInRef.current = false;
+              return;
+            }
+            setMessage({ text: "Trusted device recognized! Signing in...", type: "success" });
+            await handleSuccessfulLogin(customCred.user, "phone");
+            isVerifyingLoginRef.current = false;
+            return;
+          } else if (tdData?.clearToken && typeof window !== "undefined") {
+            localStorage.removeItem(TRUSTED_DEVICE_STORAGE_KEY);
+          }
+        } catch (tdErr) {
+          console.warn("[Trusted Device] Fallback to SMS OTP:", tdErr);
+          isVerifyingLoginRef.current = false;
+          isLoggingInRef.current = false;
+        }
+      }
+
       const formattedPhone = formatPhoneE164(targetIdentifier);
       const verifier = getRecaptchaVerifier("recaptcha-container", true);
       const confirmationResult = await signInWithPhoneNumber(auth, formattedPhone, verifier);
@@ -329,25 +657,17 @@ export default function LoginPage() {
         }
       } catch (e) {}
 
-      let errText = err.message || "Failed to send SMS OTP.";
-      if (err.code === "auth/invalid-phone-number") {
-        errText = "Invalid mobile number format. Please check your number.";
-      } else if (err.code === "auth/too-many-requests") {
-        errText = "Too many OTP requests. Please wait a few moments before trying again.";
-      } else if (err.code === "auth/quota-exceeded") {
-        errText = "Daily SMS quota reached. Please try again later or contact support.";
-      } else if (err.code === "auth/operation-not-allowed") {
-        errText = "SMS verification temporarily unavailable for this region. Please contact support.";
-      }
-      setMessage({ text: errText, type: "error" });
+      setMessage({ text: toFriendlyAuthError(err, "Failed to send SMS OTP."), type: "error" });
     } finally {
       setLoading(false);
+      authInFlightRef.current = false;
     }
   };
 
   // Verify SMS OTP for Login
   const handleLoginVerifySmsOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (authInFlightRef.current) return;
     if (!loginPhoneConfirmResult) {
       setMessage({ text: "Please request a verification code first.", type: "error" });
       return;
@@ -357,6 +677,7 @@ export default function LoginPage() {
       return;
     }
 
+    authInFlightRef.current = true;
     setLoading(true);
     isVerifyingLoginRef.current = true;
     isLoggingInRef.current = true;
@@ -367,14 +688,11 @@ export default function LoginPage() {
       cred = await loginPhoneConfirmResult.confirm(loginPhoneOtp.trim());
     } catch (err: any) {
       console.error("[Login SMS OTP Verify Error]:", err);
-      let errText = "Incorrect verification code. Please check and try again.";
-      if (err.code === "auth/code-expired") {
-        errText = "Verification code has expired. Please request a new code.";
-      }
-      setMessage({ text: errText, type: "error" });
+      setMessage({ text: toFriendlyAuthError(err, "Incorrect verification code. Please check and try again."), type: "error" });
       setLoading(false);
       isVerifyingLoginRef.current = false;
       isLoggingInRef.current = false;
+      authInFlightRef.current = false;
       return;
     }
 
@@ -403,12 +721,14 @@ export default function LoginPage() {
       isLoggingInRef.current = false;
     } finally {
       isVerifyingLoginRef.current = false;
+      authInFlightRef.current = false;
     }
   };
 
   // Email & Password Login
   const handleLoginEmailPassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (authInFlightRef.current) return;
     setMessage({ text: "", type: "" });
 
     const cleanEmail = loginIdentifier.trim().toLowerCase();
@@ -423,6 +743,7 @@ export default function LoginPage() {
       return setMessage({ text: "Please enter your password.", type: "error" });
     }
 
+    authInFlightRef.current = true;
     setLoading(true);
     isLoggingInRef.current = true;
     try {
@@ -431,16 +752,10 @@ export default function LoginPage() {
     } catch (error: any) {
       isLoggingInRef.current = false;
       console.error("[Email Login Error]:", error);
-      let errorMessage = error.message;
-      if (
-        error.code === "auth/user-not-found" || 
-        error.code === "auth/wrong-password" || 
-        error.code === "auth/invalid-credential"
-      ) {
-        errorMessage = "Invalid login credentials. Please verify your email and password.";
-      }
-      setMessage({ text: errorMessage, type: "error" });
+      setMessage({ text: toFriendlyAuthError(error, "Invalid login credentials."), type: "error" });
       setLoading(false);
+    } finally {
+      authInFlightRef.current = false;
     }
   };
 
@@ -484,6 +799,7 @@ export default function LoginPage() {
   // Step 1 -> Step 2: Validate inputs and trigger both OTPs simultaneously
   const handleInitiateRegistration = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (authInFlightRef.current) return;
     setMessage({ text: "", type: "" });
 
     if (fullName.trim().length < 2) {
@@ -496,9 +812,9 @@ export default function LoginPage() {
       return setMessage({ text: "Please enter a valid email address.", type: "error" });
     }
 
-    const cleanPhone = regPhone.trim().replace(/\D/g, "");
-    if (cleanPhone.length !== 10) {
-      return setMessage({ text: "Please enter a valid 10-digit mobile number.", type: "error" });
+    const cleanPhone = normalizePhoneDigits(regPhone);
+    if (!isValidIndianMobile(cleanPhone)) {
+      return setMessage({ text: "Please enter a valid 10-digit mobile number (starting with 6–9).", type: "error" });
     }
 
     const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?~`])[\S]{8,}$/;
@@ -702,23 +1018,31 @@ export default function LoginPage() {
     setPhoneVerifying(true);
     setMessage({ text: "", type: "" });
     try {
-      await regPhoneConfirmResult.confirm(phoneOtp.trim());
+      const cred = await regPhoneConfirmResult.confirm(phoneOtp.trim());
       // Invalidate if a reset or tab change occurred while confirm was in-flight
       if (currentSeq !== phoneVerifySeqRef.current) {
         if (auth.currentUser) await signOut(auth);
         return;
       }
+
+      // Guard: If this phone number already belongs to an existing account, block signup and redirect to Sign In
+      const existingSnap = await getDoc(doc(db, "users", cred.user.uid)).catch(() => null);
+      const hasOtherProvider = cred.user.providerData?.some((p) => p.providerId !== "phone");
+      if (existingSnap?.exists() || Boolean(cred.user.email) || hasOtherProvider) {
+        await handleResetRegistrationState();
+        setIsLogin(true);
+        setMessage({
+          text: "An account is already connected with this mobile number. Please sign in instead.",
+          type: "error",
+        });
+        return;
+      }
+
       setIsPhoneVerified(true);
       setMessage({ text: "Mobile Number verified successfully! ✓", type: "success" });
     } catch (e: any) {
       console.error("[Phone Verify Error]:", e);
-      let errMsg = "Incorrect SMS verification code. Please check and try again.";
-      if (e.code === "auth/invalid-verification-code") {
-        errMsg = "Invalid 6-digit SMS code. Please verify the numbers.";
-      } else if (e.code === "auth/code-expired") {
-        errMsg = "SMS verification code has expired. Please request a new code.";
-      }
-      setMessage({ text: errMsg, type: "error" });
+      setMessage({ text: toFriendlyAuthError(e, "Incorrect SMS verification code. Please check and try again."), type: "error" });
     } finally {
       setPhoneVerifying(false);
     }
@@ -787,7 +1111,8 @@ export default function LoginPage() {
         throw new Error(errorText);
       }
 
-      // 3. Log signup event
+      // 3. Issue trusted device token & log signup event
+      await issueTrustedDeviceToken(user);
       await recordAuthLog({
         userId: user.uid,
         email: cleanEmail,
@@ -836,6 +1161,8 @@ export default function LoginPage() {
 
   // Google OAuth Login
   const handleGoogleLogin = async () => {
+    if (authInFlightRef.current) return;
+    authInFlightRef.current = true;
     setLoading(true);
     isLoggingInRef.current = true;
     setMessage({ text: "", type: "" });
@@ -856,8 +1183,6 @@ export default function LoginPage() {
           setLoading(false);
           isLoggingInRef.current = false;
           return;
-        } else if (popupError.code === "auth/unauthorized-domain") {
-          throw new Error(`Domain '${window.location.hostname}' is not authorized in Firebase Console.`);
         } else {
           throw popupError;
         }
@@ -865,8 +1190,10 @@ export default function LoginPage() {
     } catch (error: any) {
       isLoggingInRef.current = false;
       console.error("[Google Login Error]:", error);
-      setMessage({ text: error.message, type: "error" });
+      setMessage({ text: toFriendlyAuthError(error, "Google sign-in failed. Please try again."), type: "error" });
       setLoading(false);
+    } finally {
+      authInFlightRef.current = false;
     }
   };
 
@@ -1010,32 +1337,204 @@ export default function LoginPage() {
               <Image src="/1024x1024.png" unoptimized alt="PrepAssist Branding" width={80} height={80} className="object-contain" priority />
             </div>
             <h2 className="text-2xl font-black text-white mb-1 tracking-tight">
-              {isForgotPassword ? "Reset Password" : (isLogin ? "Welcome Back" : (regStep === "form" ? "Register Account" : "Verify Both OTPs"))}
+              {googleOnboardingUser
+                ? "Verify Mobile Number"
+                : isForgotPassword
+                  ? "Reset Password"
+                  : isLogin
+                    ? "Welcome Back"
+                    : regStep === "form"
+                      ? "Register Account"
+                      : "Verify Both OTPs"}
             </h2>
           </div>
 
           {/* Header Desktop */}
           <div className="hidden lg:block mb-6">
             <h2 className="text-3xl font-black text-white mb-2 tracking-tight">
-              {isForgotPassword 
-                ? "Reset Password" 
-                : (isLogin ? "Sign In" : (regStep === "form" ? "Register Account" : "Verify Both OTPs"))}
+              {googleOnboardingUser
+                ? "Complete Your Profile"
+                : isForgotPassword
+                  ? "Reset Password"
+                  : isLogin
+                    ? "Sign In"
+                    : regStep === "form"
+                      ? "Register Account"
+                      : "Verify Both OTPs"}
             </h2>
             <p className="text-white/40 text-xs font-medium">
-              {isForgotPassword 
-                ? "Enter your email to request a secure reset link." 
-                : (isLogin 
-                    ? "Enter your Mobile Number or Email below. The system automatically detects your identifier." 
-                    : (regStep === "form" 
-                        ? "Both SMS OTP & Email OTP verification are required to activate your account." 
-                        : "Verify codes sent to your mobile and email to complete account setup."))}
+              {googleOnboardingUser
+                ? "Google email verified. Enter your details and verify your mobile number via SMS OTP to continue."
+                : isForgotPassword
+                  ? "Enter your email to request a secure reset link."
+                  : isLogin
+                    ? "Enter your Mobile Number or Email below. The system automatically detects your identifier."
+                    : regStep === "form"
+                      ? "Both SMS OTP & Email OTP verification are required to activate your account."
+                      : "Verify codes sent to your mobile and email to complete account setup."}
             </p>
           </div>
 
           {/* ========================================================= */}
+          {/* 0. GOOGLE ONBOARDING VIEW: USER DETAILS + SMS OTP          */}
+          {/* ========================================================= */}
+          {googleOnboardingUser && (
+            <div className="space-y-4">
+              {/* Verified Google Email Badge */}
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Mail className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="text-xs font-medium text-white/80 truncate">{googleOnboardingUser.email}</span>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-emerald-400 bg-emerald-500/20 px-2 py-0.5 rounded-md shrink-0">
+                  <CheckCircle2 className="w-3 h-3" /> Google Verified
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-1.5 ml-1">
+                  Full Name *
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                    <User className="h-4 w-4 text-white/30" />
+                  </div>
+                  <input
+                    type="text"
+                    value={googleName}
+                    onChange={(e) => setGoogleName(e.target.value)}
+                    disabled={googlePhoneStep === "otp" || googleSending || googleVerifying}
+                    className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 disabled:opacity-50"
+                    placeholder="Shruti Sharma"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-1.5 ml-1">
+                  City / State (Optional)
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                    <MapPin className="h-4 w-4 text-white/30" />
+                  </div>
+                  <input
+                    type="text"
+                    value={googleCity}
+                    onChange={(e) => setGoogleCity(e.target.value)}
+                    disabled={googlePhoneStep === "otp" || googleSending || googleVerifying}
+                    className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 disabled:opacity-50"
+                    placeholder="New Delhi"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5 ml-1">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-white/50">
+                    10-Digit Mobile Number *
+                  </label>
+                  {googlePhoneStep === "otp" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGooglePhoneStep("input");
+                        setGooglePhoneOtp("");
+                        setMessage({ text: "", type: "" });
+                      }}
+                      className="text-[10px] font-bold text-indigo-400 hover:text-indigo-300"
+                    >
+                      Change Number
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                    <Phone className="h-4 w-4 text-emerald-400" />
+                  </div>
+                  <input
+                    type="tel"
+                    maxLength={10}
+                    value={googlePhone}
+                    onChange={(e) => setGooglePhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    disabled={googlePhoneStep === "otp" || googleSending || googleVerifying}
+                    className="w-full pl-10 pr-4 py-3 bg-black/40 border border-white/10 rounded-xl text-white text-sm placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 disabled:opacity-50"
+                    placeholder="9876543210"
+                    required
+                  />
+                </div>
+              </div>
+
+              {googlePhoneStep === "input" ? (
+                <button
+                  type="button"
+                  onClick={handleGoogleSendPhoneOtp}
+                  disabled={googleSending || !googleName.trim() || googlePhone.replace(/\D/g, "").length !== 10}
+                  className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-600 hover:to-sky-600 text-white rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 shadow-[0_0_20px_rgba(16,185,129,0.3)]"
+                >
+                  {googleSending ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Send Mobile SMS OTP <ArrowRight className="w-4 h-4" /></>}
+                </button>
+              ) : (
+                <form onSubmit={handleGoogleVerifyAndComplete} className="space-y-3">
+                  <div>
+                    <label className="block text-[10px] font-black uppercase tracking-widest text-emerald-400 mb-1.5 ml-1">
+                      6-Digit SMS Verification Code
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={googlePhoneOtp}
+                      onChange={(e) => setGooglePhoneOtp(e.target.value.replace(/\D/g, ""))}
+                      className="w-full px-4 py-3 bg-black/40 border border-emerald-500/30 rounded-xl text-white text-center font-mono text-lg tracking-[0.5em] focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
+                      placeholder="••••••"
+                      autoFocus
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={googleVerifying || googlePhoneOtp.length !== 6}
+                    className="w-full py-3.5 bg-gradient-to-r from-emerald-500 to-sky-500 hover:from-emerald-600 hover:to-sky-600 text-white rounded-xl font-black text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-40 shadow-[0_0_25px_rgba(16,185,129,0.4)]"
+                  >
+                    {googleVerifying ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Verify OTP & Complete Setup <ArrowRight className="w-4 h-4" /></>}
+                  </button>
+
+                  <div className="flex items-center justify-between text-[11px] text-white/40 pt-1">
+                    <span>Didn&apos;t receive SMS?</span>
+                    <button
+                      type="button"
+                      onClick={handleGoogleSendPhoneOtp}
+                      disabled={googlePhoneCooldown > 0 || googleSending}
+                      className="font-bold text-emerald-400 hover:text-emerald-300 disabled:opacity-40"
+                    >
+                      {googlePhoneCooldown > 0 ? `Resend in ${googlePhoneCooldown}s` : "Resend SMS"}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {message.text && (
+                <div className={`p-3.5 border rounded-xl text-xs font-medium ${message.type === "error" ? "bg-red-500/10 border-red-500/20 text-red-400" : "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"}`}>
+                  {message.text}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCancelGoogleOnboarding}
+                disabled={googleSending || googleVerifying}
+                className="w-full py-2 text-center text-xs font-bold text-white/40 hover:text-white transition-colors"
+              >
+                Cancel &amp; Use Another Account
+              </button>
+            </div>
+          )}
+
+          {/* ========================================================= */}
           {/* 1. FORGOT PASSWORD VIEW                                  */}
           {/* ========================================================= */}
-          {isForgotPassword && (
+          {!googleOnboardingUser && isForgotPassword && (
             <form onSubmit={handleForgotPassword} className="space-y-4">
               <div>
                 <label className="block text-[10px] font-black uppercase tracking-widest text-white/50 mb-2 ml-1">
@@ -1083,7 +1582,7 @@ export default function LoginPage() {
           {/* ========================================================= */}
           {/* 2. LOGIN VIEW: SINGLE INPUT BOX IDENTIFIER               */}
           {/* ========================================================= */}
-          {isLogin && !isForgotPassword && (
+          {!googleOnboardingUser && isLogin && !isForgotPassword && (
             <div className="space-y-4">
               {/* Single Input Box */}
               <div>
@@ -1091,16 +1590,6 @@ export default function LoginPage() {
                   <label className="text-[10px] font-black uppercase tracking-widest text-white/50">
                     Email or Mobile Number
                   </label>
-                  {detectedType === "phone" && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-bold text-emerald-400">
-                      <Smartphone className="w-3 h-3" /> Mobile Number Detected
-                    </span>
-                  )}
-                  {detectedType === "email" && loginIdentifier.trim().length > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-bold text-sky-400">
-                      <Mail className="w-3 h-3" /> Email Address Detected
-                    </span>
-                  )}
                 </div>
 
                 <div className="relative">
@@ -1267,7 +1756,7 @@ export default function LoginPage() {
           {/* ========================================================= */}
           {/* 3. REGISTRATION VIEW: DUAL OTP VERIFICATION (EMAIL + SMS) */}
           {/* ========================================================= */}
-          {!isLogin && !isForgotPassword && (
+          {!googleOnboardingUser && !isLogin && !isForgotPassword && (
             <div>
               {/* STAGE A: Input Form Details */}
               {regStep === "form" && (
@@ -1616,7 +2105,7 @@ export default function LoginPage() {
           {/* ========================================================= */}
           {/* 4. GOOGLE AUTHENTICATION & PORTAL SWITCHES                */}
           {/* ========================================================= */}
-          {!isForgotPassword && regStep === "form" && (
+          {!googleOnboardingUser && !isForgotPassword && regStep === "form" && (
             <>
               <div className="my-5 flex items-center gap-4">
                 <div className="h-px bg-white/10 flex-1"></div>
@@ -1635,27 +2124,29 @@ export default function LoginPage() {
             </>
           )}
 
-          <div className="mt-6 text-center border-t border-white/5 pt-5">
-            <p className="text-white/50 text-xs font-medium">
-              {isLogin ? "Don't have an active account yet?" : "Already mapped your identity?"}{" "}
-              <button 
-                onClick={() => { 
-                  setIsLogin(!isLogin); 
-                  handleResetRegistrationState();
-                }} 
-                disabled={phoneVerifying || emailVerifying || loading || phoneSending || emailSending}
-                className="text-indigo-400 font-bold hover:text-indigo-300 transition-colors uppercase tracking-wider ml-1 disabled:opacity-30 disabled:cursor-not-allowed"
-              >
-                {isLogin ? "Register Now" : "Sign In Instead"}
-              </button>
-            </p>
-            
-            <div className="mt-5">
-              <a href="/admin/login" className="text-[10px] text-white/30 hover:text-white/50 uppercase tracking-widest font-black transition-colors flex items-center justify-center gap-2">
-                <Lock className="w-3 h-3" /> Secure Administrative Gateway
-              </a>
+          {!googleOnboardingUser && (
+            <div className="mt-6 text-center border-t border-white/5 pt-5">
+              <p className="text-white/50 text-xs font-medium">
+                {isLogin ? "Don't have an active account yet?" : "Already mapped your identity?"}{" "}
+                <button 
+                  onClick={() => { 
+                    setIsLogin(!isLogin); 
+                    handleResetRegistrationState();
+                  }} 
+                  disabled={phoneVerifying || emailVerifying || loading || phoneSending || emailSending}
+                  className="text-indigo-400 font-bold hover:text-indigo-300 transition-colors uppercase tracking-wider ml-1 disabled:opacity-30 disabled:cursor-not-allowed"
+                >
+                  {isLogin ? "Register Now" : "Sign In Instead"}
+                </button>
+              </p>
+              
+              <div className="mt-5">
+                <a href="/admin/login" className="text-[10px] text-white/30 hover:text-white/50 uppercase tracking-widest font-black transition-colors flex items-center justify-center gap-2">
+                  <Lock className="w-3 h-3" /> Secure Administrative Gateway
+                </a>
+              </div>
             </div>
-          </div>
+          )}
         </motion.div>
       </div>
     </div>

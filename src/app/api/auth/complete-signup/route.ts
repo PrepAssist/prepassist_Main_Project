@@ -65,7 +65,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "User email not found in token or user record." }, { status: 400 });
     }
 
-    if (!emailVerificationToken || typeof emailVerificationToken !== "string") {
+    const isGoogleVerified =
+      userRecord?.emailVerified === true &&
+      Array.isArray(userRecord?.providerData) &&
+      userRecord.providerData.some((p: any) => p.providerId === "google.com");
+
+    if (!isGoogleVerified && (!emailVerificationToken || typeof emailVerificationToken !== "string")) {
       return NextResponse.json({ success: false, error: "Email verification proof is missing." }, { status: 400 });
     }
 
@@ -154,26 +159,28 @@ export async function POST(req: NextRequest) {
         // Reset flag on each transaction retry attempt
         isNewUserProfile = false;
 
-        // Read OTP challenge
-        const otpSnap = await transaction.get(otpDocRef);
-        if (!otpSnap.exists) {
-          throw new Error("No active email verification record found. Please verify your email OTP first.");
-        }
-        const otpData = otpSnap.data();
-        if (!otpData?.verified) {
-          throw new Error("Email OTP has not been verified.");
-        }
-        
-        // Strict non-falsy verification of verificationToken matching stored proof
-        const storedToken = otpData?.verificationToken;
-        if (!storedToken || typeof storedToken !== "string" || storedToken !== emailVerificationToken) {
-          throw new Error("Invalid or mismatched email verification token.");
-        }
+        if (!isGoogleVerified) {
+          // Read OTP challenge
+          const otpSnap = await transaction.get(otpDocRef);
+          if (!otpSnap.exists) {
+            throw new Error("No active email verification record found. Please verify your email OTP first.");
+          }
+          const otpData = otpSnap.data();
+          if (!otpData?.verified) {
+            throw new Error("Email OTP has not been verified.");
+          }
+          
+          // Strict non-falsy verification of verificationToken matching stored proof
+          const storedToken = otpData?.verificationToken;
+          if (!storedToken || typeof storedToken !== "string" || storedToken !== emailVerificationToken) {
+            throw new Error("Invalid or mismatched email verification token.");
+          }
 
-        // Enforce max 30-minute validity window on verified OTP proof
-        const verifiedAt = otpData?.verifiedAt || otpData?.createdAt || 0;
-        if (Date.now() - verifiedAt > 30 * 60 * 1000) {
-          throw new Error("Email verification token has expired. Please verify your email again.");
+          // Enforce max 30-minute validity window on verified OTP proof
+          const verifiedAt = otpData?.verifiedAt || otpData?.createdAt || 0;
+          if (Date.now() - verifiedAt > 30 * 60 * 1000) {
+            throw new Error("Email verification token has expired. Please verify your email again.");
+          }
         }
 
         // Check user profile
@@ -224,8 +231,18 @@ export async function POST(req: NextRequest) {
           committedAt: Date.now()
         });
 
+        // Sync phone_registry/{cleanPhone} for cross-platform availability fallback (matches mobile app)
+        const registryRef = adminDb.collection("phone_registry").doc(cleanPhone);
+        transaction.set(registryRef, {
+          uid: decoded.uid,
+          phone: verifiedPhone,
+          updatedAt: Date.now(),
+        }, { merge: true });
+
         // Atomically consume OTP challenge doc to prevent replay attacks
-        transaction.delete(otpDocRef);
+        if (!isGoogleVerified) {
+          transaction.delete(otpDocRef);
+        }
       });
     } catch (txError: any) {
       return NextResponse.json({

@@ -89,6 +89,7 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
         if (user) {
            const isAdmin = isAdminEmail(user.email);
            const isPhoneAuthenticated = !!user.phoneNumber || user.providerData.some((p: any) => p.providerId === 'phone');
+           const isGoogleProvider = user.providerData.some((p: any) => p.providerId === 'google.com');
            const hasEmail = !!user.email;
            // If user has an email, it MUST be verified unless admin.
            // Merely possessing a phone number does not bypass unverified email requirement.
@@ -97,6 +98,22 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
            if (!hasVerifiedIdentity && !isPublic && !normalizedPathname.startsWith("/verify-email") && !normalizedPathname.startsWith("/auth/action")) {
                router.push("/verify-email");
                setIsAuthenticated(false);
+           } else if (!isAdmin && !isPublic && isGoogleProvider && !user.phoneNumber) {
+               // Enforce mandatory phone number capture & verification for Google signups
+               try {
+                 const userDoc = await getDoc(doc(db, "users", user.uid));
+                 const storedPhone = userDoc.exists() ? String(userDoc.data()?.phoneNumber || "").replace(/\D/g, "") : "";
+                 if (!userDoc.exists() || storedPhone.length < 10) {
+                   router.push("/login");
+                   setIsAuthenticated(false);
+                   return;
+                 }
+               } catch (e) {
+                 router.push("/login");
+                 setIsAuthenticated(false);
+                 return;
+               }
+               setIsAuthenticated(true);
            } else {
                setIsAuthenticated(true);
            }
