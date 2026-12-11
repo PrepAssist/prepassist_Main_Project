@@ -22,12 +22,14 @@ export async function POST(req: NextRequest) {
       req.headers.get("x-forwarded-for")?.split(",").pop()?.trim() ||
       "untrusted_client_origin";
     const ipKey = "precheck_" + crypto.createHash("sha256").update(rawIp).digest("hex").slice(0, 24);
+    const emailKey = "precheck_email_" + crypto.createHash("sha256").update(cleanEmail).digest("hex").slice(0, 24);
     const ipRef = adminDb.collection("ip_rate_limits").doc(ipKey);
+    const emailRef = adminDb.collection("ip_rate_limits").doc(emailKey);
     const now = Date.now();
     let limited = false;
 
     await adminDb.runTransaction(async (tx: any) => {
-      const snap = await tx.get(ipRef);
+      const [snap, emailSnap] = await Promise.all([tx.get(ipRef), tx.get(emailRef)]);
       if (snap.exists && now - (snap.data()?.windowStart || 0) < 60000) {
         if ((snap.data()?.count || 0) >= 20) {
           limited = true;
@@ -36,6 +38,15 @@ export async function POST(req: NextRequest) {
         tx.update(ipRef, { count: (snap.data()?.count || 0) + 1 });
       } else {
         tx.set(ipRef, { windowStart: now, count: 1 });
+      }
+      if (emailSnap.exists && now - (emailSnap.data()?.windowStart || 0) < 60000) {
+        if ((emailSnap.data()?.count || 0) >= 5) {
+          limited = true;
+          return;
+        }
+        tx.update(emailRef, { count: (emailSnap.data()?.count || 0) + 1 });
+      } else {
+        tx.set(emailRef, { windowStart: now, count: 1 });
       }
     });
 

@@ -37,7 +37,9 @@ export async function POST(req: NextRequest) {
 
       const oldPhoneRaw = userSnap.exists ? (userSnap.data()?.phoneNumber || userSnap.data()?.phone || "") : "";
       const oldE164 = oldPhoneRaw ? normalizePhoneE164(String(oldPhoneRaw)) : "";
-      if (oldE164 && oldE164 !== newE164) {
+      if (oldE164 && oldE164 === newE164) {
+        // Same number already saved
+      } else if (oldE164 && oldE164 !== newE164) {
         tx.delete(adminDb.collection("phone_registry").doc(oldE164));
       }
 
