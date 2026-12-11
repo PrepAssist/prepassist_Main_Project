@@ -12,16 +12,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Unauthorized." }, { status: 401 });
     }
 
+    // (a) uid comes from the verified token
     const decoded = await adminAuth.verifyIdToken(idToken).catch(() => null);
     if (!decoded?.uid) {
       return NextResponse.json({ success: false, error: "Invalid session token." }, { status: 401 });
     }
+
+    const body = await req.json().catch(() => null);
+    // (d) call must explicitly come from the Sign-In flow, never Create account
+    const flow = typeof body?.flow === "string" ? body.flow : "";
 
     const tempUser = await adminAuth.getUser(decoded.uid);
     const e164 = normalizePhoneE164(tempUser.phoneNumber || decoded.phone_number || "");
     const tenDigits = e164.replace(/\D/g, "").slice(-10);
 
     let methodLabel = "Email, Google, or Apple";
+    let ownerFound = false;
+
     if (tenDigits.length === 10) {
       const formats = [e164, tenDigits, `91${tenDigits}`];
       const [e164Reg, tenReg, usersSnap] = await Promise.all([
@@ -30,14 +37,19 @@ export async function POST(req: NextRequest) {
         adminDb.collection("users").where("phoneNumber", "in", formats).limit(1).get(),
       ]);
 
-      let ownerUid: string | undefined =
+      const ownerUid: string | undefined =
         (e164Reg.exists ? e164Reg.data()?.uid : undefined) ||
-        (tenReg.exists ? tenReg.data()?.uid : undefined);
+        (tenReg.exists ? tenReg.data()?.uid : undefined) ||
+        (!usersSnap.empty ? usersSnap.docs[0].id : undefined);
 
       let ownerData: any = !usersSnap.empty ? usersSnap.docs[0].data() : null;
       if (!ownerData && ownerUid) {
         const ownerSnap = await adminDb.collection("users").doc(ownerUid).get();
         ownerData = ownerSnap.exists ? ownerSnap.data() : null;
+      }
+
+      if (ownerUid && ownerUid !== decoded.uid) {
+        ownerFound = true;
       }
 
       const prov = String(ownerData?.authProvider || ownerData?.provider || "").toLowerCase();
@@ -46,17 +58,17 @@ export async function POST(req: NextRequest) {
       else if (prov.includes("password") || prov.includes("email")) methodLabel = "Email";
     }
 
-    // Delete temporary Auth user ONLY if it has phone provider only and no users/{uid} doc
+    // (b) phone provider only and no users/{uid} doc, (c) another account owns the number, (d) flow === "signin"
     const isPhoneOnly =
       tempUser.providerData.length === 1 && tempUser.providerData[0].providerId === "phone";
     const tempDoc = await adminDb.collection("users").doc(decoded.uid).get();
     let deletedTempUser = false;
-    if (isPhoneOnly && !tempDoc.exists) {
+    if (flow === "signin" && ownerFound && isPhoneOnly && !tempDoc.exists) {
       await adminAuth.deleteUser(decoded.uid);
       deletedTempUser = true;
     }
 
-    return NextResponse.json({ success: true, methodLabel, deletedTempUser });
+    return NextResponse.json({ success: true, methodLabel, ownerFound, deletedTempUser });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err?.message || "Lookup failed." }, { status: 500 });
   }

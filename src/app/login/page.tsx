@@ -237,6 +237,15 @@ export default function LoginPage() {
     }
   };
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("source") === "mobile") {
+        window.location.href = "prepassist://";
+      }
+    }
+  }, []);
+
   // Countdown timer hooks
   useEffect(() => {
     if (loginCooldown <= 0) return;
