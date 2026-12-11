@@ -12,6 +12,15 @@ service cloud.firestore {
     match /server_auth_sync/{document=**} {
       allow read, write: if false;
     }
+    match /phone_registry/{document=**} {
+      allow read, write: if false;
+    }
+    match /trusted_devices/{document=**} {
+      allow read, write: if false;
+    }
+    match /email_registry/{document=**} {
+      allow read, write: if false;
+    }
 
     // Users collection: Each authenticated user can read and write their own document and subcollections
     match /users/{userId} {
@@ -28,6 +37,9 @@ service cloud.firestore {
       allow read, write: if collection != 'email_otps' && 
                             collection != 'ip_rate_limits' && 
                             collection != 'server_auth_sync' &&
+                            collection != 'phone_registry' &&
+                            collection != 'trusted_devices' &&
+                            collection != 'email_registry' &&
                             collection != 'users' &&
                             request.time < timestamp.date(2030, 4, 27);
     }

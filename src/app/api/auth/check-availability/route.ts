@@ -88,12 +88,21 @@ export async function POST(req: NextRequest) {
         let phoneExistsInDb = false;
         if (!phoneExistsInAuth) {
           try {
-            const formatsToCheck = [formattedPhone, rawDigits];
-            if (rawDigits.length === 10) {
-              formatsToCheck.push(`+91${rawDigits}`, `91${rawDigits}`);
+            const tenDigits = formattedPhone.replace(/\D/g, "").slice(-10);
+            const [e164Snap, tenSnap] = await Promise.all([
+              adminDb.collection("phone_registry").doc(formattedPhone).get(),
+              tenDigits ? adminDb.collection("phone_registry").doc(tenDigits).get() : Promise.resolve(null),
+            ]);
+            if (e164Snap.exists || tenSnap?.exists) {
+              phoneExistsInDb = true;
+            } else {
+              const formatsToCheck = [formattedPhone, rawDigits];
+              if (rawDigits.length === 10) {
+                formatsToCheck.push(`+91${rawDigits}`, `91${rawDigits}`);
+              }
+              const dbSnap = await adminDb.collection("users").where("phoneNumber", "in", formatsToCheck.slice(0, 10)).limit(1).get();
+              if (!dbSnap.empty) phoneExistsInDb = true;
             }
-            const dbSnap = await adminDb.collection("users").where("phoneNumber", "in", formatsToCheck.slice(0, 10)).limit(1).get();
-            if (!dbSnap.empty) phoneExistsInDb = true;
           } catch (dbErr) {
             console.warn("[Check Availability] Phone DB lookup warning:", dbErr);
           }
@@ -116,8 +125,8 @@ export async function POST(req: NextRequest) {
   } catch (error: any) {
     console.error("[Check Availability Error]:", error);
     return NextResponse.json({
-      available: true,
-      error: error?.message
-    });
+      available: false,
+      error: error?.message || "Unable to verify availability."
+    }, { status: 500 });
   }
 }
