@@ -51,3 +51,4 @@ gcp-key.json
 firebase-debug.log
 
 *.code-workspace
+uploads/samples/

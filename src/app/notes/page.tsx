@@ -5,11 +5,12 @@ import { motion, AnimatePresence } from "framer-motion";
 import { 
   Search, BookOpen, 
   ArrowLeft, FileText, ChevronRight, 
-  RefreshCw, X, Maximize2, Minimize2, Share2, BookMarked,
+  RefreshCw, X, Maximize2, Minimize2, BookMarked,
   Check, Hash, Layers, Filter, ChevronDown,
   Download, Loader2
 } from "lucide-react";
 import PrepAssistPdfTemplateSheet, { downloadNoteAsPdf } from "@/components/notes/PrepAssistPdfTemplateSheet";
+import PdfViewer from "@/components/notes/PdfViewer";
 import { 
   AdminNoteItem, NOTE_SUBJECTS, fetchNotes, 
   incrementNoteView, formatBytes, calculateReadTime,
@@ -70,7 +71,18 @@ export default function StudentNotesPage() {
     if (!activeNote || isDownloading) return;
     setIsDownloading(true);
     try {
-      await downloadNoteAsPdf(activeNote);
+      if ((activeNote.contentType === "pdf" || activeNote.pdfUrl) && activeNote.pdfUrl) {
+        const res = await fetch(activeNote.pdfUrl);
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = activeNote.fileName || `${activeNote.title}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+      } else {
+        await downloadNoteAsPdf(activeNote);
+      }
     } catch (err) {
       console.error("Direct PDF download failed:", err);
     } finally {
@@ -79,12 +91,14 @@ export default function StudentNotesPage() {
   };
 
   const filteredNotes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return notes.filter((n) => {
       const matchesSearch = 
-        !searchQuery ||
-        n.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        n.subject.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (n.description || '').toLowerCase().includes(searchQuery.toLowerCase());
+        !q ||
+        n.title.toLowerCase().includes(q) ||
+        n.subject.toLowerCase().includes(q) ||
+        (n.description || '').toLowerCase().includes(q) ||
+        (n.keywords || []).some((k) => k.toLowerCase().includes(q));
 
       const matchesSubject = 
         selectedSubject === "All Subjects" || n.subject === selectedSubject;
@@ -111,7 +125,7 @@ export default function StudentNotesPage() {
   };
 
   return (
-    <div className="-mx-4 md:-mx-8 -mt-6 -mb-40 md:-mb-20 px-4 md:px-8 py-8 min-h-screen bg-[#faf7f0] text-slate-900">
+    <div className={`-mx-4 md:-mx-8 -mt-6 -mb-40 md:-mb-20 px-4 md:px-8 ${activeNote ? "pt-2 pb-6" : "py-8"} min-h-screen bg-[#faf7f0] text-slate-900`}>
       <div className="max-w-[1520px] mx-auto font-sans pb-16">
         
         {/* ========================================================================= */}
@@ -124,63 +138,29 @@ export default function StudentNotesPage() {
               initial={{ opacity: 0, y: 15 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -15 }}
-              className={`space-y-6 ${isFullscreen ? 'fixed inset-0 z-[150] bg-[#faf7f0] p-4 md:p-8 overflow-y-auto' : ''}`}
+              className={`space-y-3 ${isFullscreen ? 'fixed inset-0 z-[150] bg-[#faf7f0] p-3 md:p-5 overflow-y-auto' : ''}`}
             >
               <div ref={articleTopRef} />
 
-              {/* Sticky Top Action Bar */}
-              <div className="no-print print:hidden sticky top-4 z-40 bg-white/95 backdrop-blur-xl rounded-[6px] p-4 border border-[#e5dcce] shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
+              {/* Sticky Top Action Bar (Legacy HTML notes only) */}
+              {!(activeNote.contentType === "pdf" || Boolean(activeNote.pdfUrl)) && (
+              <div className="no-print print:hidden sticky top-2 z-40 bg-white/95 backdrop-blur-xl rounded-[6px] px-3 py-2 border border-[#e5dcce] shadow-sm flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     onClick={handleCloseViewer}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-[6px] bg-[#faf7f2] hover:bg-white border border-[#e5dcce] text-xs font-bold text-slate-800 hover:text-amber-700 transition group"
+                    title="Back to Notes Catalogue"
+                    className="p-2 rounded-[6px] bg-[#faf7f2] hover:bg-white border border-[#e5dcce] text-amber-600 hover:text-amber-700 transition"
                   >
-                    <ArrowLeft className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform text-amber-600" />
-                    Back to Notes Catalogue
+                    <ArrowLeft className="w-4 h-4" />
                   </button>
 
-                  <div className="h-6 w-px bg-[#e5dcce] hidden sm:block" />
-
-                  <div className="hidden sm:flex items-center gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-amber-700">
-                      {activeNote.subject}
-                    </span>
-                  </div>
+                  <span className="text-[11px] font-black uppercase tracking-wider text-amber-700 truncate">
+                    {activeNote.subject}
+                  </span>
                 </div>
 
-                {/* Reader Tools Bar */}
-                <div className="flex items-center gap-2 flex-wrap">
-
-                  {/* Direct Download Official PDF */}
-                  <button
-                    onClick={handleDownload}
-                    disabled={isDownloading}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 disabled:opacity-75 text-slate-950 font-black text-xs transition shadow-md shadow-amber-500/20 cursor-pointer"
-                    title="Download official PrepAssist PDF document"
-                  >
-                    {isDownloading ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Generating PDF...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Download className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Download PDF</span>
-                      </>
-                    )}
-                  </button>
-
-                  {/* Copy Link */}
-                  <button
-                    onClick={handleCopyLink}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[6px] bg-[#faf7f2] hover:bg-white border border-[#e5dcce] text-xs font-bold text-slate-700 transition"
-                    title="Share note link"
-                  >
-                    {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-                    <span className="hidden sm:inline">{copiedLink ? "Copied!" : "Share"}</span>
-                  </button>
-
+                {/* Reader Tools Bar (Icons Only) */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   {/* Fullscreen Toggle */}
                   <button
                     onClick={() => setIsFullscreen(!isFullscreen)}
@@ -191,20 +171,34 @@ export default function StudentNotesPage() {
                   </button>
                 </div>
               </div>
+              )}
 
               {/* Main Article Container Layout */}
+              {(activeNote.contentType === "pdf" || Boolean(activeNote.pdfUrl)) && activeNote.pdfUrl ? (
+                <div className="w-full">
+                  <PdfViewer
+                    pdfUrl={activeNote.pdfUrl}
+                    fileName={activeNote.fileName}
+                    title={activeNote.title}
+                    pageCount={activeNote.pageCount}
+                    showDownload={false}
+                    showFullscreen={true}
+                    onBack={handleCloseViewer}
+                  />
+                </div>
+              ) : (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
                 
-                {/* LEFT/CENTER COLUMN: OFFICIAL PREPASSIST PDF TEMPLATE ARTICLE BODY */}
+                {/* LEFT/CENTER COLUMN: LEGACY TEMPLATE */}
                 <div className="lg:col-span-8 xl:col-span-9 space-y-8 flex justify-center w-full">
-                  <PrepAssistPdfTemplateSheet
-                    note={activeNote}
-                    fontSize={fontSize}
-                    isHelpful={isHelpful}
-                    onHelpfulToggle={setIsHelpful}
-                    onScrollToTop={() => articleTopRef.current?.scrollIntoView({ behavior: "smooth" })}
-                    showToolbar={false}
-                  />
+                    <PrepAssistPdfTemplateSheet
+                      note={activeNote}
+                      fontSize={fontSize}
+                      isHelpful={isHelpful}
+                      onHelpfulToggle={setIsHelpful}
+                      onScrollToTop={() => articleTopRef.current?.scrollIntoView({ behavior: "smooth" })}
+                      showToolbar={false}
+                    />
                 </div>
 
                 {/* RIGHT COLUMN: STICKY SIDEBAR */}
@@ -302,6 +296,7 @@ export default function StudentNotesPage() {
 
                 </div>
               </div>
+              )}
             </motion.div>
           ) : (
 
@@ -438,17 +433,42 @@ export default function StudentNotesPage() {
 
                         {/* Card Footer */}
                         <div className="px-6 pb-6 pt-2 bg-white flex items-center justify-end">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenNote(note);
-                            }}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs transition shadow-md shadow-amber-500/20 group/btn cursor-pointer"
-                          >
-                            <span>Read Study Note</span>
-                            <ChevronRight className="w-3.5 h-3.5 group-hover/btn:translate-x-0.5 transition-transform" />
-                          </button>
+                          <div className="flex items-center gap-2">
+                            {note.pdfUrl && (
+                              <button
+                                type="button"
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  try {
+                                    const res = await fetch(note.pdfUrl);
+                                    const blob = await res.blob();
+                                    const url = URL.createObjectURL(blob);
+                                    const a = document.createElement("a");
+                                    a.href = url;
+                                    a.download = note.fileName || `${note.title}.pdf`;
+                                    a.click();
+                                    URL.revokeObjectURL(url);
+                                  } catch {
+                                    window.open(note.pdfUrl, "_blank", "noopener,noreferrer");
+                                  }
+                                }}
+                                className="p-2 rounded-[6px] bg-[#faf7f2] hover:bg-white border border-[#e5dcce] text-slate-700 hover:text-amber-700 transition cursor-pointer"
+                                title="Download PDF"
+                              >
+                                <Download className="w-4 h-4" />
+                              </button>
+                            )}
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenNote(note);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-[6px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs transition shadow-md shadow-amber-500/20 group/btn cursor-pointer"
+                            >
+                              <span>Read Study Note</span>
+                              <ChevronRight className="w-3.5 h-3.5 group-hover/btn:translate-x-0.5 transition-transform" />
+                            </button>
+                          </div>
                         </div>
                       </motion.div>
                     );

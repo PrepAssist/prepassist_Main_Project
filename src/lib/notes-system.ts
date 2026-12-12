@@ -19,6 +19,10 @@ export interface AdminNoteItem {
   badge?: string;
   description?: string;
   content?: string; // Rich blog markdown content
+  contentType?: "pdf" | "html";
+  pageCount?: number;
+  thumbnailUrl?: string;
+  keywords?: string[];
   readTimeMinutes?: number;
   keyTakeaways?: string[];
   tableOfContents?: TocItem[];
@@ -254,6 +258,18 @@ export async function saveAdminNote(note: Omit<AdminNoteItem, 'id'>, customId?: 
 
   if (note.storagePath) {
     cleanData.storagePath = note.storagePath;
+  }
+  if (note.contentType) {
+    cleanData.contentType = note.contentType;
+  }
+  if (typeof note.pageCount === "number") {
+    cleanData.pageCount = note.pageCount;
+  }
+  if (note.thumbnailUrl) {
+    cleanData.thumbnailUrl = note.thumbnailUrl;
+  }
+  if (Array.isArray(note.keywords)) {
+    cleanData.keywords = note.keywords;
   }
 
   await setDoc(noteRef, cleanData);
