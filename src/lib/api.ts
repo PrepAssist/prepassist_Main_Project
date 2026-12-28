@@ -1,3 +1,4 @@
+import { friendlyAiHttpError } from "@/lib/ai/friendly-error";
 import { getAuth } from "firebase/auth";
 import { app } from "./firebase";
 
@@ -81,7 +82,7 @@ export async function evaluateMainsAPI(payload: {
 
     if (!response.ok) {
         const error = await response.json();
-        throw new Error(error.detail || error.error || "Evaluation failed");
+        throw new Error(friendlyAiHttpError(response.status, error.detail || error.error, "Evaluation failed"));
     }
 
     return response.json();

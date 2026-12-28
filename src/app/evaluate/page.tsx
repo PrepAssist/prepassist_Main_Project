@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { friendlyAiHttpError } from "@/lib/ai/friendly-error";
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { UploadCloud, CheckCircle2, FileText, AlertCircle, Loader2, ArrowUpCircle, PenTool, Lightbulb, Flame, Award, BookOpen, Clock, RotateCcw, Image as ImageIcon, Check, XCircle, Sparkles, Target, Zap } from "lucide-react";
@@ -170,7 +171,7 @@ function MainsEvaluationContent() {
       const data = await response.json();
 
       if (!response.ok || data.error) {
-         throw new Error(data.error || "Failed to process evaluation. Please try again.");
+         throw new Error(friendlyAiHttpError(response.status, data.error || data.detail, "Failed to process evaluation. Please try again."));
       }
 
       setResult(data);

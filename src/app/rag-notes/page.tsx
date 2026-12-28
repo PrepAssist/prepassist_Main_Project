@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { friendlyAiHttpError } from "@/lib/ai/friendly-error";
 import { useState, useRef, useEffect } from "react";
 import { Send, UploadCloud, Database, Sparkles, Loader2, Key, Clock, ArrowRight, BookOpen, Plus, Network, XCircle, Lock } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -158,7 +159,7 @@ export default function RAGNotesPage() {
         });
         
         const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        if (!res.ok) throw new Error(friendlyAiHttpError(res.status, data.error || data.detail, "Generation failed."));
 
         const answer = data.resultText || data.markdownContext || "Generation failed";
         setMessages(prev => [...prev, { role: 'assistant', content: answer }]);

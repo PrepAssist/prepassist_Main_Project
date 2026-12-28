@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { friendlyAiHttpError } from "@/lib/ai/friendly-error";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { motion, AnimatePresence } from "framer-motion";
@@ -418,7 +419,7 @@ export default function AIMentorPage() {
                setMessages(messages);
                setInput(payloadText);
             } else {
-               const errorMsg = data.details ? `${data.error} Details: ${data.details}` : (data.error || "Network matrix failure.");
+               const errorMsg = friendlyAiHttpError(res.status, data.details || data.error, "Network matrix failure.");
                throw new Error(errorMsg);
             }
          } else {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { friendlyAiHttpError } from "@/lib/ai/friendly-error";
 import { motion, AnimatePresence } from "framer-motion";
 import { CheckCircle2, XCircle, ChevronRight, Loader2, Target, Activity, Zap, Sparkles } from "lucide-react";
 import { saveQuizResult } from "@/lib/quiz";
@@ -208,7 +209,7 @@ export default function AIPrelimsEngine() {
          signal: controller.signal
        });
        
-       if (!res.ok) throw new Error(await res.text());
+       if (!res.ok) throw new Error(friendlyAiHttpError(res.status, await res.text(), "AI quiz generation failed."));
        
        const { results } = await res.json();
        if (!results || results.length === 0) throw new Error("AI failed to generate questions. Please try a different topic.");

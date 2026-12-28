@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { friendlyAiHttpError } from "@/lib/ai/friendly-error";
 import { useState, useEffect } from "react";
 import { Network, Sparkles, Loader2, Save, Download, Clock, ArrowRight, BookOpen, XCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -106,7 +107,10 @@ export default function MindmapsPage() {
            body: JSON.stringify({ topic })
         });
 
-        if (!res.ok) throw new Error("Synthesis Failed.");
+        if (!res.ok) {
+           const errData = await res.json().catch(() => ({}));
+           throw new Error(friendlyAiHttpError(res.status, errData.error || errData.detail, "Synthesis Failed."));
+        }
         
         const data = await res.json();
         setActiveMap(data.mapData);
@@ -119,7 +123,7 @@ export default function MindmapsPage() {
         setHistory(prev => [{ id: mapDocId, userId, topic, mapData: data.mapData }, ...prev]);
         setTopic("");
      } catch (err) {
-        alert("Exception triggered natively during LLM structural recursion.");
+        alert(err instanceof Error ? err.message : "Exception triggered natively during LLM structural recursion.");
      } finally {
         setIsGenerating(false);
      }
