@@ -59,7 +59,7 @@ function FeedRightRail({
 }: FeedRightRailProps) {
   const [brokenLogos, setBrokenLogos] = useState<Set<string>>(() => new Set());
   return (
-    <aside className="hidden min-[1400px]:flex flex-col gap-4 sticky top-4 min-w-0 w-full">
+    <aside className="hidden xl:flex flex-col gap-4 sticky top-0 self-start pt-5 pb-6 min-w-0 w-full">
       {/* Search Pill */}
       <div className="relative">
         <Search className="w-4 h-4 text-[#777777] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -86,7 +86,7 @@ function FeedRightRail({
       <button
         type="button"
         onClick={onOpenReadingList}
-        className="w-full !justify-between rounded-xl bg-[#FFFFFF] hover:bg-[#F7F7F7] border border-[#EBEBEB] px-4 py-3 text-sm font-semibold text-[#181818] transition-colors"
+        className="w-full !justify-between rounded-xl bg-[#FFFFFF] hover:bg-[#FAFAFA] hover:border-[#D4D4D4] border border-[#EBEBEB] px-4 py-3 text-sm font-semibold text-[#181818] transition-all duration-150 cursor-pointer active:scale-[0.99]"
       >
         <span className="flex items-center gap-2.5">
           <Bookmark className="w-4 h-4 text-[#FF6719]" />
@@ -97,7 +97,7 @@ function FeedRightRail({
 
       {/* Channels */}
       {channels.length > 0 && (
-        <div className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-3">
+        <div className="rounded-2xl border border-[#EBEBEB] hover:border-[#DCDCDC] bg-[#FFFFFF] p-4 space-y-3 transition-colors duration-150">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[15px] font-bold text-[#181818]">Channels</h3>
             <button
@@ -148,7 +148,7 @@ function FeedRightRail({
                   <button
                     type="button"
                     onClick={() => onToggleChannelSubscribe(ch)}
-                    className={`!min-h-[30px] px-2.5 rounded-lg text-xs font-semibold shrink-0 transition-colors ${
+                    className={`!min-h-[30px] px-2.5 rounded-lg text-xs font-semibold shrink-0 transition-all duration-150 active:scale-[0.96] cursor-pointer ${
                       ch.viewer_is_subscribed
                         ? "bg-[#F2F2F2] text-[#555555] hover:text-[#181818]"
                         : "bg-[#FFEFE7] text-[#FF6719] hover:bg-[#FFE0D1]"
@@ -214,7 +214,7 @@ function FeedRightRail({
                 <button
                   type="button"
                   onClick={() => onToggleFollow(w.user_id)}
-                  className="!min-h-[30px] px-3 rounded-lg text-xs font-semibold shrink-0 transition-colors bg-[#FFEFE7] text-[#FF6719] hover:bg-[#FFE0D1]"
+                  className="!min-h-[30px] px-3 rounded-lg text-xs font-semibold shrink-0 transition-all duration-150 active:scale-[0.96] cursor-pointer bg-[#FFEFE7] text-[#FF6719] hover:bg-[#FFE0D1]"
                 >
                   Follow
                 </button>

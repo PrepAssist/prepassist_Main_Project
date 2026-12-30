@@ -180,7 +180,7 @@ export default function CommunityChannelsPage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#EBEBEB]">
         <div className="space-y-1">

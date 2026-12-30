@@ -126,10 +126,10 @@ function PostCard({
       {/* Content + Thumbnail (Exact Substack Explore/Home horizontal split) */}
       <Link
         href={`/community/${post.id}`}
-        className="!flex !min-h-0 !items-start flex-col-reverse sm:flex-row gap-4 sm:gap-6"
+        className="!flex !min-h-0 !items-start group flex-col-reverse sm:flex-row gap-4 sm:gap-6"
       >
         <div className="flex-1 min-w-0 space-y-1 w-full">
-          <h2 className="font-serif text-[19px] sm:text-[20px] font-bold text-[#181818] tracking-[-0.015em] leading-[1.28] line-clamp-2">
+          <h2 className="font-serif text-[19px] sm:text-[20px] font-bold text-[#181818] group-hover:text-[#FF6719] tracking-[-0.015em] leading-[1.28] line-clamp-2 transition-colors duration-150">
             {post.title}
           </h2>
 
@@ -176,8 +176,8 @@ function PostCard({
             alt={post.title}
             className={
               post.cover_type === "user_upload"
-                ? "w-full h-full object-contain"
-                : "w-full h-full object-cover"
+                ? "w-full h-full object-contain transition-transform duration-200 ease-out group-hover:scale-[1.03]"
+                : "w-full h-full object-cover transition-transform duration-200 ease-out group-hover:scale-[1.03]"
             }
             loading="lazy"
             onError={(e) => {

@@ -18,6 +18,7 @@ import { recordAuthLog } from "@/lib/auth-logger";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
    const pathname = usePathname() || "";
+   const isCommunityRoute = pathname.startsWith("/community");
    const router = useRouter();
    const [isMenuOpen, setIsMenuOpen] = useState(false);
    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -413,8 +414,24 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          </aside>
 
          {/* Main Execution Content Layer */}
-         <main className={`flex-1 flex flex-col min-h-screen relative text-white selection:bg-indigo-500/30 max-w-full overflow-x-clip transition-[margin] duration-300 ease-in-out ${isSidebarCollapsed ? "md:ml-0" : "md:ml-72"}`}>
-            {/* Top Glass Header - Hardened for Notches */}
+         <main className={`flex-1 flex flex-col min-h-screen relative text-white selection:bg-indigo-500/30 max-w-full overflow-x-clip transition-[margin] duration-300 ease-in-out ${isSidebarCollapsed ? "md:ml-0" : "md:ml-72"} ${isCommunityRoute ? "bg-[#FFFFFF]" : ""}`}>
+            {/* Floating open-sidebar button for Community Hub when main sidebar is collapsed */}
+            {isCommunityRoute && isSidebarCollapsed && (
+               <div className="hidden md:block fixed top-3 left-3 z-40">
+                  <button
+                     type="button"
+                     aria-label="Open sidebar"
+                     title="Open sidebar"
+                     onClick={() => setIsSidebarCollapsed(false)}
+                     className="!min-h-[34px] !min-w-[34px] p-2 bg-[#FFFFFF] hover:bg-[#F4F4F4] rounded-lg border border-[#E5E5E5] text-[#555555] hover:text-[#181818] shadow-sm transition-colors cursor-pointer"
+                  >
+                     <PanelLeftOpen className="w-4 h-4" />
+                  </button>
+               </div>
+            )}
+
+            {/* Top Glass Header - Hidden on Community Hub so it runs free edge-to-edge */}
+            {!isCommunityRoute && (
             <header className="sticky top-0 h-auto min-h-[5rem] py-2 bg-[#020617]/60 backdrop-blur-xl border-b border-white/5 z-30 px-4 md:px-8 flex flex-col md:flex-row items-center justify-between shadow-2xl gap-2 pt-[env(safe-area-inset-top,0.5rem)]">
                {/* Mobile-only header with pathname & open sidebar trigger */}
                <div className="flex md:hidden items-center justify-between w-full">
@@ -525,9 +542,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   )}
                </div>
             </header>
+            )}
 
             {/* Internal Payload Engine */}
-            <div className="flex-1 relative pb-40 md:pb-20 mt-6 px-4 md:px-8">
+            <div className={isCommunityRoute ? "flex-1 relative pb-24 md:pb-0" : "flex-1 relative pb-40 md:pb-20 mt-6 px-4 md:px-8"}>
                {children}
             </div>
 

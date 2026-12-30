@@ -32,11 +32,12 @@ import PostCard from "@/components/community/PostCard";
 import ReportModal from "@/components/community/ReportModal";
 import GrievanceModal from "@/components/community/GrievanceModal";
 import FeedRightRail from "@/components/community/feed/FeedRightRail";
+import FollowersView from "@/components/community/feed/FollowersView";
 import ChannelsDirectoryPage from "@/app/community/channels/page";
 import CommunityProfileView from "@/app/community/profile/page";
 
 type FeedTab = "latest" | "top" | "following" | "bookmarks" | "drafts" | "private";
-type ActiveView = FeedTab | "channels" | "profile";
+type ActiveView = FeedTab | "followers" | "channels" | "profile";
 
 interface Cursor {
   createdAtMs: number;
@@ -87,7 +88,7 @@ function CommunityFeedContent() {
     ) {
       setTab(t);
       setActiveView(t);
-    } else if (t === "channels" || t === "profile") {
+    } else if (t === "followers" || t === "channels" || t === "profile") {
       setActiveView(t);
     }
     const tg = (sp.get("tag") || "").trim().toLowerCase().replace(/^#+/, "");
@@ -124,7 +125,7 @@ function CommunityFeedContent() {
       ) {
         setTab(next);
         setActiveView(next);
-      } else if (next === "channels" || next === "profile") {
+      } else if (next === "followers" || next === "channels" || next === "profile") {
         setActiveView(next);
       }
     };
@@ -140,7 +141,7 @@ function CommunityFeedContent() {
       ) {
         setTab(t);
         setActiveView(t);
-      } else if (t === "channels" || t === "profile") {
+      } else if (t === "followers" || t === "channels" || t === "profile") {
         setActiveView(t);
       } else {
         setTab("latest");
@@ -288,6 +289,24 @@ function CommunityFeedContent() {
 
   useEffect(() => {
     loadProfileAndDiscover();
+  }, [loadProfileAndDiscover]);
+
+  useEffect(() => {
+    const onFollowChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ targetUserId: string; following: boolean }>).detail;
+      if (!detail?.targetUserId) return;
+      feedCacheRef.current.clear();
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.author_id === detail.targetUserId
+            ? { ...p, viewer_is_following_author: detail.following }
+            : p
+        )
+      );
+      loadProfileAndDiscover();
+    };
+    window.addEventListener("community:follow-change", onFollowChange);
+    return () => window.removeEventListener("community:follow-change", onFollowChange);
   }, [loadProfileAndDiscover]);
 
   useEffect(() => {
@@ -628,9 +647,35 @@ function CommunityFeedContent() {
     { id: "following", label: "Following" },
   ];
 
+  if (activeView === "followers") {
+    return (
+      <div className="w-full py-4 sm:py-5 overflow-x-clip">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,640px)_280px] gap-6 xl:gap-8 items-start justify-center">
+          <div className="min-w-0 w-full max-w-[640px] mx-auto">
+            <FollowersView />
+          </div>
+          <FeedRightRail
+            searchInput={searchInput}
+            onSearchChange={setSearchInput}
+            bookmarkCount={bookmarkCount}
+            onOpenReadingList={handleOpenReadingList}
+            onOpenChannels={handleOpenChannels}
+            channels={channels}
+            onToggleChannelSubscribe={handleToggleChannelSubscribe}
+            followingWriters={followingWriters}
+            recommendedWriters={writers}
+            onToggleFollow={handleToggleFollow}
+            trending={trending}
+            onOpenGrievance={handleOpenGrievance}
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (activeView === "channels") {
     return (
-      <div className="w-full py-2">
+      <div className="w-full py-4 sm:py-5 overflow-x-clip">
         <ChannelsDirectoryPage />
       </div>
     );
@@ -638,15 +683,15 @@ function CommunityFeedContent() {
 
   if (activeView === "profile") {
     return (
-      <div className="w-full py-2">
+      <div className="w-full py-4 sm:py-5 overflow-x-clip">
         <CommunityProfileView />
       </div>
     );
   }
 
   return (
-    <div className="w-full py-4 sm:py-5 overflow-x-clip">
-      <div className="grid grid-cols-1 min-[1400px]:grid-cols-[minmax(0,640px)_280px] gap-6 min-[1400px]:gap-8 items-start justify-center">
+    <div className="w-full pt-5 pb-8 overflow-x-clip">
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,640px)_280px] gap-6 xl:gap-8 items-start justify-center">
         {/* Center Column: Exact Substack Reading & Feed Stream (left rail is persistent in CommunityShell) */}
         <div className="min-w-0 w-full max-w-[640px] mx-auto">
           {/* Mobile / Tablet Compact Top Bar (< lg) */}
@@ -696,8 +741,8 @@ function CommunityFeedContent() {
             </div>
           </div>
 
-          {/* Search Bar & Grievance Trigger (< 1400px) */}
-          <div className="min-[1400px]:hidden flex items-center gap-2 mb-3">
+          {/* Search Bar & Grievance Trigger (< xl) */}
+          <div className="xl:hidden flex items-center gap-2 mb-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[#777777] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -765,13 +810,14 @@ function CommunityFeedContent() {
           {/* Mobile/Tablet Feed Tabs (< lg only — on desktop these live in the left rail) */}
           <div className="flex lg:hidden items-center gap-1 border-b border-[#EBEBEB] overflow-x-auto no-scrollbar">
             {feedUnderlineTabs.map(({ id, label }) => {
-              const active = tab === id;
+              const active = activeView === id;
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => {
                     setTab(id);
+                    setActiveView(id);
                     updateUrlParams(id, tagFilter);
                   }}
                   className={`!min-h-[42px] px-3 text-[14px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
@@ -789,15 +835,45 @@ function CommunityFeedContent() {
               type="button"
               onClick={() => {
                 setTab("bookmarks");
+                setActiveView("bookmarks");
                 updateUrlParams("bookmarks", tagFilter);
               }}
               className={`!min-h-[42px] px-3 text-[14px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                tab === "bookmarks"
+                activeView === "bookmarks"
                   ? "border-[#181818] text-[#181818] font-bold"
                   : "border-transparent text-[#777777] hover:text-[#181818] font-medium"
               }`}
             >
               Saved
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveView("followers");
+                window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "followers" }));
+              }}
+              className={`!min-h-[42px] px-3 text-[14px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                (activeView as ActiveView) === "followers"
+                  ? "border-[#181818] text-[#181818] font-bold"
+                  : "border-transparent text-[#777777] hover:text-[#181818] font-medium"
+              }`}
+            >
+              Followers
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab("private");
+                setActiveView("private");
+                updateUrlParams("private", tagFilter);
+              }}
+              className={`!min-h-[42px] px-3 text-[14px] border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeView === "private"
+                  ? "border-[#181818] text-[#181818] font-bold"
+                  : "border-transparent text-[#777777] hover:text-[#181818] font-medium"
+              }`}
+            >
+              Private
             </button>
           </div>
 
@@ -830,7 +906,7 @@ function CommunityFeedContent() {
 
             {/* Posts List */}
             {loading ? (
-              <div className="divide-y divide-[#EBEBEB]">
+              <div className="divide-y divide-[#CFCFCF]">
                 {Array.from({ length: 4 }).map((_, i) => (
                   <div key={i} className="py-5 px-2 animate-pulse space-y-3">
                     <div className="flex items-center gap-2.5">
@@ -905,12 +981,12 @@ function CommunityFeedContent() {
                 )}
               </div>
             ) : (
-              <div className="divide-y divide-[#EBEBEB]">
+              <div className="divide-y divide-[#CFCFCF]">
                 {posts.map((post) =>
                   tab === "private" ? (
                     <div
                       key={post.id}
-                      className="py-4 px-4 sm:px-5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAF7F2] transition-colors"
+                      className="py-4 px-2 sm:px-3 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAFAFA] transition-colors rounded-lg"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
@@ -923,7 +999,7 @@ function CommunityFeedContent() {
                         </div>
                         <Link
                           href={`/community/${encodeURIComponent(post.id)}`}
-                          className="!block !min-h-0 text-sm sm:text-base font-bold text-[#1A1917] hover:text-[#C2410C] truncate"
+                          className="!block !min-h-0 font-serif text-sm sm:text-base font-bold text-[#181818] hover:text-[#FF6719] truncate transition-colors"
                         >
                           {post.title}
                         </Link>
@@ -952,13 +1028,13 @@ function CommunityFeedContent() {
                               setError(d?.error || "Could not make post public.");
                             }
                           }}
-                          className="!min-h-[34px] px-3.5 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-semibold gap-1.5"
+                          className="!min-h-[34px] px-3.5 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold gap-1.5 cursor-pointer transition-all active:scale-[0.98]"
                         >
                           <Globe className="w-3.5 h-3.5" /> Make Public
                         </button>
                         <Link
                           href={`/community/new?edit=${encodeURIComponent(post.id)}`}
-                          className="!min-h-[34px] px-3 rounded-lg bg-[#F3EEE5] hover:bg-[#EAE2D6] border border-[#E5DFD3] text-[#44403C] text-xs font-semibold"
+                          className="!min-h-[34px] px-3 rounded-lg bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold transition-colors"
                         >
                           Edit
                         </Link>
@@ -967,11 +1043,11 @@ function CommunityFeedContent() {
                   ) : tab === "drafts" ? (
                     <div
                       key={post.id}
-                      className="py-4 px-4 sm:px-5 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAF7F2] transition-colors"
+                      className="py-4 px-2 sm:px-3 flex flex-wrap items-center justify-between gap-3 hover:bg-[#FAFAFA] transition-colors rounded-lg"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded-full bg-[#FFF1EB] border border-[#FFD8C4] text-[10px] font-bold text-[#C2410C]">
+                          <span className="px-2 py-0.5 rounded-md bg-[#FFEFE7] text-[10px] font-bold text-[#FF6719]">
                             Draft
                           </span>
                           <span className="text-[11px] font-semibold text-[#57534E]">
@@ -980,7 +1056,7 @@ function CommunityFeedContent() {
                         </div>
                         <Link
                           href={`/community/new?edit=${encodeURIComponent(post.id)}`}
-                          className="!block !min-h-0 text-sm sm:text-base font-bold text-[#1A1917] hover:text-[#C2410C] truncate"
+                          className="!block !min-h-0 font-serif text-sm sm:text-base font-bold text-[#181818] hover:text-[#FF6719] truncate transition-colors"
                         >
                           {post.title || "Untitled draft"}
                         </Link>
@@ -991,7 +1067,7 @@ function CommunityFeedContent() {
                       <div className="flex items-center gap-2 shrink-0">
                         <Link
                           href={`/community/new?edit=${encodeURIComponent(post.id)}`}
-                          className="!min-h-[34px] px-3.5 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-semibold"
+                          className="!min-h-[34px] px-3.5 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold transition-all active:scale-[0.98]"
                         >
                           Resume
                         </Link>
@@ -1013,7 +1089,7 @@ function CommunityFeedContent() {
                               setError(d?.error || "Could not delete draft.");
                             }
                           }}
-                          className="!min-h-[34px] px-3 rounded-lg bg-[#F3EEE5] hover:bg-[#FFF1F2] border border-[#E5DFD3] hover:border-[#FECDD3] text-[#57534E] hover:text-[#9F1239] text-xs font-semibold"
+                          className="!min-h-[34px] px-3 rounded-lg bg-[#F4F4F4] hover:bg-[#FFF1F2] text-[#555555] hover:text-[#BE123C] text-xs font-semibold cursor-pointer transition-colors"
                         >
                           Delete
                         </button>
@@ -1040,12 +1116,12 @@ function CommunityFeedContent() {
             )}
 
             {cursor && !loading && (
-              <div className="p-4 border-t border-[#E5DFD3] flex justify-center">
+              <div className="p-4 border-t border-[#EBEBEB] flex justify-center">
                 <button
                   type="button"
                   disabled={loadingMore}
                   onClick={() => fetchFeed({ reset: false, nextCursor: cursor })}
-                  className="!min-h-[40px] rounded-lg bg-[#F3EEE5] hover:bg-[#EAE2D6] border border-[#E5DFD3] text-[#1A1917] text-xs font-semibold px-5 gap-2 disabled:opacity-60"
+                  className="!min-h-[40px] rounded-full bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold px-6 gap-2 disabled:opacity-60 cursor-pointer transition-all active:scale-[0.98]"
                 >
                   {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   Load more
@@ -1092,7 +1168,7 @@ export default function CommunityFeedPage() {
   return (
     <Suspense
       fallback={
-        <div className="max-w-6xl mx-auto px-4 py-12 flex items-center justify-center gap-2 text-[#6B645C] text-sm">
+        <div className="max-w-6xl mx-auto px-4 py-12 flex items-center justify-center gap-2 text-[#777777] text-sm">
           <Loader2 className="w-4 h-4 animate-spin text-[#FF6719]" /> Loading Community...
         </div>
       }

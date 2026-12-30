@@ -1,19 +1,25 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   BookMarked,
   Check,
+  Eye,
+  Heart,
   Loader2,
+  Lock,
+  MessageSquare,
   Newspaper,
   Settings,
   UserCheck,
   Users,
 } from "lucide-react";
 import { getAuthToken } from "@/lib/auth";
-import { safeJson, type CommunityProfile } from "@/lib/community/types";
+import { formatCompactCount, safeJson, type CommunityProfile } from "@/lib/community/types";
+
+type ProfileTab = "posts" | "likes" | "replies" | "following" | "followers" | "channels";
 
 interface ConnectionUser {
   user_id: string;
@@ -32,6 +38,49 @@ interface SubscribedChannel {
   subscriber_count: number;
 }
 
+interface ProfilePostItem {
+  id: string;
+  title: string;
+  summary: string;
+  gs_tag: string;
+  status: "active" | "draft";
+  visibility: "public" | "private";
+  upvote_count: number;
+  comment_count: number;
+  view_count: number;
+  created_at: string;
+  created_at_ms: number;
+}
+
+interface ProfileLikeItem {
+  id: string;
+  title: string;
+  summary: string;
+  gs_tag: string;
+  author_handle: string;
+  upvote_count: number;
+  comment_count: number;
+  view_count: number;
+  created_at: string;
+  created_at_ms: number;
+}
+
+interface ProfileReplyItem {
+  id: string;
+  post_id: string;
+  post_title: string;
+  body: string;
+  upvote_count: number;
+  parent_id: string | null;
+  created_at: string;
+  created_at_ms: number;
+}
+
+function plural(count: number | undefined, singular: string, pluralForm = `${singular}s`): string {
+  const n = Number(count || 0);
+  return `${formatCompactCount(n)} ${n === 1 ? singular : pluralForm}`;
+}
+
 export default function CommunityProfilePage() {
   const currentYear = new Date().getFullYear();
   const years = Array.from({ length: 7 }, (_, i) => currentYear + i);
@@ -48,9 +97,18 @@ export default function CommunityProfilePage() {
   const [bio, setBio] = useState("");
   const [optionalSubject, setOptionalSubject] = useState("");
 
+  const [activeTab, setActiveTab] = useState<ProfileTab>("posts");
   const [following, setFollowing] = useState<ConnectionUser[]>([]);
   const [followers, setFollowers] = useState<ConnectionUser[]>([]);
   const [subscribedChannels, setSubscribedChannels] = useState<SubscribedChannel[]>([]);
+  const [posts, setPosts] = useState<ProfilePostItem[]>([]);
+  const [likes, setLikes] = useState<ProfileLikeItem[]>([]);
+  const [replies, setReplies] = useState<ProfileReplyItem[]>([]);
+  const [tabLoading, setTabLoading] = useState<Partial<Record<ProfileTab, boolean>>>({});
+  const [tabLoaded, setTabLoaded] = useState<Partial<Record<ProfileTab, boolean>>>({});
+  const [tabError, setTabError] = useState<Partial<Record<ProfileTab, string>>>({});
+  const [brokenMyChannelImg, setBrokenMyChannelImg] = useState(false);
+  const [brokenSubLogos, setBrokenSubLogos] = useState<Record<string, boolean>>({});
   const [myChannel, setMyChannel] = useState<{
     id: string;
     slug: string;
@@ -67,7 +125,51 @@ export default function CommunityProfilePage() {
     following_count: 0,
     post_count: 0,
     subscribed_channel_count: 0,
+    like_count: 0,
+    reply_count: 0,
   });
+
+  const loadTabData = useCallback(async (tab: "posts" | "likes" | "replies") => {
+    setTabLoading((prev) => ({ ...prev, [tab]: true }));
+    setTabError((prev) => ({ ...prev, [tab]: undefined }));
+    try {
+      const token = await getAuthToken();
+      if (!token) return;
+      const res = await fetch(`/api/community/profile/connections?type=${tab}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(data.error || `Could not load ${tab}.`);
+      if (tab === "posts") {
+        setPosts(Array.isArray(data.posts) ? data.posts : []);
+      } else if (tab === "likes") {
+        const list = Array.isArray(data.likes) ? data.likes : [];
+        setLikes(list);
+        setCounts((prev) => ({ ...prev, like_count: list.length }));
+      } else {
+        const list = Array.isArray(data.replies) ? data.replies : [];
+        setReplies(list);
+        setCounts((prev) => ({ ...prev, reply_count: list.length }));
+      }
+      setTabLoaded((prev) => ({ ...prev, [tab]: true }));
+    } catch (err: any) {
+      setTabError((prev) => ({
+        ...prev,
+        [tab]: err?.message || `Failed to load ${tab}.`,
+      }));
+    } finally {
+      setTabLoading((prev) => ({ ...prev, [tab]: false }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (loading || requiresAuth) return;
+    if (activeTab === "posts" || activeTab === "likes" || activeTab === "replies") {
+      if (!tabLoaded[activeTab] && !tabLoading[activeTab] && !tabError[activeTab]) {
+        loadTabData(activeTab);
+      }
+    }
+  }, [activeTab, loading, requiresAuth, tabLoaded, tabLoading, tabError, loadTabData]);
 
   useEffect(() => {
     let active = true;
@@ -167,7 +269,7 @@ export default function CommunityProfilePage() {
   const initial = (handle || profile?.handle || "Y").slice(0, 1).toUpperCase();
 
   return (
-    <div className="w-full max-w-[1040px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="w-full space-y-6">
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
         <div className="lg:hidden">
@@ -279,7 +381,7 @@ export default function CommunityProfilePage() {
                   <p className="text-base font-bold text-[#FF6719] tabular-nums">
                     {counts.post_count}
                   </p>
-                  <p className="text-[11px] font-medium text-[#C2410C]">Posts →</p>
+                  <p className="text-[11px] font-medium text-[#E55810]">Posts →</p>
                 </Link>
               </div>
             </div>
@@ -384,13 +486,11 @@ export default function CommunityProfilePage() {
                   href={`/community/c/${encodeURIComponent(myChannel.slug)}`}
                   className="!flex !justify-start !min-h-0 items-center gap-3.5 min-w-0 hover:opacity-85 transition-opacity"
                 >
-                  {(myChannel.avatar_url || myChannel.logo_url) ? (
+                  {(myChannel.avatar_url || myChannel.logo_url) && !brokenMyChannelImg ? (
                     <img
                       src={myChannel.avatar_url || myChannel.logo_url || ""}
                       alt={myChannel.name}
-                      onError={(e) => {
-                        e.currentTarget.style.display = "none";
-                      }}
+                      onError={() => setBrokenMyChannelImg(true)}
                       className="w-11 h-11 rounded-xl object-cover border border-[#EBEBEB] shrink-0"
                     />
                   ) : (
@@ -433,131 +533,315 @@ export default function CommunityProfilePage() {
             )}
           </div>
 
-          {/* Bottom 3-Column Network Grid: Following | Followers | Subscribed Channels */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
-            {/* Column 1: Following */}
-            <section className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2.5">
-                <h2 className="text-[15px] font-bold text-[#181818] flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-[#FF6719]" />
-                  Following
-                </h2>
-                <span className="text-xs font-bold text-[#777777] tabular-nums">
-                  {following.length}
-                </span>
-              </div>
-
-              {following.length === 0 ? (
-                <p className="text-xs text-[#777777] py-4 text-center">
-                  You aren&apos;t following anyone yet.
-                </p>
-              ) : (
-                <div className="space-y-1">
-                  {following.map((u) => (
-                    <Link
-                      key={u.user_id}
-                      href={`/community/u/${encodeURIComponent(u.handle)}`}
-                      className="!flex !justify-start !min-h-[40px] items-center gap-2.5 px-2 -mx-2 rounded-lg hover:bg-[#F5F5F5] transition-colors min-w-0"
+          {/* Tabbed Activity & Network Section */}
+          <section className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] overflow-hidden">
+            <div className="flex items-center gap-1 px-4 border-b border-[#EBEBEB] overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: "posts", label: "Posts", count: counts.post_count, icon: Newspaper },
+                  { id: "likes", label: "Likes", count: counts.like_count, icon: Heart },
+                  { id: "replies", label: "Replies", count: counts.reply_count, icon: MessageSquare },
+                  { id: "following", label: "Following", count: following.length, icon: UserCheck },
+                  { id: "followers", label: "Followers", count: followers.length, icon: Users },
+                  { id: "channels", label: "Channels", count: subscribedChannels.length, icon: BookMarked },
+                ] as const
+              ).map(({ id, label, count, icon: Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`!min-h-[44px] px-3 text-[13.5px] border-b-2 transition-colors whitespace-nowrap shrink-0 gap-1.5 cursor-pointer ${
+                      active
+                        ? "border-[#181818] text-[#181818] font-bold"
+                        : "border-transparent text-[#777777] hover:text-[#181818] font-medium"
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    {label}
+                    <span
+                      className={`text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md ${
+                        active ? "bg-[#F4F4F4] text-[#181818]" : "text-[#999999]"
+                      }`}
                     >
-                      <div className="w-7 h-7 rounded-full bg-[#FFEFE7] text-[#FF6719] text-xs font-bold flex items-center justify-center shrink-0">
-                        {u.handle.slice(0, 1).toUpperCase()}
-                      </div>
-                      <span className="text-sm font-semibold text-[#181818] truncate">
-                        @{u.handle}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </section>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-            {/* Column 2: Followers */}
-            <section className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2.5">
-                <h2 className="text-[15px] font-bold text-[#181818] flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#FF6719]" />
-                  Followers
-                </h2>
-                <span className="text-xs font-bold text-[#777777] tabular-nums">
-                  {followers.length}
-                </span>
-              </div>
-
-              {followers.length === 0 ? (
-                <p className="text-xs text-[#777777] py-4 text-center">
-                  No followers yet.
-                </p>
-              ) : (
-                <div className="space-y-1">
-                  {followers.map((u) => (
-                    <Link
-                      key={u.user_id}
-                      href={`/community/u/${encodeURIComponent(u.handle)}`}
-                      className="!flex !justify-start !min-h-[40px] items-center gap-2.5 px-2 -mx-2 rounded-lg hover:bg-[#F5F5F5] transition-colors min-w-0"
+            <div className="p-4 sm:p-5">
+              {(activeTab === "posts" || activeTab === "likes" || activeTab === "replies") &&
+                tabError[activeTab] && (
+                  <div className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 flex items-center justify-between gap-3 text-xs text-[#9F1239]">
+                    <span>{tabError[activeTab]}</span>
+                    <button
+                      type="button"
+                      onClick={() => loadTabData(activeTab)}
+                      className="!min-h-[30px] px-3 rounded-lg bg-white border border-[#FECDD3] text-[#9F1239] font-semibold hover:bg-[#FFF1F2] cursor-pointer shrink-0"
                     >
-                      <div className="w-7 h-7 rounded-full bg-[#F2F2F2] text-[#181818] text-xs font-bold flex items-center justify-center shrink-0">
-                        {u.handle.slice(0, 1).toUpperCase()}
-                      </div>
-                      <span className="text-sm font-semibold text-[#181818] truncate">
-                        @{u.handle}
-                      </span>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </section>
+                      Retry
+                    </button>
+                  </div>
+                )}
 
-            {/* Column 3: Subscribed Channels */}
-            <section className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-3">
-              <div className="flex items-center justify-between border-b border-[#F0F0F0] pb-2.5">
-                <h2 className="text-[15px] font-bold text-[#181818] flex items-center gap-2">
-                  <BookMarked className="w-4 h-4 text-[#FF6719]" />
-                  Subscribed Channels
-                </h2>
-                <span className="text-xs font-bold text-[#777777] tabular-nums">
-                  {subscribedChannels.length}
-                </span>
-              </div>
-
-              {subscribedChannels.length === 0 ? (
-                <p className="text-xs text-[#777777] py-4 text-center">
-                  No subscribed channels yet.
-                </p>
-              ) : (
-                <div className="space-y-1">
-                  {subscribedChannels.map((ch) => (
-                    <Link
-                      key={ch.id}
-                      href={`/community/c/${encodeURIComponent(ch.slug)}`}
-                      className="!flex !justify-start !min-h-[44px] items-center gap-2.5 px-2 -mx-2 rounded-lg hover:bg-[#F5F5F5] transition-colors min-w-0"
-                    >
-                      {ch.logo_url ? (
-                        <img
-                          src={ch.logo_url}
-                          alt={ch.name}
-                          className="w-7 h-7 rounded-lg object-cover border border-[#EBEBEB] shrink-0"
-                        />
-                      ) : (
-                        <div className="w-7 h-7 rounded-lg bg-[#FFEFE7] text-[#FF6719] text-xs font-bold flex items-center justify-center shrink-0">
-                          {ch.name.slice(0, 1).toUpperCase()}
+              {/* POSTS TAB */}
+              {activeTab === "posts" && !tabError.posts && (
+                tabLoading.posts && !tabLoaded.posts ? (
+                  <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#777777]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#FF6719]" />
+                    Loading posts...
+                  </div>
+                ) : posts.length === 0 ? (
+                  <p className="text-xs text-[#777777] py-8 text-center">
+                    You haven&apos;t published any posts yet.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F0F0F0]">
+                    {posts.map((p) => (
+                      <Link
+                        key={p.id}
+                        href={
+                          p.status === "draft"
+                            ? `/community/new?edit=${encodeURIComponent(p.id)}`
+                            : `/community/${encodeURIComponent(p.id)}`
+                        }
+                        className="!block !min-h-0 py-3 first:pt-0 last:pb-0 group"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-bold text-[#181818] group-hover:text-[#FF6719] transition-colors">
+                                {p.title}
+                              </span>
+                              {p.status === "draft" && (
+                                <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#F4F4F4] text-[#555555]">
+                                  Draft
+                                </span>
+                              )}
+                              {p.visibility === "private" && (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-[#FFF4EE] text-[#FF6719]">
+                                  <Lock className="w-2.5 h-2.5" /> Private
+                                </span>
+                              )}
+                            </div>
+                            {p.summary && (
+                              <p className="text-xs text-[#666666] line-clamp-2">{p.summary}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2.5 text-[11px] text-[#777777] tabular-nums shrink-0">
+                            <span className="px-2 py-0.5 rounded-md bg-[#F4F4F4] font-semibold text-[#555555]">
+                              {p.gs_tag}
+                            </span>
+                            {p.status !== "draft" && (
+                              <>
+                                <span className="inline-flex items-center gap-1">
+                                  <Eye className="w-3 h-3" /> {formatCompactCount(p.view_count)}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <Heart className="w-3 h-3" /> {formatCompactCount(p.upvote_count)}
+                                </span>
+                                <span className="inline-flex items-center gap-1">
+                                  <MessageSquare className="w-3 h-3" /> {formatCompactCount(p.comment_count)}
+                                </span>
+                              </>
+                            )}
+                          </div>
                         </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-[#181818] truncate leading-tight">
-                          {ch.name}
-                        </p>
-                        {ch.owner_handle && (
-                          <p className="text-[11px] text-[#777777] truncate">
-                            @{ch.owner_handle}
-                          </p>
-                        )}
-                      </div>
-                    </Link>
-                  ))}
-                </div>
+                      </Link>
+                    ))}
+                  </div>
+                )
               )}
-            </section>
-          </div>
+
+              {/* LIKES TAB */}
+              {activeTab === "likes" && !tabError.likes && (
+                tabLoading.likes && !tabLoaded.likes ? (
+                  <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#777777]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#FF6719]" />
+                    Loading likes...
+                  </div>
+                ) : likes.length === 0 ? (
+                  <p className="text-xs text-[#777777] py-8 text-center">
+                    Posts you upvote will appear here.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F0F0F0]">
+                    {likes.map((p) => (
+                      <Link
+                        key={p.id}
+                        href={`/community/${encodeURIComponent(p.id)}`}
+                        className="!block !min-h-0 py-3 first:pt-0 last:pb-0 group"
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <p className="text-sm font-bold text-[#181818] group-hover:text-[#FF6719] transition-colors">
+                              {p.title}
+                            </p>
+                            <p className="text-xs text-[#777777]">
+                              {p.author_handle ? `@${p.author_handle} · ` : ""}
+                              {p.gs_tag}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2.5 text-[11px] text-[#777777] tabular-nums shrink-0">
+                            <span>{plural(p.upvote_count, "upvote")}</span>
+                            <span>·</span>
+                            <span>{plural(p.comment_count, "reply", "replies")}</span>
+                          </div>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )
+              )}
+
+              {/* REPLIES TAB */}
+              {activeTab === "replies" && !tabError.replies && (
+                tabLoading.replies && !tabLoaded.replies ? (
+                  <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#777777]">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#FF6719]" />
+                    Loading replies...
+                  </div>
+                ) : replies.length === 0 ? (
+                  <p className="text-xs text-[#777777] py-8 text-center">
+                    Comments and replies you post will appear here.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F0F0F0]">
+                    {replies.map((r) => (
+                      <Link
+                        key={r.id}
+                        href={`/community/${encodeURIComponent(r.post_id)}`}
+                        className="!block !min-h-0 py-3 first:pt-0 last:pb-0 group space-y-1"
+                      >
+                        <p className="text-[11px] font-semibold text-[#777777] truncate">
+                          Replied on{" "}
+                          <span className="text-[#181818] group-hover:text-[#FF6719] transition-colors">
+                            {r.post_title}
+                          </span>
+                        </p>
+                        <p className="text-sm text-[#181818] line-clamp-3 leading-relaxed">
+                          {r.body}
+                        </p>
+                        <p className="text-[11px] text-[#999999] tabular-nums">
+                          {plural(r.upvote_count, "upvote")}
+                        </p>
+                      </Link>
+                    ))}
+                  </div>
+                )
+              )}
+
+              {/* FOLLOWING TAB */}
+              {activeTab === "following" && (
+                following.length === 0 ? (
+                  <p className="text-xs text-[#777777] py-8 text-center">
+                    You aren&apos;t following anyone yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {following.map((u) => (
+                      <Link
+                        key={u.user_id}
+                        href={`/community/u/${encodeURIComponent(u.handle)}`}
+                        className="!flex !justify-start !min-h-[48px] items-center gap-3 px-3 rounded-xl border border-[#F0F0F0] hover:bg-[#F7F7F7] transition-colors min-w-0"
+                      >
+                        <div className="w-8 h-8 rounded-full bg-[#FFEFE7] text-[#FF6719] text-xs font-bold flex items-center justify-center shrink-0">
+                          {u.handle.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#181818] truncate leading-tight">
+                            @{u.handle}
+                          </p>
+                          <p className="text-[11px] text-[#777777] truncate">
+                            UPSC {u.target_year}
+                            {u.optional_subject ? ` · ${u.optional_subject}` : ""}
+                          </p>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )
+              )}
+
+              {/* FOLLOWERS TAB */}
+              {activeTab === "followers" && (
+                followers.length === 0 ? (
+                  <p className="text-xs text-[#777777] py-8 text-center">
+                    No followers yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {followers.map((u) => (
+                      <Link
+                        key={u.user_id}
+                        href={`/community/u/${encodeURIComponent(u.handle)}`}
+                        className="!flex !justify-start !min-h-[48px] items-center gap-3 px-3 rounded-xl border border-[#F0F0F0] hover:bg-[#F7F7F7] transition-colors min-w-0"
+                      >
+                        <div className="w-8 h-8 rounded-full bg-[#F2F2F2] text-[#181818] text-xs font-bold flex items-center justify-center shrink-0">
+                          {u.handle.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#181818] truncate leading-tight">
+                            @{u.handle}
+                          </p>
+                          <p className="text-[11px] text-[#777777] truncate">
+                            UPSC {u.target_year}
+                            {u.optional_subject ? ` · ${u.optional_subject}` : ""}
+                          </p>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )
+              )}
+
+              {/* CHANNELS TAB */}
+              {activeTab === "channels" && (
+                subscribedChannels.length === 0 ? (
+                  <p className="text-xs text-[#777777] py-8 text-center">
+                    No subscribed channels yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {subscribedChannels.map((ch) => (
+                      <Link
+                        key={ch.id}
+                        href={`/community/c/${encodeURIComponent(ch.slug)}`}
+                        className="!flex !justify-start !min-h-[52px] items-center gap-3 px-3 rounded-xl border border-[#F0F0F0] hover:bg-[#F7F7F7] transition-colors min-w-0"
+                      >
+                        {ch.logo_url && !brokenSubLogos[ch.id] ? (
+                          <img
+                            src={ch.logo_url}
+                            alt={ch.name}
+                            onError={() =>
+                              setBrokenSubLogos((prev) => ({ ...prev, [ch.id]: true }))
+                            }
+                            className="w-8 h-8 rounded-lg object-cover border border-[#EBEBEB] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-8 h-8 rounded-lg bg-[#FFEFE7] text-[#FF6719] text-xs font-bold flex items-center justify-center shrink-0">
+                            {ch.name.slice(0, 1).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-[#181818] truncate leading-tight">
+                            {ch.name}
+                          </p>
+                          <p className="text-[11px] text-[#777777] truncate">
+                            {ch.owner_handle ? `@${ch.owner_handle} · ` : ""}
+                            {plural(ch.subscriber_count, "sub")}
+                          </p>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )
+              )}
+            </div>
+          </section>
         </>
       )}
     </div>

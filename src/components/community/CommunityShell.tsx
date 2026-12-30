@@ -1,28 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Bookmark,
   BookMarked,
   Clock,
+  FileEdit,
   Flame,
+  Lock,
   PenSquare,
   Shield,
+  Upload,
+  UserCheck,
   UserCircle2,
   Users,
 } from "lucide-react";
 import { getAuthToken } from "@/lib/auth";
 import { safeJson } from "@/lib/community/types";
 
-type FeedTab = "latest" | "top" | "following" | "bookmarks" | "drafts" | "private" | "channels" | "profile";
+type FeedTab = "latest" | "top" | "following" | "followers" | "bookmarks" | "drafts" | "private" | "channels" | "profile";
 
 const NAV_TABS: Array<{ id: FeedTab; label: string; icon: any }> = [
   { id: "latest", label: "Home", icon: Clock },
   { id: "top", label: "Top", icon: Flame },
   { id: "following", label: "Following", icon: Users },
+  { id: "followers", label: "Followers", icon: UserCheck },
   { id: "bookmarks", label: "Saved", icon: Bookmark },
+  { id: "private", label: "Private", icon: Lock },
 ];
 
 export default function CommunityShell({ children }: { children: React.ReactNode }) {
@@ -30,6 +36,26 @@ export default function CommunityShell({ children }: { children: React.ReactNode
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FeedTab>("latest");
   const [isMod, setIsMod] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const createMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!createMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (createMenuRef.current && !createMenuRef.current.contains(e.target as Node)) {
+        setCreateMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCreateMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [createMenuOpen]);
 
   // Sync active tab from URL once on mount and whenever page.tsx dispatches a tab switch
   useEffect(() => {
@@ -39,6 +65,7 @@ export default function CommunityShell({ children }: { children: React.ReactNode
       if (
         t === "top" ||
         t === "following" ||
+        t === "followers" ||
         t === "bookmarks" ||
         t === "drafts" ||
         t === "private" ||
@@ -57,6 +84,7 @@ export default function CommunityShell({ children }: { children: React.ReactNode
         next === "latest" ||
         next === "top" ||
         next === "following" ||
+        next === "followers" ||
         next === "bookmarks" ||
         next === "drafts" ||
         next === "private" ||
@@ -108,6 +136,7 @@ export default function CommunityShell({ children }: { children: React.ReactNode
     if (isFeedPage) {
       // Pure React state switch — never calls Next.js router or history.replaceState
       window.dispatchEvent(new CustomEvent("community:tab-change", { detail: id }));
+      window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
     } else {
       router.push(id === "latest" ? "/community" : `/community?tab=${id}`);
     }
@@ -129,9 +158,9 @@ export default function CommunityShell({ children }: { children: React.ReactNode
       className="min-h-screen w-full bg-[#FFFFFF] text-[#181818] selection:bg-[#FF6719]/20 selection:text-[#181818]"
       style={{ colorScheme: "light" }}
     >
-      <div className="w-full max-w-[1260px] mx-auto flex items-start gap-6 min-[1400px]:gap-8">
-        {/* Persistent Left Rail — NEVER unmounts when switching tabs, Channels, or Profile */}
-        <aside className="hidden lg:flex flex-col sticky top-4 gap-0.5 w-[208px] shrink-0 py-4 pr-2 min-w-0">
+      <div className="w-full max-w-[1260px] mx-auto pl-4 sm:pl-6 lg:pl-0 pr-4 sm:pr-6 flex items-start gap-5 xl:gap-8">
+        {/* Persistent Left Rail — pinned to top-0 with h-screen so it never jerks on tab height changes (no overflow clipping so Create menu renders cleanly) */}
+        <aside className="hidden lg:flex flex-col sticky top-0 min-h-screen gap-0.5 w-[216px] shrink-0 pt-5 pb-6 pl-2 pr-2 min-w-0">
           <Link
             href="/community"
             onClick={(e) => {
@@ -159,7 +188,7 @@ export default function CommunityShell({ children }: { children: React.ReactNode
                 key={id}
                 type="button"
                 onClick={() => handleSelectTab(id)}
-                className={`!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] gap-3.5 transition-colors ${
+                className={`!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] gap-3.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6719]/30 ${
                   active
                     ? "text-[#181818] font-bold bg-[#F7F7F7]"
                     : "text-[#555555] hover:text-[#181818] hover:bg-[#F7F7F7] font-medium"
@@ -178,7 +207,7 @@ export default function CommunityShell({ children }: { children: React.ReactNode
           <button
             type="button"
             onClick={() => handleSelectTab("channels")}
-            className={`!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] gap-3.5 transition-colors ${
+            className={`!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] gap-3.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6719]/30 ${
               isChannelsPage || (isFeedPage && activeTab === "channels")
                 ? "text-[#181818] font-bold bg-[#F7F7F7]"
                 : "text-[#555555] hover:text-[#181818] hover:bg-[#F7F7F7] font-medium"
@@ -197,7 +226,7 @@ export default function CommunityShell({ children }: { children: React.ReactNode
           <button
             type="button"
             onClick={() => handleSelectTab("profile")}
-            className={`!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] gap-3.5 transition-colors ${
+            className={`!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] gap-3.5 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6719]/30 ${
               isProfilePage || (isFeedPage && activeTab === "profile")
                 ? "text-[#181818] font-bold bg-[#F7F7F7]"
                 : "text-[#555555] hover:text-[#181818] hover:bg-[#F7F7F7] font-medium"
@@ -227,17 +256,42 @@ export default function CommunityShell({ children }: { children: React.ReactNode
             </Link>
           )}
 
-          <Link
-            href="/community/new"
-            className="!min-h-[42px] mt-4 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-[15px] font-semibold px-5 gap-2 transition-colors w-full"
-          >
-            <PenSquare className="w-4 h-4" />
-            Create
-          </Link>
+          <div ref={createMenuRef} className="relative mt-4">
+            <button
+              type="button"
+              aria-expanded={createMenuOpen}
+              onClick={() => setCreateMenuOpen((o) => !o)}
+              className="!min-h-[42px] rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-[15px] font-semibold px-5 gap-2 transition-all duration-150 ease-out active:scale-[0.98] w-full cursor-pointer shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6719]/40"
+            >
+              <PenSquare className="w-4 h-4" />
+              Create
+            </button>
+
+            {createMenuOpen && (
+              <div className="absolute top-full left-2 right-0 mt-2 rounded-md border border-[#EBEBEB] bg-[#FFFFFF] shadow-lg shadow-black/10 p-1.5 z-50 space-y-1">
+                <Link
+                  href="/community/new?mode=photo"
+                  onClick={() => setCreateMenuOpen(false)}
+                  className="!flex !justify-start !min-h-[42px] w-full px-4 rounded text-sm font-semibold text-[#181818] hover:bg-[#FFEFE7] hover:text-[#FF6719] gap-3 transition-colors whitespace-nowrap"
+                >
+                  <Upload className="w-4 h-4 shrink-0 text-[#FF6719]" />
+                  <span>Photo → Analysis</span>
+                </Link>
+                <Link
+                  href="/community/new?mode=write"
+                  onClick={() => setCreateMenuOpen(false)}
+                  className="!flex !justify-start !min-h-[42px] w-full px-4 rounded text-sm font-semibold text-[#181818] hover:bg-[#FFEFE7] hover:text-[#FF6719] gap-3 transition-colors whitespace-nowrap"
+                >
+                  <FileEdit className="w-4 h-4 shrink-0 text-[#FF6719]" />
+                  <span>Write Blog / Note</span>
+                </Link>
+              </div>
+            )}
+          </div>
         </aside>
 
         {/* Main Content Slot — ONLY this area updates when switching tabs/pages */}
-        <div className="flex-1 min-w-0">{children}</div>
+        <div className="flex-1 min-w-0 min-h-screen">{children}</div>
       </div>
     </div>
   );

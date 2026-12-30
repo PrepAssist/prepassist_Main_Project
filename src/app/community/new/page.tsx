@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, Suspense } from "react";
+import { useState, useRef, useEffect, Suspense, type TextareaHTMLAttributes } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -63,6 +63,26 @@ function linesToArray(text: string): string[] {
     .filter(Boolean);
 }
 
+type AutoGrowProps = TextareaHTMLAttributes<HTMLTextAreaElement>;
+
+function AutoGrowTextarea({ value, className = "", ...props }: AutoGrowProps) {
+  const ref = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+  return (
+    <textarea
+      {...props}
+      ref={ref}
+      value={value}
+      className={`${className} overflow-hidden resize-none`}
+    />
+  );
+}
+
 export default function NewCommunityPostPage() {
   return (
     <Suspense
@@ -82,6 +102,7 @@ function NewCommunityPostInner() {
   const searchParams = useSearchParams();
   const editPostId = searchParams?.get("edit") || null;
   const channelSlugParam = searchParams?.get("channel") || null;
+  const modeParam = searchParams?.get("mode") || null;
   const clippingInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -96,8 +117,21 @@ function NewCommunityPostInner() {
   const [loadingEdit, setLoadingEdit] = useState(false);
 
   // 3-step flow: Source -> Edit -> Preview & Publish
-  const [step, setStep] = useState<"source" | "compose" | "preview">("source");
+  const [step, setStep] = useState<"source" | "compose" | "preview">(() =>
+    !editPostId && modeParam === "write" ? "compose" : "source"
+  );
   const [sourceTab, setSourceTab] = useState<"image" | "link">("image");
+
+  // Keep step/sourceTab in sync when switching between ?mode=photo and ?mode=write while mounted
+  useEffect(() => {
+    if (editPostId) return;
+    if (modeParam === "write") {
+      setStep("compose");
+    } else if (modeParam === "photo") {
+      setStep("source");
+      setSourceTab("image");
+    }
+  }, [modeParam, editPostId]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFilePreview, setSelectedFilePreview] = useState<string | null>(null);
   const [pastedUrl, setPastedUrl] = useState("");
@@ -118,7 +152,7 @@ function NewCommunityPostInner() {
   const [sourceUrl, setSourceUrl] = useState("");
 
   // Deeper Mains-style analysis fields
-  const [showMainsEditor, setShowMainsEditor] = useState(true);
+  const [showMainsEditor, setShowMainsEditor] = useState(false);
   const [maBackground, setMaBackground] = useState("");
   const [maForText, setMaForText] = useState("");
   const [maChallengesText, setMaChallengesText] = useState("");
@@ -126,7 +160,7 @@ function NewCommunityPostInner() {
   const [maStaticLinksInput, setMaStaticLinksInput] = useState("");
 
   // Dual-layer Deep Context Pack
-  const [showDepthEditor, setShowDepthEditor] = useState(true);
+  const [showDepthEditor, setShowDepthEditor] = useState(false);
   const [dcExplainerParagraphs, setDcExplainerParagraphs] = useState<string[]>([""]);
   const [dcPrelimsFactsText, setDcPrelimsFactsText] = useState("");
   const [dcDataCommitteesText, setDcDataCommitteesText] = useState("");
@@ -847,7 +881,7 @@ function NewCommunityPostInner() {
         </h1>
         <p className="text-sm text-[#57534E]">
           {step === "source"
-            ? "Upload a clipping or paste a link/text to generate an editable draft with Mains analysis. Nothing publishes automatically."
+            ? "Upload a newspaper clipping to generate an editable draft with Mains analysis. Nothing publishes automatically."
             : step === "compose"
             ? "Review the text, add #tags, refine the Mains analysis, pick or upload a safe cover, then preview."
             : "Check how your brief and cover image look before posting to the feed."}
@@ -950,38 +984,6 @@ function NewCommunityPostInner() {
       {/* Step 1: Source Input */}
       {step === "source" && (
         <div className="rounded-2xl border border-[#E5DFD3] bg-[#FFFFFF] p-5 sm:p-7 space-y-6">
-          <div className="flex flex-wrap p-1 rounded-xl bg-[#F3EEE5] border border-[#E5DFD3] gap-1 w-fit">
-            <button
-              type="button"
-              onClick={() => setSourceTab("image")}
-              className={`!min-h-[38px] px-4 rounded-lg text-xs font-semibold gap-2 transition-colors ${
- sourceTab === "image"
- ? "bg-[#C2410C] text-white"
- : "text-[#57534E] hover:text-[#1A1917]"
- }`}
-            >
-              <Upload className="w-4 h-4" /> Photo → Analysis
-            </button>
-            <button
-              type="button"
-              onClick={() => setSourceTab("link")}
-              className={`!min-h-[38px] px-4 rounded-lg text-xs font-semibold gap-2 transition-colors ${
- sourceTab === "link"
- ? "bg-[#C2410C] text-white"
- : "text-[#57534E] hover:text-[#1A1917]"
- }`}
-            >
-              <Link2 className="w-4 h-4" /> Link / Text → Analysis
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep("compose")}
-              className="!min-h-[38px] px-4 rounded-lg text-xs font-semibold gap-2 text-[#C2410C] hover:text-[#1A1917] hover:bg-[#EAE2D6] transition-colors"
-            >
-              <FileEdit className="w-4 h-4" /> Write Blog / Note
-            </button>
-          </div>
-
           {sourceTab === "image" ? (
             <div className="space-y-4">
               {selectedFile ? (
@@ -1121,7 +1123,7 @@ function NewCommunityPostInner() {
                 <label className="text-xs font-semibold text-[#6B645C]">
                   Or paste article text / notes
                 </label>
-                <textarea
+                <AutoGrowTextarea
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
                   rows={7}
@@ -1247,7 +1249,7 @@ function NewCommunityPostInner() {
             <label className="text-xs font-semibold text-[#6B645C]">
               2–3 Sentence Summary
             </label>
-            <textarea
+            <AutoGrowTextarea
               required
               minLength={20}
               maxLength={1500}
@@ -1305,7 +1307,7 @@ function NewCommunityPostInner() {
                   <label className="text-[11px] font-semibold text-[#6B645C]">
                     Background / Context
                   </label>
-                  <textarea
+                  <AutoGrowTextarea
                     rows={2}
                     value={maBackground}
                     onChange={(e) => setMaBackground(e.target.value)}
@@ -1319,7 +1321,7 @@ function NewCommunityPostInner() {
                     <label className="text-[11px] font-semibold text-[#57534E]">
                       Arguments For / Merits (one per line)
                     </label>
-                    <textarea
+                    <AutoGrowTextarea
                       rows={3}
                       value={maForText}
                       onChange={(e) => setMaForText(e.target.value)}
@@ -1331,7 +1333,7 @@ function NewCommunityPostInner() {
                     <label className="text-[11px] font-semibold text-[#57534E]">
                       Challenges / Concerns (one per line)
                     </label>
-                    <textarea
+                    <AutoGrowTextarea
                       rows={3}
                       value={maChallengesText}
                       onChange={(e) => setMaChallengesText(e.target.value)}
@@ -1345,7 +1347,7 @@ function NewCommunityPostInner() {
                   <label className="text-[11px] font-semibold text-[#57534E]">
                     Way Forward (one per line)
                   </label>
-                  <textarea
+                  <AutoGrowTextarea
                     rows={3}
                     value={maWayForwardText}
                     onChange={(e) => setMaWayForwardText(e.target.value)}
@@ -1405,7 +1407,7 @@ function NewCommunityPostInner() {
                   </div>
                   {dcExplainerParagraphs.map((para, idx) => (
                     <div key={idx} className="flex gap-2 items-start">
-                      <textarea
+                      <AutoGrowTextarea
                         rows={3}
                         value={para}
                         onChange={(e) => {
@@ -1438,7 +1440,7 @@ function NewCommunityPostInner() {
                     <label className="text-[11px] font-semibold text-[#57534E]">
                       Prelims Facts (one per line)
                     </label>
-                    <textarea
+                    <AutoGrowTextarea
                       rows={4}
                       value={dcPrelimsFactsText}
                       onChange={(e) => setDcPrelimsFactsText(e.target.value)}
@@ -1450,7 +1452,7 @@ function NewCommunityPostInner() {
                     <label className="text-[11px] font-semibold text-[#57534E]">
                       Data, Committees &amp; Reports (one per line)
                     </label>
-                    <textarea
+                    <AutoGrowTextarea
                       rows={4}
                       value={dcDataCommitteesText}
                       onChange={(e) => setDcDataCommitteesText(e.target.value)}
@@ -1468,7 +1470,7 @@ function NewCommunityPostInner() {
             <label className="text-xs font-semibold text-[#6B645C]">
               Discussion Question (Mains / Prelims)
             </label>
-            <textarea
+            <AutoGrowTextarea
               rows={2}
               value={discussionPrompt}
               onChange={(e) => setDiscussionPrompt(e.target.value)}
@@ -1482,7 +1484,7 @@ function NewCommunityPostInner() {
             <label className="text-xs font-semibold text-[#6B645C]">
               Notes (optional)
             </label>
-            <textarea
+            <AutoGrowTextarea
               rows={2}
               maxLength={3000}
               value={notes}
