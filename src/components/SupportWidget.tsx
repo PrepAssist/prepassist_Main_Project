@@ -5,7 +5,11 @@ import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, X, Send, CheckCircle2, Loader2, AlertCircle } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 
-export default function SupportWidget() {
+export default function SupportWidget({
+  isSidebarCollapsed = false,
+}: {
+  isSidebarCollapsed?: boolean;
+}) {
   const [isOpen, setIsOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -32,7 +36,7 @@ export default function SupportWidget() {
      setIsSubmitting(true);
      
      try {
-        await fetch("https://formsubmit.co/ajax/support@prepassist.in", {
+        const res = await fetch("https://formsubmit.co/ajax/support@prepassist.in", {
             method: "POST",
             headers: { 
                 'Content-Type': 'application/json',
@@ -47,6 +51,9 @@ export default function SupportWidget() {
                 System_Timestamp: new Date().toISOString()
             })
         });
+        if (!res.ok) {
+           throw new Error(`HTTP ${res.status}`);
+        }
 
         setIsSuccess(true);
         setTimeout(() => {
@@ -63,7 +70,11 @@ export default function SupportWidget() {
   };
 
   return (
-    <div className="fixed bottom-6 left-[19rem] z-[100] flex flex-col items-start font-sans pointer-events-none">
+    <div
+      className={`fixed bottom-20 md:bottom-6 z-[100] flex flex-col items-start font-sans pointer-events-none transition-[left] duration-300 ease-in-out ${
+        isSidebarCollapsed ? "left-4 md:left-6" : "left-4 md:left-[19rem]"
+      }`}
+    >
        
        <AnimatePresence>
           {isOpen && (
@@ -71,7 +82,7 @@ export default function SupportWidget() {
                initial={{ opacity: 0, y: 20, scale: 0.95 }}
                animate={{ opacity: 1, y: 0, scale: 1 }}
                exit={{ opacity: 0, y: 20, scale: 0.95 }}
-               className="bg-white border border-slate-200 shadow-[0_20px_50px_rgba(0,0,0,0.15)] rounded-2xl w-[360px] md:w-[400px] mb-4 flex flex-col overflow-hidden origin-bottom-left pointer-events-auto"
+               className="bg-white border border-slate-200 shadow-[0_20px_50px_rgba(0,0,0,0.15)] rounded-2xl w-[calc(100vw-2rem)] sm:w-[360px] md:w-[400px] mb-4 flex flex-col overflow-hidden origin-bottom-left pointer-events-auto"
              >
                 {/* Header Sequence */}
                 <div className="bg-indigo-600 p-5 flex items-center justify-between">
@@ -84,7 +95,7 @@ export default function SupportWidget() {
                          <p className="text-indigo-200 text-xs font-semibold">Direct pipeline to Administration</p>
                       </div>
                    </div>
-                   <button onClick={() => setIsOpen(false)} className="text-indigo-200 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-lg">
+                   <button type="button" aria-label="Close support widget" onClick={() => setIsOpen(false)} className="!min-h-0 text-indigo-200 hover:text-white transition-colors bg-white/10 hover:bg-white/20 p-1.5 rounded-lg">
                       <X className="w-5 h-5"/>
                    </button>
                 </div>
@@ -149,6 +160,8 @@ export default function SupportWidget() {
 
        {/* Floating Toggle Bubble */}
        <button 
+          type="button"
+          aria-label={isOpen ? "Close support" : "Open support"}
           onClick={() => setIsOpen(!isOpen)}
           className={`pointer-events-auto flex items-center justify-center w-14 h-14 rounded-full shadow-[0_10px_25px_rgba(79,70,229,0.4)] transition-all duration-300 hover:scale-110 active:scale-95 ${isOpen ? 'bg-slate-800 text-white shadow-slate-900/30' : 'bg-indigo-600 text-white'}`}
        >
@@ -156,7 +169,7 @@ export default function SupportWidget() {
        </button>
        {/* Ambient Ring */}
        {!isOpen && (
-          <div className="absolute top-0 right-0 w-14 h-14 bg-indigo-500 rounded-full animate-ping opacity-20 -z-10 pointer-events-none"></div>
+          <div className="absolute bottom-0 left-0 w-14 h-14 bg-indigo-500 rounded-full animate-ping opacity-20 -z-10 pointer-events-none"></div>
        )}
 
     </div>

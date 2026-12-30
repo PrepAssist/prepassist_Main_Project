@@ -1,16 +1,23 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    
+    // Community cover images are strictly uploaded, stripped, and deleted by server Admin SDK.
+    // Prevent direct client writes or cross-user overwrites.
+    match /community_covers/{allPaths=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Generic match rule allowing users to read/write files under their own UID directory in any root folder.
     // This covers: extract-quiz/{userId}/*, extract-single/{userId}/*, extract-split/{userId}/*, extract-docx/{userId}/*, vault/{userId}/*, etc.
     match /{folder}/{userId}/{allPaths=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, write: if folder != 'community_covers' && request.auth != null && request.auth.uid == userId;
     }
     
-    // Fallback default rules for other assets
+    // Fallback default rules for other assets (exclude community_covers so cross-user overwrites are blocked)
     match /{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && !allPaths.matches('community_covers/.*');
     }
   }
 }

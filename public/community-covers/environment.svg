@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#083344"/>
+      <stop offset="50%" stop-color="#134e4a"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="75%" cy="38%" r="55%">
+      <stop offset="0%" stop-color="#2dd4bf" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#2dd4bf" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <circle cx="885" cy="315" r="210" fill="#0d9488" fill-opacity="0.16" stroke="#5eead4" stroke-opacity="0.28" stroke-width="2"/>
+  <circle cx="885" cy="315" r="155" fill="#14b8a6" fill-opacity="0.14" stroke="#5eead4" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="8 8"/>
+  <!-- Stylized leaf -->
+  <g transform="translate(795,180)" fill="none" stroke="#99f6e4" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M180 20 C60 20 15 115 20 245 C140 250 205 170 180 20 Z" fill="#14b8a6" fill-opacity="0.3"/>
+    <path d="M20 245 C75 180 120 120 168 42"/>
+    <path d="M68 188 L112 190 M98 150 L142 145 M128 110 L162 100" stroke-opacity="0.7"/>
+  </g>
+  <g transform="translate(88,210)">
+    <rect x="0" y="0" width="204" height="34" rx="17" fill="#14b8a6" fill-opacity="0.26" stroke="#5eead4" stroke-opacity="0.45"/>
+    <text x="102" y="22" text-anchor="middle" fill="#ccfbf1" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="800" letter-spacing="2">GS3 · ENVIRONMENT</text>
+    <text x="0" y="102" fill="#ffffff" font-family="Inter,system-ui,sans-serif" font-size="60" font-weight="900" letter-spacing="-1">Climate &amp;</text>
+    <text x="0" y="170" fill="#99f6e4" font-family="Inter,system-ui,sans-serif" font-size="60" font-weight="900" letter-spacing="-1">Environment</text>
+    <text x="0" y="222" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="22" font-weight="500">PrepAssist Community Brief</text>
+  </g>
+</svg>

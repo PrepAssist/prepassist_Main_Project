@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useEffect } from "react";
-import { Menu, X, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap, Hash, StickyNote } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen, LayoutDashboard, FileText, Target, Activity, Settings, User, LogOut, ChevronDown, PenTool, Globe, Cloud, ListChecks, BookOpen, CreditCard, Zap, Network, Bell, FolderUp, Database, HardDrive, Bot, BrainCircuit, ScanText, CalendarDays, GraduationCap, Hash, StickyNote, Users } from "lucide-react";
 import { db, auth } from "@/lib/firebase";
 import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, onSnapshot, query, collection, where, setDoc, increment, getDocs } from "firebase/firestore";
@@ -21,6 +21,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    const router = useRouter();
    const [isMenuOpen, setIsMenuOpen] = useState(false);
    const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+
+   // Close mobile drawer or account menu on Escape key
+   useEffect(() => {
+      const onKeyDown = (e: KeyboardEvent) => {
+         if (e.key === 'Escape') {
+            setIsSidebarOpen(false);
+            setIsMenuOpen(false);
+         }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+   }, []);
    const [userEmail, setUserEmail] = useState<string | null>(null);
    const [userName, setUserName] = useState<string | null>(null);
    const [creditBalance, setCreditBalance] = useState<number | null>(null);
@@ -65,10 +78,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             // Ensure native Firebase Profile is strictly initialized with Free Credits if new
             const cachedRef = typeof window !== 'undefined' ? localStorage.getItem('referralPayload') : null;
-            await fetchUserProfile(user.uid, user.email || undefined, cachedRef);
-            if (cachedRef && typeof window !== 'undefined') localStorage.removeItem('referralPayload');
+            try {
+               await fetchUserProfile(user.uid, user.email || undefined, cachedRef);
+               if (cachedRef && typeof window !== 'undefined') localStorage.removeItem('referralPayload');
+            } catch (profileErr) {
+               console.error('[DashboardLayout] fetchUserProfile error:', profileErr);
+            }
 
-            // Fetch Vault Storage Native Weight kjjk
+            // Fetch Vault Storage Native Weight
             try {
                const vaultNodes = await fetchCloudNotes(user.uid);
                const nativeWeight = vaultNodes.reduce((acc, curr) => acc + (curr.fileSizeBytes || 102400), 0);
@@ -79,7 +96,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             unsub = onSnapshot(doc(db, "users", user.uid), (docSnap) => {
                if (docSnap.exists()) {
                   const data = docSnap.data();
-                  setCreditBalance(data.credits);
+                  const rawCredits = data.credits;
+                  const parsedCredits =
+                     rawCredits !== undefined && rawCredits !== null && rawCredits !== ''
+                        ? Number(rawCredits)
+                        : NaN;
+                  setCreditBalance(Number.isFinite(parsedCredits) ? parsedCredits : 0);
                   if (data.tier) setUserTier(data.tier);
                   setSubjectViewedAt(data.subjectViewedAt || {});
                   setUserData(data);
@@ -245,9 +267,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
    }
 
    const NavLink = ({ href, icon: Icon, label, badgeCount }: any) => {
-      const isActive = pathname === href;
+      const isActive = pathname === href || (href === '/community' && pathname.startsWith('/community/'));
       return (
-         <Link href={href} className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all ${isActive ? 'bg-indigo-500 text-white shadow-[0_0_20px_rgba(99,102,241,0.3)]' : 'text-white/50 hover:text-white hover:bg-white/5'}`}>
+         <Link href={href} onClick={() => setIsSidebarOpen(false)} className={`!flex !items-center !justify-between gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all ${isActive ? 'bg-indigo-500 text-white shadow-[0_0_20px_rgba(99,102,241,0.3)]' : 'text-white/70 hover:text-white hover:bg-white/5'}`}>
             <div className="flex items-center gap-3">
                <Icon className="w-5 h-5" /> {label}
             </div>
@@ -266,7 +288,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
       return (
          <div className="flex flex-col">
-            <button onClick={() => setIsExpanded(!isExpanded)} className={`!flex !items-center !justify-between px-4 py-3 rounded-xl font-bold text-sm transition-all w-full !text-left ${isChildActive ? 'text-indigo-400' : 'text-white/50 hover:text-white hover:bg-white/5'}`}>
+            <button type="button" aria-expanded={isExpanded} onClick={() => setIsExpanded(!isExpanded)} className={`!flex !items-center !justify-between px-4 py-3 rounded-xl font-bold text-sm transition-all w-full !text-left ${isChildActive ? 'text-indigo-300' : 'text-white/70 hover:text-white hover:bg-white/5'}`}>
                <div className="flex items-center gap-3">
                   <Icon className="w-5 h-5" /> {label}
                </div>
@@ -282,7 +304,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                            key={idx}
                            href={link.href}
                            onClick={() => setIsSidebarOpen(false)}
-                           className={`block px-4 py-2 rounded-lg text-xs font-bold transition-all ${isActive ? 'bg-indigo-500/20 text-indigo-300' : 'text-white/40 hover:text-white hover:bg-white/5'}`}>
+                           className={`!block !min-h-[34px] px-4 py-2 rounded-lg text-xs font-bold transition-all ${isActive ? 'bg-indigo-500/20 text-indigo-300' : 'text-white/60 hover:text-white hover:bg-white/5'}`}>
                            {link.label}
                         </Link>
                      )
@@ -301,22 +323,35 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
          )}
 
          {/* Sidebar Navigation Matrix */}
-         <aside className={`fixed left-0 top-0 h-screen w-72 bg-gradient-to-br from-indigo-900 via-purple-900 to-indigo-950 backdrop-blur-3xl border-r border-white/5 flex flex-col z-50 shadow-[20px_0_50px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-in-out ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"} md:translate-x-0`}>
+         <aside className={`fixed left-0 top-0 h-screen w-72 bg-gradient-to-br from-indigo-900 via-purple-900 to-indigo-950 backdrop-blur-3xl border-r border-white/5 flex flex-col z-50 shadow-[20px_0_50px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-in-out ${isSidebarOpen ? "translate-x-0" : "-translate-x-full"} ${isSidebarCollapsed ? "md:-translate-x-full" : "md:translate-x-0"}`}>
             <div className="h-20 flex items-center justify-between px-6 border-b border-white/5 bg-transparent shrink-0">
                <Link href="/dashboard" className="flex items-center justify-center bg-white px-2.5 py-1.5 rounded-xl hover:scale-105 transition-all duration-300 shadow-sm border border-white/10 inline-block mt-6" onClick={() => setIsSidebarOpen(false)}>
                   <Image src="/1024x1024.png" unoptimized alt="PrepAssist Branding" width={60} height={60} className="object-contain" priority />
                </Link>
-               {/* Mobile Close Button inside Sidebar */}
-               <button className="md:hidden p-1.5 rounded-full hover:bg-white/10 text-white/70 hover:text-white transition-colors" onClick={() => setIsSidebarOpen(false)}>
-                  <X className="w-5 h-5" />
+               {/* Single Collapse Sidebar Button (Mobile closes drawer, Desktop collapses rail) */}
+               <button
+                  type="button"
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  className="!min-h-[36px] !min-w-[36px] p-1.5 rounded-lg hover:bg-white/10 text-white/70 hover:text-white transition-colors shrink-0"
+                  onClick={() => {
+                     if (typeof window !== "undefined" && window.innerWidth < 768) {
+                        setIsSidebarOpen(false);
+                     } else {
+                        setIsSidebarCollapsed(true);
+                     }
+                  }}
+               >
+                  <PanelLeftClose className="w-5 h-5" />
                </button>
             </div>
 
             <div className="flex-1 overflow-y-auto py-8 px-4 space-y-2">
-               <div className="text-xs font-black uppercase tracking-widest text-white/30 px-4 mb-4 mt-2">Core Ecosystem</div>
+               <div className="text-xs font-black uppercase tracking-widest text-white/60 px-4 mb-4 mt-2">Core Ecosystem</div>
                <NavLink href="/dashboard" icon={LayoutDashboard} label="Dashboard Hub" />
+               <NavLink href="/community" icon={Users} label="Community Hub" />
                <NavLink href="/notes" icon={StickyNote} label="Notes System" />
-               <a href="/courses" target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all text-white/50 hover:text-white hover:bg-white/5">
+               <a href="/courses" target="_blank" rel="noopener noreferrer" className="!flex !justify-start items-center gap-3 px-4 py-3 rounded-xl font-bold text-sm transition-all text-white/70 hover:text-white hover:bg-white/5">
                   <GraduationCap className="w-5 h-5" /> Courses
                </a>
                <NavLink href="/calendar" icon={CalendarDays} label="Study Calendar" />
@@ -339,7 +374,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                <NavLink href="/ai-prelims" icon={Target} label="AI Prelims Array" />
                <NavLink href="/progress" icon={Activity} label="Progress Analytics" />
 
-               <div className="text-[10px] font-black uppercase tracking-widest text-white/30 px-4 mb-4 mt-8 pt-4 border-t border-white/5">Advanced Subsystems</div>
+               <div className="text-[10px] font-black uppercase tracking-widest text-white/60 px-4 mb-4 mt-8 pt-4 border-t border-white/5">Advanced Subsystems</div>
                <NavLink href="/mains-bank" icon={PenTool} label="Mains Answer Bank" />
                <NavLink href="/evaluate" icon={PenTool} label="Mains Evaluation" />
                <NavLink href="/daily-news" icon={Globe} label="Current Affairs" />
@@ -371,28 +406,49 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   </div>
                )}
 
-               <div className="text-[10px] uppercase font-black tracking-widest text-indigo-200/40 text-center mt-1">
+               <div className="text-[10px] uppercase font-black tracking-widest text-indigo-200/60 text-center mt-1">
                   PrepAssist Cloud Network
                </div>
             </div>
          </aside>
 
          {/* Main Execution Content Layer */}
-         <main className="flex-1 md:ml-72 flex flex-col min-h-screen relative text-white selection:bg-indigo-500/30 max-w-full overflow-x-hidden">
+         <main className={`flex-1 flex flex-col min-h-screen relative text-white selection:bg-indigo-500/30 max-w-full overflow-x-clip transition-[margin] duration-300 ease-in-out ${isSidebarCollapsed ? "md:ml-0" : "md:ml-72"}`}>
             {/* Top Glass Header - Hardened for Notches */}
             <header className="sticky top-0 h-auto min-h-[5rem] py-2 bg-[#020617]/60 backdrop-blur-xl border-b border-white/5 z-30 px-4 md:px-8 flex flex-col md:flex-row items-center justify-between shadow-2xl gap-2 pt-[env(safe-area-inset-top,0.5rem)]">
-               {/* Mobile-only header with pathname & menu trigger */}
+               {/* Mobile-only header with pathname & open sidebar trigger */}
                <div className="flex md:hidden items-center justify-between w-full">
                   <div className="flex items-center gap-2">
-                     <span className="text-[10px] font-black uppercase tracking-widest text-white/40 truncate max-w-[140px]">
+                     <span className="text-[10px] font-black uppercase tracking-widest text-white/60 truncate max-w-[140px]">
                         {pathname.replace('/', '').toUpperCase() || 'DASHBOARD'}
                      </span>
                   </div>
-                  {/* Mobile Menu Trigger */}
-                  <button onClick={() => setIsSidebarOpen(true)} className="p-2 bg-white/5 rounded-lg border border-white/10">
-                     <Menu className="w-4 h-4 text-white" />
+                  {/* Mobile Open Sidebar Trigger */}
+                  <button
+                     type="button"
+                     aria-label="Open sidebar"
+                     title="Open sidebar"
+                     onClick={() => setIsSidebarOpen(true)}
+                     className="!min-h-[36px] !min-w-[36px] p-2 bg-white/5 hover:bg-white/10 rounded-lg border border-white/10 transition-colors"
+                  >
+                     <PanelLeftOpen className="w-4 h-4 text-white" />
                   </button>
                </div>
+
+               {/* Desktop Open Sidebar Trigger (wrapped in div so globals.css button rule cannot force display on mobile) */}
+               {isSidebarCollapsed && (
+                  <div className="hidden md:block shrink-0">
+                     <button
+                        type="button"
+                        aria-label="Open sidebar"
+                        title="Open sidebar"
+                        onClick={() => setIsSidebarCollapsed(false)}
+                        className="!min-h-[36px] !min-w-[36px] items-center gap-2 px-2.5 py-2 bg-white/5 hover:bg-white/10 rounded-lg border border-white/10 text-white/80 hover:text-white transition-colors"
+                     >
+                        <PanelLeftOpen className="w-4 h-4" />
+                     </button>
+                  </div>
+               )}
 
                <div className="flex items-center gap-2 md:gap-5 w-full md:w-auto justify-end md:ml-auto overflow-x-auto no-scrollbar pb-1 md:pb-0">
                   {/* Realtime Engagespot Global Notification Hub */}
@@ -407,7 +463,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   )}
 
                   {/* Realtime Credit Rendering Link - Scaled for Mobile */}
-                  <button onClick={() => setIsLedgerOpen(true)} className="flex items-center gap-1.5 bg-gradient-to-r from-orange-500/10 to-pink-500/10 border border-orange-500/20 px-3 py-1.5 rounded-full hover:bg-orange-500/20 transition-all group shrink-0">
+                  <button onClick={() => setIsLedgerOpen(true)} aria-label="View credit balance ledger" className="flex items-center gap-1.5 bg-gradient-to-r from-orange-500/10 to-pink-500/10 border border-orange-500/20 px-3 py-1.5 rounded-full hover:bg-orange-500/20 transition-all group shrink-0">
                      <Zap className="w-3.5 h-3.5 text-orange-400 group-hover:scale-110" />
                      <span className="text-[10px] md:text-sm font-black text-orange-300">
                         {creditBalance !== null ? `${creditBalance} Cr` : 'Sync'}
@@ -431,6 +487,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                   {/* Account Management Dropdown */}
                   <div className="relative shrink-0">
                      <button
+                        type="button"
+                        aria-label="Account menu"
+                        aria-expanded={isMenuOpen}
+                        aria-haspopup="menu"
                         onClick={() => setIsMenuOpen(!isMenuOpen)}
                         className="flex items-center gap-2 bg-white/5 pl-1.5 pr-2 py-1 rounded-full border border-white/5 shadow-inner hover:bg-white/10 transition-colors group"
                      >
@@ -453,10 +513,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                            <ReferralWidget userId={userId} />
 
                            <div className="p-2 space-y-1">
-                              <Link href="/account/settings" onClick={() => setIsMenuOpen(false)} className="w-full px-4 py-3 text-xs font-semibold text-white/70 hover:text-white hover:bg-white/5 rounded-xl flex items-center gap-3">
+                              <Link href="/account/settings" onClick={() => setIsMenuOpen(false)} className="!flex !justify-start w-full px-4 py-3 text-xs font-semibold text-white/80 hover:text-white hover:bg-white/5 rounded-xl items-center gap-3">
                                  <User className="w-4 h-4 text-sky-400" /> Settings
                               </Link>
-                              <button onClick={handleSignOut} className="w-full px-4 py-3 text-xs font-bold text-rose-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-xl flex items-center gap-3">
+                              <button onClick={handleSignOut} className="!flex !justify-start w-full px-4 py-3 text-xs font-bold text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-xl items-center gap-3">
                                  <LogOut className="w-4 h-4" /> Sign Out
                               </button>
                            </div>
@@ -473,29 +533,29 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
             {/* Mobile Bottom Navigation Architecture - Hardened for Home Bar */}
             <nav className="fixed bottom-0 left-0 w-full h-auto min-h-[4rem] bg-[#020617]/95 backdrop-blur-2xl border-t border-white/10 z-40 md:hidden flex items-center justify-around px-2 shadow-[0_-10px_40px_rgba(0,0,0,0.8)] pb-[env(safe-area-inset-bottom,1rem)] pt-2">
-               <Link href="/dashboard" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/dashboard' ? 'text-indigo-400' : 'text-white/40'}`}>
+               <Link href="/dashboard" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/dashboard' ? 'text-indigo-400' : 'text-white/60'}`}>
                   <LayoutDashboard className="w-5 h-5" />
                   <span className="text-[9px] font-bold">Home</span>
                </Link>
-               <Link href="/daily-news" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/daily-news' ? 'text-indigo-400' : 'text-white/40'}`}>
+               <Link href="/daily-news" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/daily-news' ? 'text-indigo-400' : 'text-white/60'}`}>
                   <Globe className="w-5 h-5" />
                   <span className="text-[9px] font-bold">News</span>
                </Link>
-               <Link href="/question-bank" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/question-bank' ? 'text-indigo-400' : 'text-white/40'}`}>
+               <Link href="/question-bank" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/question-bank' ? 'text-indigo-400' : 'text-white/60'}`}>
                   <ListChecks className="w-5 h-5" />
                   <span className="text-[9px] font-bold">Q-Bank</span>
                </Link>
-               <Link href="/quiz" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/quiz' ? 'text-indigo-400' : 'text-white/40'}`}>
+               <Link href="/quiz" className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${pathname === '/quiz' ? 'text-indigo-400' : 'text-white/60'}`}>
                   <FileText className="w-5 h-5" />
                   <span className="text-[9px] font-bold">Extract</span>
                </Link>
-               <button onClick={() => setIsSidebarOpen(true)} className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${isSidebarOpen ? 'text-indigo-400' : 'text-white/40'}`}>
+               <button onClick={() => setIsSidebarOpen(true)} className={`flex flex-col items-center justify-center w-full space-y-1 transition-all ${isSidebarOpen ? 'text-indigo-400' : 'text-white/60'}`}>
                   <Menu className="w-5 h-5" />
                   <span className="text-[9px] font-bold">Menu</span>
                </button>
             </nav>
 
-            <SupportWidget />
+            <SupportWidget isSidebarCollapsed={isSidebarCollapsed} />
             <CreditLedgerModal isOpen={isLedgerOpen} onClose={() => setIsLedgerOpen(false)} userId={userId} currentBalance={creditBalance} />
       </main>
    </div>

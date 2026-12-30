@@ -22,6 +22,47 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Community hub collections are strictly managed via authenticated server API routes
+    match /community_profiles/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_posts/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_comments/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_upvotes/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_reports/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_follows/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_bookmarks/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_restacks/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_handles/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_channels/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_channel_slugs/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_channel_owners/{document=**} {
+      allow read, write: if false;
+    }
+    match /community_channel_subscriptions/{document=**} {
+      allow read, write: if false;
+    }
+
     // Users collection: Each authenticated user can read and write their own document and subcollections
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
@@ -40,6 +81,19 @@ service cloud.firestore {
                             collection != 'phone_registry' &&
                             collection != 'trusted_devices' &&
                             collection != 'email_registry' &&
+                            collection != 'community_profiles' &&
+                            collection != 'community_posts' &&
+                            collection != 'community_comments' &&
+                            collection != 'community_upvotes' &&
+                            collection != 'community_reports' &&
+                            collection != 'community_follows' &&
+                            collection != 'community_bookmarks' &&
+                            collection != 'community_restacks' &&
+                            collection != 'community_handles' &&
+                            collection != 'community_channels' &&
+                            collection != 'community_channel_slugs' &&
+                            collection != 'community_channel_owners' &&
+                            collection != 'community_channel_subscriptions' &&
                             collection != 'users' &&
                             request.time < timestamp.date(2030, 4, 27);
     }

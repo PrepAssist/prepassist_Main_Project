@@ -58,7 +58,7 @@ export default function CreditLedgerModal({ isOpen, onClose, userId, currentBala
                      <div className="flex items-center gap-4">
                         <div className="text-right hidden sm:block">
                            <p className="text-[10px] font-black uppercase tracking-widest text-white/40">Current Balance</p>
-                           <p className="text-lg font-black text-orange-400">{currentBalance !== null ? currentBalance.toFixed(1) : '--'} Cr</p>
+                           <p className="text-lg font-black text-orange-400">{typeof currentBalance === 'number' && Number.isFinite(currentBalance) ? currentBalance.toFixed(1) : '--'} Cr</p>
                         </div>
                         <button onClick={onClose} className="p-2 bg-white/5 hover:bg-white/10 rounded-xl transition-colors border border-white/5">
                            <X className="w-5 h-5 text-white/60" />

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#451a03"/>
+      <stop offset="50%" stop-color="#78350f"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="76%" cy="35%" r="55%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <!-- Stylized open book & compass motif -->
+  <g transform="translate(700,175)" fill="none" stroke="#fde68a" stroke-opacity="0.86" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M185 55 C140 28 75 28 20 55 V275 C75 248 140 248 185 275 Z" fill="#f59e0b" fill-opacity="0.18"/>
+    <path d="M185 55 C230 28 295 28 350 55 V275 C295 248 230 248 185 275 Z" fill="#fbbf24" fill-opacity="0.22"/>
+    <path d="M60 110 H145 M60 150 H145 M60 190 H125" stroke-opacity="0.55"/>
+    <path d="M225 110 H310 M225 150 H310 M225 190 H290" stroke-opacity="0.55"/>
+  </g>
+  <g transform="translate(88,210)">
+    <rect x="0" y="0" width="184" height="34" rx="17" fill="#f59e0b" fill-opacity="0.28" stroke="#fcd34d" stroke-opacity="0.45"/>
+    <text x="92" y="22" text-anchor="middle" fill="#fef3c7" font-family="Inter,system-ui,sans-serif" font-size="14" font-weight="800" letter-spacing="2">GENERAL STUDIES</text>
+    <text x="0" y="102" fill="#ffffff" font-family="Inter,system-ui,sans-serif" font-size="60" font-weight="900" letter-spacing="-1">Society, Ethics</text>
+    <text x="0" y="170" fill="#fde68a" font-family="Inter,system-ui,sans-serif" font-size="60" font-weight="900" letter-spacing="-1">&amp; Essay Notes</text>
+    <text x="0" y="222" fill="#94a3b8" font-family="Inter,system-ui,sans-serif" font-size="22" font-weight="500">PrepAssist Community Brief</text>
+  </g>
+</svg>
