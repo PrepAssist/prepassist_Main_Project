@@ -94,6 +94,9 @@ function CommunityFeedContent() {
   const [upvotingId, setUpvotingId] = useState<string | null>(null);
   const fetchSeqRef = useRef(0);
   const busyActionRef = useRef<Set<string>>(new Set());
+  const feedCacheRef = useRef<
+    Map<string, { posts: CommunityPost[]; cursor: Cursor | null; requiresAuth: boolean }>
+  >(new Map());
 
   // Sync filters when navigating to /community?tag=... or /community while already mounted
   useEffect(() => {
@@ -114,16 +117,16 @@ function CommunityFeedContent() {
     setTagFilter(tg);
   }, [searchParams]);
 
-  const updateUrlParams = useCallback(
-    (nextTab: FeedTab, nextTag: string) => {
-      const p = new URLSearchParams();
-      if (nextTab !== "latest") p.set("tab", nextTab);
-      if (nextTag) p.set("tag", nextTag);
-      const qs = p.toString();
-      router.replace(qs ? `/community?${qs}` : "/community", { scroll: false });
-    },
-    [router]
-  );
+  const updateUrlParams = useCallback((nextTab: FeedTab, nextTag: string) => {
+    const p = new URLSearchParams();
+    if (nextTab !== "latest") p.set("tab", nextTab);
+    if (nextTag) p.set("tag", nextTag);
+    const qs = p.toString();
+    const nextUrl = qs ? `/community?${qs}` : "/community";
+    if (typeof window !== "undefined") {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, []);
 
   const [trending, setTrending] = useState<TrendingItem[]>([]);
   const [followingWriters, setFollowingWriters] = useState<CommunityProfile[]>([]);
@@ -169,10 +172,19 @@ function CommunityFeedContent() {
   const fetchFeed = useCallback(
     async (opts: { reset: boolean; nextCursor?: Cursor | null }) => {
       const seq = ++fetchSeqRef.current;
+      const cacheKey = `${tab}|${gsFilter}|${tagFilter}|${searchQuery}`;
       if (opts.reset) {
-        setLoading(true);
+        const cached = feedCacheRef.current.get(cacheKey);
+        if (cached) {
+          // Instant tab switch with zero flash; refresh silently in background
+          setPosts(cached.posts);
+          setCursor(cached.cursor);
+          setRequiresAuth(cached.requiresAuth);
+          setLoading(false);
+        } else {
+          setLoading(true);
+        }
         setError(null);
-        setRequiresAuth(false);
       } else {
         setLoadingMore(true);
       }
@@ -206,7 +218,13 @@ function CommunityFeedContent() {
 
         setRequiresAuth(Boolean(data.requires_auth));
         if (opts.reset) {
-          setPosts(data.posts || []);
+          const freshPosts = data.posts || [];
+          setPosts(freshPosts);
+          feedCacheRef.current.set(cacheKey, {
+            posts: freshPosts,
+            cursor: data.nextCursor || null,
+            requiresAuth: Boolean(data.requires_auth),
+          });
         } else {
           setPosts((prev) => {
             const seen = new Set(prev.map((p) => p.id));
