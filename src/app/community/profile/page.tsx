@@ -169,24 +169,44 @@ export default function CommunityProfilePage() {
   return (
     <div className="w-full max-w-[1040px] mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
       {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/community"
-          className="!min-h-[36px] rounded-full bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold px-3.5 gap-1.5"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Back to Community
-        </Link>
+      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
+        <div className="lg:hidden">
+          <Link
+            href="/community"
+            onClick={(e) => {
+              if (typeof window !== "undefined" && window.location.pathname === "/community") {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "latest" }));
+              }
+            }}
+            className="!min-h-[36px] rounded-full bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold px-3.5 gap-1.5"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Community
+          </Link>
+        </div>
 
         <div className="flex items-center gap-2">
           <Link
             href="/community?tab=drafts"
+            onClick={(e) => {
+              if (typeof window !== "undefined" && window.location.pathname === "/community") {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "drafts" }));
+              }
+            }}
             className="!min-h-[36px] rounded-full bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold px-3.5"
           >
             Drafts
           </Link>
           <Link
             href="/community?tab=private"
+            onClick={(e) => {
+              if (typeof window !== "undefined" && window.location.pathname === "/community") {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "private" }));
+              }
+            }}
             className="!min-h-[36px] rounded-full bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold px-3.5"
           >
             Private
@@ -197,13 +217,6 @@ export default function CommunityProfilePage() {
           >
             <Newspaper className="w-3.5 h-3.5" />
             My Posts ({counts.post_count})
-          </Link>
-          <Link
-            href="/community/channels"
-            className="!min-h-[36px] rounded-full bg-[#FFEFE7] hover:bg-[#FFE0D1] text-[#FF6719] text-xs font-semibold px-3.5 gap-1.5"
-          >
-            <BookMarked className="w-3.5 h-3.5" />
-            Channels
           </Link>
         </div>
       </div>

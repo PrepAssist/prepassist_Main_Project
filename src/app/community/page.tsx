@@ -2,7 +2,6 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import {
   Flame,
   Clock,
@@ -31,10 +30,13 @@ import {
 } from "@/lib/community/types";
 import PostCard from "@/components/community/PostCard";
 import ReportModal from "@/components/community/ReportModal";
-import ProfileModal from "@/components/community/ProfileModal";
 import GrievanceModal from "@/components/community/GrievanceModal";
+import FeedRightRail from "@/components/community/feed/FeedRightRail";
+import ChannelsDirectoryPage from "@/app/community/channels/page";
+import CommunityProfileView from "@/app/community/profile/page";
 
 type FeedTab = "latest" | "top" | "following" | "bookmarks" | "drafts" | "private";
+type ActiveView = FeedTab | "channels" | "profile";
 
 interface Cursor {
   createdAtMs: number;
@@ -66,22 +68,32 @@ interface DiscoverChannel {
 }
 
 function CommunityFeedContent() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const initialTabParam = searchParams.get("tab");
-  const initialTab: FeedTab =
-    initialTabParam === "top" ||
-    initialTabParam === "following" ||
-    initialTabParam === "bookmarks" ||
-    initialTabParam === "drafts" ||
-    initialTabParam === "private"
-      ? initialTabParam
-      : "latest";
-  const initialTag = (searchParams.get("tag") || "").trim().toLowerCase().replace(/^#+/, "");
-
-  const [tab, setTab] = useState<FeedTab>(initialTab);
+  const [activeView, setActiveView] = useState<ActiveView>("latest");
+  const [hydrated, setHydrated] = useState(false);
+  const [tab, setTab] = useState<FeedTab>("latest");
   const [gsFilter, setGsFilter] = useState<string>("All");
-  const [tagFilter, setTagFilter] = useState<string>(initialTag);
+  const [tagFilter, setTagFilter] = useState<string>("");
+
+  // Read initial ?tab= / ?tag= after hydration so SSR and client initial HTML match
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get("tab");
+    if (
+      t === "top" ||
+      t === "following" ||
+      t === "bookmarks" ||
+      t === "drafts" ||
+      t === "private"
+    ) {
+      setTab(t);
+      setActiveView(t);
+    } else if (t === "channels" || t === "profile") {
+      setActiveView(t);
+    }
+    const tg = (sp.get("tag") || "").trim().toLowerCase().replace(/^#+/, "");
+    if (tg) setTagFilter(tg);
+    setHydrated(true);
+  }, []);
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -98,33 +110,56 @@ function CommunityFeedContent() {
     Map<string, { posts: CommunityPost[]; cursor: Cursor | null; requiresAuth: boolean }>
   >(new Map());
 
-  // Sync filters when navigating to /community?tag=... or /community while already mounted
+  // Sync tab changes triggered from the persistent CommunityShell left rail (zero page reload!)
   useEffect(() => {
-    const t = searchParams.get("tab");
-    if (
-      t === "latest" ||
-      t === "top" ||
-      t === "following" ||
-      t === "bookmarks" ||
-      t === "drafts" ||
-      t === "private"
-    ) {
-      setTab(t);
-    } else if (!t) {
-      setTab("latest");
-    }
-    const tg = (searchParams.get("tag") || "").trim().toLowerCase().replace(/^#+/, "");
-    setTagFilter(tg);
-  }, [searchParams]);
+    const onTabChange = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail;
+      if (
+        next === "latest" ||
+        next === "top" ||
+        next === "following" ||
+        next === "bookmarks" ||
+        next === "drafts" ||
+        next === "private"
+      ) {
+        setTab(next);
+        setActiveView(next);
+      } else if (next === "channels" || next === "profile") {
+        setActiveView(next);
+      }
+    };
+    const onPopState = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab");
+      if (
+        t === "top" ||
+        t === "following" ||
+        t === "bookmarks" ||
+        t === "drafts" ||
+        t === "private"
+      ) {
+        setTab(t);
+        setActiveView(t);
+      } else if (t === "channels" || t === "profile") {
+        setActiveView(t);
+      } else {
+        setTab("latest");
+        setActiveView("latest");
+      }
+      setTagFilter((sp.get("tag") || "").trim().toLowerCase().replace(/^#+/, ""));
+    };
+    window.addEventListener("community:tab-change", onTabChange);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("community:tab-change", onTabChange);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, []);
 
-  const updateUrlParams = useCallback((nextTab: FeedTab, nextTag: string) => {
-    const p = new URLSearchParams();
-    if (nextTab !== "latest") p.set("tab", nextTab);
-    if (nextTag) p.set("tag", nextTag);
-    const qs = p.toString();
-    const nextUrl = qs ? `/community?${qs}` : "/community";
+  const updateUrlParams = useCallback((nextTab: FeedTab, _nextTag: string) => {
+    // Pure client-side event sync — never touches Next.js router or history.replaceState
     if (typeof window !== "undefined") {
-      window.history.replaceState(null, "", nextUrl);
+      window.dispatchEvent(new CustomEvent("community:tab-change", { detail: nextTab }));
     }
   }, []);
 
@@ -136,7 +171,6 @@ function CommunityFeedContent() {
 
   const [profile, setProfile] = useState<CommunityProfile | null>(null);
   const [isMod, setIsMod] = useState(false);
-  const [showProfileModal, setShowProfileModal] = useState(false);
   const [showGrievanceModal, setShowGrievanceModal] = useState(false);
   const [reportTarget, setReportTarget] = useState<CommunityPost | null>(null);
 
@@ -257,8 +291,9 @@ function CommunityFeedContent() {
   }, [loadProfileAndDiscover]);
 
   useEffect(() => {
+    if (!hydrated) return;
     fetchFeed({ reset: true });
-  }, [fetchFeed]);
+  }, [hydrated, fetchFeed]);
 
   // Debounce search query
   useEffect(() => {
@@ -303,6 +338,7 @@ function CommunityFeedContent() {
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error);
+      feedCacheRef.current.clear();
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId
@@ -349,6 +385,7 @@ function CommunityFeedContent() {
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error);
+      feedCacheRef.current.clear();
       setPosts((prev) => {
         const updated = prev.map((p) =>
           p.id === postId ? { ...p, viewer_has_bookmarked: data.bookmarked } : p
@@ -529,6 +566,33 @@ function CommunityFeedContent() {
     }
   };
 
+  const handleOpenChannels = useCallback(() => {
+    setActiveView("channels");
+    window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "channels" }));
+  }, []);
+
+  const handleOpenReadingList = useCallback(() => {
+    setTab("bookmarks");
+    setActiveView("bookmarks");
+    updateUrlParams("bookmarks", tagFilter);
+  }, [tagFilter, updateUrlParams]);
+
+  const handleOpenGrievance = useCallback(() => {
+    setShowGrievanceModal(true);
+  }, []);
+
+  const handleTagClick = useCallback(
+    (tag: string) => {
+      setTagFilter(tag);
+      updateUrlParams(tab, tag);
+    },
+    [tab, updateUrlParams]
+  );
+
+  const handleReportPost = useCallback((p: CommunityPost) => {
+    setReportTarget(p);
+  }, []);
+
   const handleAdminDelete = async (post: CommunityPost) => {
     if (!confirm(`Delete "${post.title}" from the Community feed?`)) return;
     const token = await getAuthToken();
@@ -542,6 +606,7 @@ function CommunityFeedContent() {
       body: JSON.stringify({ action: "remove_post", target_id: post.id }),
     });
     if (res.ok) {
+      feedCacheRef.current.clear();
       setPosts((prev) => prev.filter((p) => p.id !== post.id));
       setTrending((prev) => prev.filter((t) => t.id !== post.id));
     } else {
@@ -563,88 +628,26 @@ function CommunityFeedContent() {
     { id: "following", label: "Following" },
   ];
 
+  if (activeView === "channels") {
+    return (
+      <div className="w-full py-2">
+        <ChannelsDirectoryPage />
+      </div>
+    );
+  }
+
+  if (activeView === "profile") {
+    return (
+      <div className="w-full py-2">
+        <CommunityProfileView />
+      </div>
+    );
+  }
+
   return (
-    <div className="w-full max-w-[1220px] mx-auto px-3 sm:px-6 py-4 sm:py-5 overflow-x-clip">
-      <div className="grid grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)] min-[1400px]:grid-cols-[208px_minmax(0,640px)_280px] gap-6 min-[1400px]:gap-8 items-start justify-center">
-        {/* Left Rail: Authentic Substack Vertical Navigation */}
-        <aside className="hidden lg:flex flex-col sticky top-4 gap-0.5 pr-2 min-w-0">
-          {/* PrepAssist Community Logo */}
-          <Link
-            href="/community"
-            className="!flex !justify-start !min-h-[44px] px-3 mb-2 gap-2.5 text-[#181818]"
-          >
-            <img
-              src="/og-community-logo.jpg"
-              alt="PrepAssist"
-              className="w-7 h-7 rounded-md object-contain shrink-0"
-            />
-            <span className="font-serif text-[20px] font-bold tracking-[-0.02em] leading-none">
-              Community
-            </span>
-          </Link>
-
-          {tabItems.map(({ id, label, icon: Icon }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setTab(id);
-                  updateUrlParams(id, tagFilter);
-                }}
-                className={`!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] gap-3.5 transition-colors ${
-                  active
-                    ? "text-[#181818] font-bold bg-[#F7F7F7]"
-                    : "text-[#555555] hover:text-[#181818] hover:bg-[#F7F7F7] font-medium"
-                }`}
-              >
-                <Icon
-                  className={`w-[20px] h-[20px] shrink-0 ${
-                    active ? "text-[#181818]" : "text-[#666666]"
-                  }`}
-                />
-                {label}
-              </button>
-            );
-          })}
-
-          <Link
-            href="/community/channels"
-            className="!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] font-medium text-[#555555] hover:text-[#181818] hover:bg-[#F7F7F7] gap-3.5 transition-colors"
-          >
-            <BookMarked className="w-[20px] h-[20px] text-[#666666] shrink-0" />
-            Channels
-          </Link>
-
-          <Link
-            href="/community/profile"
-            className="!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] font-medium text-[#555555] hover:text-[#181818] hover:bg-[#F7F7F7] gap-3.5 transition-colors"
-          >
-            <UserCircle2 className="w-[20px] h-[20px] text-[#666666] shrink-0" />
-            <span>Profile</span>
-          </Link>
-
-          {isMod && (
-            <Link
-              href="/community/moderation"
-              className="!flex !justify-start !min-h-[42px] px-3 rounded-xl text-[15px] font-medium text-[#92400E] hover:bg-[#FFFBEB] gap-3.5 transition-colors"
-            >
-              <Shield className="w-[20px] h-[20px] shrink-0" />
-              Moderation
-            </Link>
-          )}
-
-          <Link
-            href="/community/new"
-            className="!min-h-[42px] mt-4 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-[15px] font-semibold px-5 gap-2 transition-colors w-full"
-          >
-            <PenSquare className="w-4 h-4" />
-            Create
-          </Link>
-        </aside>
-
-        {/* Center Column: Exact Substack Reading & Feed Stream */}
+    <div className="w-full py-4 sm:py-5 overflow-x-clip">
+      <div className="grid grid-cols-1 min-[1400px]:grid-cols-[minmax(0,640px)_280px] gap-6 min-[1400px]:gap-8 items-start justify-center">
+        {/* Center Column: Exact Substack Reading & Feed Stream (left rail is persistent in CommunityShell) */}
         <div className="min-w-0 w-full max-w-[640px] mx-auto">
           {/* Mobile / Tablet Compact Top Bar (< lg) */}
           <div className="lg:hidden flex items-center justify-between gap-2 pb-3 mb-2 border-b border-[#EBEBEB]">
@@ -663,19 +666,27 @@ function CommunityFeedContent() {
             </Link>
 
             <div className="flex items-center gap-1.5">
-              <Link
-                href="/community/channels"
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveView("channels");
+                  window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "channels" }));
+                }}
                 className="!min-h-[34px] rounded-full bg-[#F4F4F4] hover:bg-[#EBEBEB] text-[#181818] text-xs font-semibold px-3"
               >
                 Channels
-              </Link>
-              <Link
-                href="/community/profile"
+              </button>
+              <button
+                type="button"
                 aria-label="Profile"
+                onClick={() => {
+                  setActiveView("profile");
+                  window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "profile" }));
+                }}
                 className="!min-h-[34px] rounded-full bg-[#F4F4F4] hover:bg-[#EBEBEB] text-[#181818] text-xs font-semibold px-3"
               >
                 Profile
-              </Link>
+              </button>
               <Link
                 href="/community/new"
                 className="!min-h-[34px] rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold px-3.5"
@@ -1018,12 +1029,9 @@ function CommunityFeedContent() {
                       onToggleBookmark={handleToggleBookmark}
                       onToggleRestack={handleToggleRestack}
                       onToggleFollow={handleToggleFollow}
-                      onTagClick={(tag) => {
-                        setTagFilter(tag);
-                        updateUrlParams(tab, tag);
-                      }}
+                      onTagClick={handleTagClick}
                       onAdminDelete={handleAdminDelete}
-                      onReport={(p) => setReportTarget(p)}
+                      onReport={handleReportPost}
                       upvoting={upvotingId === post.id}
                     />
                   )
@@ -1047,214 +1055,20 @@ function CommunityFeedContent() {
           </div>
         </div>
 
-        {/* Right Rail (Desktop 1400px+): Authentic Substack Search, Channels, Following, Recommended, Rising */}
-        <aside className="hidden min-[1400px]:flex flex-col gap-4 sticky top-4 min-w-0 w-full">
-          {/* Substack Pill Search */}
-          <div className="relative">
-            <Search className="w-4 h-4 text-[#777777] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search briefs or @handle"
-              className="w-full rounded-full bg-[#F2F2F2] border border-transparent focus:border-[#E5E5E5] focus:bg-[#FFFFFF] pl-10 pr-8 py-2 text-sm text-[#181818] placeholder:text-[#777777] focus:outline-none transition-colors"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                onClick={() => setSearchInput("")}
-                className="!min-h-0 p-1 text-[#777777] hover:text-[#181818] absolute right-2.5 top-1/2 -translate-y-1/2"
-                aria-label="Clear search"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {/* Reading List Shortcut */}
-          <button
-            type="button"
-            onClick={() => {
-              setTab("bookmarks");
-              updateUrlParams("bookmarks", tagFilter);
-            }}
-            className="w-full !justify-between rounded-xl bg-[#FFFFFF] hover:bg-[#F7F7F7] border border-[#EBEBEB] px-4 py-3 text-sm font-semibold text-[#181818] transition-colors"
-          >
-            <span className="flex items-center gap-2.5">
-              <Bookmark className="w-4 h-4 text-[#FF6719]" />
-              Reading list
-            </span>
-            <span className="text-xs font-bold text-[#777777]">{bookmarkCount}</span>
-          </button>
-
-          {/* Channels (Substack Publications leaderboard) */}
-          {channels.length > 0 && (
-            <div className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-[15px] font-bold text-[#181818]">Channels</h3>
-                <Link
-                  href="/community/channels"
-                  className="!min-h-0 text-xs font-semibold text-[#777777] hover:text-[#181818]"
-                >
-                  See all
-                </Link>
-              </div>
-              <div className="space-y-3">
-                {channels.map((ch) => (
-                  <div key={ch.id} className="flex items-center justify-between gap-2.5">
-                    <Link
-                      href={`/community/c/${encodeURIComponent(ch.slug)}`}
-                      className="!flex !justify-start !min-h-0 items-center gap-2.5 min-w-0"
-                    >
-                      {ch.logo_url ? (
-                        <img
-                          src={ch.logo_url}
-                          alt={ch.name}
-                          onError={(e) => {
-                            e.currentTarget.style.display = "none";
-                          }}
-                          className="w-8 h-8 rounded-lg object-cover border border-[#EBEBEB] shrink-0"
-                        />
-                      ) : (
-                        <div className="w-8 h-8 rounded-lg bg-[#FFEFE7] text-[#FF6719] text-xs font-bold flex items-center justify-center shrink-0">
-                          {ch.name.slice(0, 1).toUpperCase()}
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-[13.5px] font-semibold text-[#181818] truncate">
-                          {ch.name}
-                        </p>
-                        <p className="text-[12px] text-[#777777] truncate">
-                          @{ch.owner_handle} · {ch.subscriber_count}{" "}
-                          {ch.subscriber_count === 1 ? "sub" : "subs"}
-                        </p>
-                      </div>
-                    </Link>
-
-                    {!ch.viewer_is_owner && (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleChannelSubscribe(ch)}
-                        className={`!min-h-[30px] px-2.5 rounded-lg text-xs font-semibold shrink-0 transition-colors ${
-                          ch.viewer_is_subscribed
-                            ? "bg-[#F2F2F2] text-[#555555] hover:text-[#181818]"
-                            : "bg-[#FFEFE7] text-[#FF6719] hover:bg-[#FFE0D1]"
-                        }`}
-                      >
-                        {ch.viewer_is_subscribed ? "Subscribed" : "Subscribe"}
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Following (compact icon + username links to profile, above Recommended for you) */}
-          {followingWriters.length > 0 && (
-            <div className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-2.5">
-              <h3 className="text-[15px] font-bold text-[#181818]">Following</h3>
-              <div className="space-y-1">
-                {followingWriters.map((w) => (
-                  <Link
-                    key={w.user_id}
-                    href={`/community/u/${encodeURIComponent(w.handle)}`}
-                    className="!flex !justify-start !min-h-[38px] items-center gap-2.5 px-2 -mx-2 rounded-lg hover:bg-[#F5F5F5] transition-colors min-w-0"
-                  >
-                    <div className="w-7 h-7 rounded-full bg-[#FFEFE7] text-[#FF6719] text-xs font-bold flex items-center justify-center shrink-0">
-                      {w.handle.slice(0, 1).toUpperCase()}
-                    </div>
-                    <span className="text-[13.5px] font-semibold text-[#181818] truncate">
-                      @{w.handle}
-                    </span>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Recommended for you (excludes anyone already in Following) */}
-          {writers.length > 0 && (
-            <div className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-3">
-              <h3 className="text-[15px] font-bold text-[#181818]">
-                Recommended for you
-              </h3>
-              <div className="space-y-3">
-                {writers.map((w) => (
-                  <div key={w.user_id} className="flex items-center justify-between gap-2.5">
-                    <Link
-                      href={`/community/u/${encodeURIComponent(w.handle)}`}
-                      className="!flex !justify-start !min-h-0 items-center gap-2.5 min-w-0"
-                    >
-                      <div className="w-8 h-8 rounded-full bg-[#FFEFE7] text-[#FF6719] text-xs font-bold flex items-center justify-center shrink-0">
-                        {w.handle.slice(0, 1).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[13.5px] font-semibold text-[#181818] truncate">
-                          @{w.handle}
-                        </p>
-                        <p className="text-[12px] text-[#777777] truncate">
-                          UPSC {w.target_year} · {w.post_count || 0}{" "}
-                          {(w.post_count || 0) === 1 ? "brief" : "briefs"}
-                        </p>
-                      </div>
-                    </Link>
-
-                    <button
-                      type="button"
-                      onClick={() => handleToggleFollow(w.user_id)}
-                      className="!min-h-[30px] px-3 rounded-lg text-xs font-semibold shrink-0 transition-colors bg-[#FFEFE7] text-[#FF6719] hover:bg-[#FFE0D1]"
-                    >
-                      Follow
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Rising in Community (Substack numbered card) */}
-          {trending.length > 0 && (
-            <div className="rounded-2xl border border-[#EBEBEB] bg-[#FFFFFF] p-4 space-y-3">
-              <h3 className="text-[15px] font-bold text-[#181818]">
-                Rising in Community
-              </h3>
-              <div className="divide-y divide-[#F0F0F0]">
-                {trending.map((item, idx) => (
-                  <Link
-                    key={item.id}
-                    href={`/community/${item.id}`}
-                    className="!flex !justify-start !items-start !min-h-0 group gap-3 py-2.5 first:pt-0 last:pb-0"
-                  >
-                    <span className="text-sm font-bold text-[#777777] tabular-nums w-4 shrink-0 pt-0.5">
-                      {idx + 1}
-                    </span>
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-[13.5px] font-bold text-[#181818] group-hover:text-[#FF6719] leading-snug line-clamp-2 transition-colors">
-                        {item.title}
-                      </p>
-                      <p className="text-[12px] text-[#777777]">
-                        @{item.author_handle} · {item.gs_tag}
-                      </p>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Footer */}
-          <div className="px-1 flex items-center justify-between text-xs text-[#777777]">
-            <button
-              type="button"
-              onClick={() => setShowGrievanceModal(true)}
-              className="!min-h-0 hover:text-[#181818] gap-1.5"
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Copyright &amp; Grievance
-            </button>
-          </div>
-        </aside>
+        <FeedRightRail
+          searchInput={searchInput}
+          onSearchChange={setSearchInput}
+          bookmarkCount={bookmarkCount}
+          onOpenReadingList={handleOpenReadingList}
+          onOpenChannels={handleOpenChannels}
+          channels={channels}
+          onToggleChannelSubscribe={handleToggleChannelSubscribe}
+          followingWriters={followingWriters}
+          recommendedWriters={writers}
+          onToggleFollow={handleToggleFollow}
+          trending={trending}
+          onOpenGrievance={handleOpenGrievance}
+        />
       </div>
 
       {/* Modals */}
@@ -1264,13 +1078,6 @@ function CommunityFeedContent() {
         entityType="post"
         entityId={reportTarget?.id || ""}
         entityLabel={reportTarget?.title}
-      />
-
-      <ProfileModal
-        open={showProfileModal}
-        onClose={() => setShowProfileModal(false)}
-        profile={profile}
-        onSaved={(updated) => setProfile(updated)}
       />
 
       <GrievanceModal

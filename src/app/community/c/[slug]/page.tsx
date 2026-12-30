@@ -15,17 +15,14 @@ import {
   Settings,
   Trash2,
   Users,
-  X,
 } from "lucide-react";
 import { getAuthToken } from "@/lib/auth";
 import {
-  GS_TAGS,
   PRESET_COVERS,
   formatCompactCount,
   safeJson,
   type CommunityChannel,
   type CommunityPost,
-  type GsTag,
 } from "@/lib/community/types";
 import PostCard from "@/components/community/PostCard";
 import ReportModal from "@/components/community/ReportModal";
@@ -49,18 +46,7 @@ export default function ChannelDetailPage() {
   const [reportTarget, setReportTarget] = useState<CommunityPost | null>(null);
 
   // Manage Channel modal state
-  const [showManage, setShowManage] = useState(false);
-  const [editName, setEditName] = useState("");
-  const [editTagline, setEditTagline] = useState("");
-  const [editDesc, setEditDesc] = useState("");
-  const [editGsFocus, setEditGsFocus] = useState<GsTag[]>(["GS2"]);
-  const [editBannerUrl, setEditBannerUrl] = useState<string>(PRESET_COVERS[0].url);
-  const [editAvatarUrl, setEditAvatarUrl] = useState<string>("");
-  const [uploadingMedia, setUploadingMedia] = useState<"avatar" | "banner" | null>(null);
-  const [editPinnedId, setEditPinnedId] = useState<string>("");
-  const [saving, setSaving] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [manageError, setManageError] = useState<string | null>(null);
 
   const loadChannel = useCallback(async () => {
     if (!slug) return;
@@ -82,13 +68,6 @@ export default function ChannelDetailPage() {
       setIsMod(Boolean(data.is_moderator));
       setOwnerPlanActive(Boolean(data.owner_plan_active));
 
-      setEditName(ch.name);
-      setEditTagline(ch.tagline);
-      setEditDesc(ch.description || "");
-      setEditGsFocus(Array.isArray(ch.gs_focus) && ch.gs_focus.length ? ch.gs_focus : ["GS2"]);
-      setEditBannerUrl(ch.banner_url || PRESET_COVERS[0].url);
-      setEditAvatarUrl(ch.avatar_url || "");
-      setEditPinnedId(ch.pinned_post_id || "");
     } catch (err: any) {
       setError(err?.message || "Failed to load channel.");
     } finally {
@@ -132,71 +111,6 @@ export default function ChannelDetailPage() {
       setError(err?.message || "Subscription update failed.");
     } finally {
       setSubBusy(false);
-    }
-  };
-
-  const handleUploadChannelImage = async (kind: "avatar" | "banner", file: File) => {
-    setManageError(null);
-    setUploadingMedia(kind);
-    try {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Please sign in.");
-      const form = new FormData();
-      form.append("image", file);
-      form.append("rights_confirmed", "true");
-      const res = await fetch("/api/community/upload-cover", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: form,
-      });
-      const data = await safeJson(res);
-      if (!res.ok) throw new Error(data.error || "Image upload failed.");
-      const url = data.url || data.cover_image_url;
-      if (!url) throw new Error("Upload succeeded without image URL.");
-      if (kind === "avatar") {
-        setEditAvatarUrl(url);
-      } else {
-        setEditBannerUrl(url);
-      }
-    } catch (err: any) {
-      setManageError(err?.message || "Could not upload image.");
-    } finally {
-      setUploadingMedia(null);
-    }
-  };
-
-  const handleSaveChannel = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!channel) return;
-    setManageError(null);
-    setSaving(true);
-    try {
-      const token = await getAuthToken();
-      if (!token) throw new Error("Please sign in.");
-      const res = await fetch(`/api/community/channels/${encodeURIComponent(channel.slug)}`, {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          name: editName.trim(),
-          tagline: editTagline.trim(),
-          description: editDesc.trim(),
-          gs_focus: editGsFocus,
-          banner_url: editBannerUrl,
-          avatar_url: editAvatarUrl,
-          pinned_post_id: editPinnedId || "",
-        }),
-      });
-      const data = await safeJson(res);
-      if (!res.ok) throw new Error(data.error || "Could not update channel.");
-      setShowManage(false);
-      await loadChannel();
-    } catch (err: any) {
-      setManageError(err?.message || "Update failed.");
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -268,13 +182,15 @@ export default function ChannelDetailPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link
-          href="/community/channels"
-          className="!min-h-[34px] px-3 rounded-lg bg-[#F3EEE5] hover:bg-[#EAE2D6] border border-[#E5DFD3] text-[#44403C] text-xs font-semibold gap-1.5"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> All Channels
-        </Link>
+      <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2">
+        <div className="lg:hidden">
+          <Link
+            href="/community/channels"
+            className="!min-h-[34px] px-3 rounded-lg bg-[#F3EEE5] hover:bg-[#EAE2D6] border border-[#E5DFD3] text-[#44403C] text-xs font-semibold gap-1.5"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> All Channels
+          </Link>
+        </div>
 
         {(isOwner || isMod) && (
           <div className="flex items-center gap-2">
@@ -554,222 +470,6 @@ export default function ChannelDetailPage() {
       )}
 
       {/* Manage Channel Modal */}
-      {showManage && (
-        <div
-          className="fixed inset-0 z-[120] bg-[#1A1917]/40 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowManage(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-2xl bg-[#FFFFFF] border border-[#E5DFD3] shadow-lg overflow-hidden max-h-[90vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 border-b border-[#E5DFD3] flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#1A1917]">Manage Channel</h2>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setShowManage(false)}
-                className="!min-h-[32px] !min-w-[32px] rounded-lg hover:bg-[#F3EEE5] text-[#57534E]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveChannel} className="p-5 space-y-4 overflow-y-auto">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#57534E]">Channel Name</label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={60}
-                  value={editName}
-                  onChange={(e) => setEditName(e.target.value)}
-                  className="w-full rounded-lg bg-[#F3EEE5] border border-[#E5DFD3] px-3.5 py-2 text-sm text-[#1A1917] focus:outline-none focus:border-[#FF6719]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#57534E]">Tagline</label>
-                <input
-                  type="text"
-                  required
-                  minLength={10}
-                  maxLength={220}
-                  value={editTagline}
-                  onChange={(e) => setEditTagline(e.target.value)}
-                  className="w-full rounded-lg bg-[#F3EEE5] border border-[#E5DFD3] px-3.5 py-2 text-sm text-[#1A1917] focus:outline-none focus:border-[#FF6719]"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-[#57534E]">About Description</label>
-                <textarea
-                  rows={3}
-                  maxLength={1500}
-                  value={editDesc}
-                  onChange={(e) => setEditDesc(e.target.value)}
-                  className="w-full rounded-lg bg-[#F3EEE5] border border-[#E5DFD3] px-3.5 py-2 text-sm text-[#1A1917] focus:outline-none focus:border-[#FF6719]"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#57534E]">GS Focus (up to 3)</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {GS_TAGS.map((tag) => {
-                    const active = editGsFocus.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() =>
-                          setEditGsFocus((prev) =>
-                            prev.includes(tag)
-                              ? prev.length > 1
-                                ? prev.filter((t) => t !== tag)
-                                : prev
-                              : prev.length >= 3
-                              ? [...prev.slice(1), tag]
-                              : [...prev, tag]
-                          )
-                        }
-                        className={`!min-h-[30px] px-3 rounded-full text-xs font-semibold border ${
-                          active
-                            ? "bg-[#C2410C] border-[#C2410C] text-white"
-                            : "bg-[#FFFFFF] border-[#E5DFD3] text-[#57534E]"
-                        }`}
-                      >
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="space-y-2">
-                <label className="text-xs font-semibold text-[#57534E]">
-                  Channel Profile Image
-                </label>
-                <div className="flex items-center gap-3">
-                  <div className="w-14 h-14 rounded-xl overflow-hidden border border-[#E5DFD3] bg-[#FFEFE7] flex items-center justify-center shrink-0">
-                    {editAvatarUrl ? (
-                      <img
-                        src={editAvatarUrl}
-                        alt="Channel profile preview"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-lg font-bold text-[#FF6719]">
-                        {(editName || channel.name || "C").slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label className="cursor-pointer inline-flex items-center min-h-[34px] px-3 rounded-lg bg-[#F3EEE5] hover:bg-[#EAE2D6] border border-[#E5DFD3] text-xs font-semibold text-[#1A1917]">
-                      {uploadingMedia === "avatar" ? "Uploading..." : "Upload Profile Image"}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        disabled={uploadingMedia !== null}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) handleUploadChannelImage("avatar", f);
-                          e.currentTarget.value = "";
-                        }}
-                      />
-                    </label>
-                    {editAvatarUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setEditAvatarUrl("")}
-                        className="!min-h-[34px] px-2.5 rounded-lg text-xs font-semibold text-[#9F1239] hover:bg-[#FFF1F2]"
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-semibold text-[#57534E]">
-                    Cover Image / Banner
-                  </label>
-                  <label className="cursor-pointer inline-flex items-center min-h-[30px] px-2.5 rounded-lg bg-[#F3EEE5] hover:bg-[#EAE2D6] border border-[#E5DFD3] text-[11px] font-semibold text-[#1A1917]">
-                    {uploadingMedia === "banner" ? "Uploading..." : "Upload Cover"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="sr-only"
-                      disabled={uploadingMedia !== null}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) handleUploadChannelImage("banner", f);
-                        e.currentTarget.value = "";
-                      }}
-                    />
-                  </label>
-                </div>
-                <div className="h-20 w-full rounded-xl overflow-hidden border border-[#E5DFD3] bg-[#F3EEE5]">
-                  <img
-                    src={editBannerUrl || PRESET_COVERS[0].url}
-                    alt="Channel cover preview"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {PRESET_COVERS.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setEditBannerUrl(c.url)}
-                      className={`!block !min-h-0 rounded-lg overflow-hidden border ${
-                        editBannerUrl === c.url
-                          ? "border-[#FF6719] ring-2 ring-[#FF6719]/25"
-                          : "border-[#E5DFD3]"
-                      }`}
-                    >
-                      <img src={c.url} alt={c.label} className="w-full h-12 object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {posts.length > 0 && (
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-[#57534E]">
-                    Pinned Welcome Post
-                  </label>
-                  <select
-                    value={editPinnedId}
-                    onChange={(e) => setEditPinnedId(e.target.value)}
-                    className="w-full rounded-lg bg-[#F3EEE5] border border-[#E5DFD3] px-3 py-2 text-xs text-[#1A1917] focus:outline-none focus:border-[#FF6719]"
-                  >
-                    <option value="">None</option>
-                    {posts.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {manageError && (
-                <div className="rounded-lg bg-[#FFF1F2] border border-[#FECDD3] p-3 text-xs text-[#9F1239]">
-                  {manageError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full rounded-lg bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 text-white font-semibold text-sm py-2.5 gap-2"
-              >
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                Save Changes
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
       {reportTarget && (
         <ReportModal
           open={Boolean(reportTarget)}

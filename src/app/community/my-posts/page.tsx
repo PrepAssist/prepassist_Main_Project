@@ -166,12 +166,14 @@ export default function MyPostsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-1">
-          <Link
-            href="/community"
-            className="!min-h-[30px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#57534E] hover:text-[#1A1917]"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to Community
-          </Link>
+          <div className="lg:hidden">
+            <Link
+              href="/community"
+              className="!min-h-[30px] inline-flex items-center gap-1.5 text-xs font-semibold text-[#57534E] hover:text-[#1A1917]"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Community
+            </Link>
+          </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-[#1A1917] tracking-tight">
             My Posts
           </h1>

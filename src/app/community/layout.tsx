@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import CommunityShell from "@/components/community/CommunityShell";
 
 export const metadata: Metadata = {
   icons: {
@@ -27,12 +28,5 @@ export default function CommunityLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return (
-    <div
-      className="min-h-screen w-full bg-[#FFFFFF] text-[#181818] selection:bg-[#FF6719]/20 selection:text-[#181818]"
-      style={{ colorScheme: "light" }}
-    >
-      {children}
-    </div>
-  );
+  return <CommunityShell>{children}</CommunityShell>;
 }

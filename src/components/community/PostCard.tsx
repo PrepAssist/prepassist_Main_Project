@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowBigUp,
@@ -37,7 +37,7 @@ interface PostCardProps {
   upvoting?: boolean;
 }
 
-export default function PostCard({
+function PostCard({
   post,
   currentUserId,
   isModerator,
@@ -320,3 +320,5 @@ export default function PostCard({
     </article>
   );
 }
+
+export default memo(PostCard);

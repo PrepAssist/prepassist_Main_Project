@@ -184,12 +184,20 @@ export default function CommunityChannelsPage() {
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-[#EBEBEB]">
         <div className="space-y-1">
-          <Link
-            href="/community"
-            className="!flex !justify-start !min-h-[28px] text-xs font-semibold text-[#777777] hover:text-[#181818] gap-1.5"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to Community
-          </Link>
+          <div className="lg:hidden">
+            <Link
+              href="/community"
+              onClick={(e) => {
+                if (typeof window !== "undefined" && window.location.pathname === "/community") {
+                  e.preventDefault();
+                  window.dispatchEvent(new CustomEvent("community:tab-change", { detail: "latest" }));
+                }
+              }}
+              className="!flex !justify-start !min-h-[28px] text-xs font-semibold text-[#777777] hover:text-[#181818] gap-1.5"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> Back to Community
+            </Link>
+          </div>
           <h1 className="font-serif text-3xl font-bold text-[#181818] tracking-[-0.02em]">
             Channels
           </h1>
