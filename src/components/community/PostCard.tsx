@@ -20,6 +20,7 @@ import {
   estimateReadTimeMinutes,
   formatCompactCount,
   formatRelativeTime,
+  getGsTagLabel,
   type CommunityPost,
 } from "@/lib/community/types";
 
@@ -75,9 +76,9 @@ function PostCard({
   };
 
   return (
-    <article className="py-5 px-1 sm:px-2 hover:bg-[#FAFAFA]/70 transition-colors">
+    <article className="py-7 sm:py-8 px-1 sm:px-2 hover:bg-[#FAFAFA]/70 transition-colors">
       {/* Author Meta Row — Substack style */}
-      <div className="flex items-center gap-2.5 mb-2">
+      <div className="flex items-center gap-2.5 mb-3.5">
         <Link
           href={`/community/u/${encodeURIComponent(post.author_handle)}`}
           className="!min-h-0 w-6 h-6 rounded-full bg-[#FFEFE7] text-[#FF6719] text-[11px] font-bold shrink-0"
@@ -128,17 +129,17 @@ function PostCard({
         href={`/community/${post.id}`}
         className="!flex !min-h-0 !items-start group flex-col-reverse sm:flex-row gap-4 sm:gap-6"
       >
-        <div className="flex-1 min-w-0 space-y-1 w-full">
-          <h2 className="font-serif text-[19px] sm:text-[20px] font-bold text-[#181818] group-hover:text-[#FF6719] tracking-[-0.015em] leading-[1.28] line-clamp-2 transition-colors duration-150">
+        <div className="flex-1 min-w-0 space-y-2 w-full">
+          <h2 className="font-serif text-[19px] sm:text-[21px] font-bold text-[#181818] group-hover:text-[#FF6719] tracking-[-0.015em] leading-[1.3] line-clamp-2 transition-colors duration-150">
             {post.title}
           </h2>
 
-          <p className="text-[14.5px] text-[#555555] leading-[1.48] line-clamp-2 sm:line-clamp-3">
+          <p className="text-[14.5px] text-[#555555] leading-[1.55] line-clamp-3 sm:line-clamp-4">
             {post.summary}
           </p>
 
-          <div className="pt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#777777]">
-            <span className="font-medium text-[#363737]">{post.gs_tag}</span>
+          <div className="pt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#777777]">
+            <span className="font-medium text-[#363737]">{getGsTagLabel(post.gs_tag)}</span>
             <span className="text-[#CCCCCC]">·</span>
             <span>UPSC {post.author_target_year}</span>
             <span className="text-[#CCCCCC]">·</span>
@@ -170,7 +171,7 @@ function PostCard({
           </div>
         </div>
 
-        <div className="w-full sm:w-[144px] aspect-[16/9] sm:aspect-[4/3] rounded-xl overflow-hidden bg-[#F5F5F5] border border-[#EEEEEE] shrink-0 flex items-center justify-center">
+        <div className="w-full sm:w-[172px] aspect-[16/9] sm:aspect-[4/3] rounded-xl overflow-hidden bg-[#F5F5F5] border border-[#EEEEEE] shrink-0 flex items-center justify-center">
           <img
             src={post.cover_image_url || "/community-covers/parliament.svg"}
             alt={post.title}
@@ -192,7 +193,7 @@ function PostCard({
 
       {/* Subtle #tags row (plain Substack metadata style) */}
       {Array.isArray(post.tags) && post.tags.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <div className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
           {post.tags.slice(0, 4).map((tag) => (
             <button
               key={tag}
@@ -207,7 +208,7 @@ function PostCard({
       )}
 
       {/* Minimal Substack Action Strip */}
-      <div className="mt-2.5 flex items-center justify-between gap-2 text-[#666666]">
+      <div className="mt-3.5 flex items-center justify-between gap-2 text-[#666666]">
         <div className="flex items-center gap-1 sm:gap-3">
           <button
             type="button"

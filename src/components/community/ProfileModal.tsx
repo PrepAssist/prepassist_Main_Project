@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { X, UserCheck, Loader2, Users, FileText, Globe, Lock } from "lucide-react";
-import { safeJson, type CommunityProfile, type GsTag, type PostVisibility } from "@/lib/community/types";
+import { getGsTagLabel, safeJson, type CommunityProfile, type GsTag, type PostVisibility } from "@/lib/community/types";
 import { getAuthToken } from "@/lib/auth";
 
 interface ProfileModalProps {
@@ -423,7 +423,7 @@ export default function ProfileModal({
                               {p.title}
                             </Link>
                             <span className="text-[10px] font-bold text-[#57534E] shrink-0">
-                              {p.gs_tag}
+                              {getGsTagLabel(p.gs_tag)}
                             </span>
                           </div>
                           <div className="flex items-center gap-4 pt-1 border-t border-[#E5DFD3]">

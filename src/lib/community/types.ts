@@ -2,6 +2,20 @@ export type GsTag = 'GS1' | 'GS2' | 'GS3' | 'GS4' | 'Prelims' | 'Essay';
 
 export const GS_TAGS: GsTag[] = ['GS1', 'GS2', 'GS3', 'GS4', 'Prelims', 'Essay'];
 
+export const GS_TAG_LABELS: Record<GsTag, string> = {
+  GS1: 'News',
+  GS2: 'Opinion',
+  GS3: 'Discussion',
+  GS4: 'Analysis',
+  Prelims: 'Brief',
+  Essay: 'Essay',
+};
+
+export function getGsTagLabel(tag: string | undefined | null): string {
+  if (!tag) return 'News';
+  return GS_TAG_LABELS[tag as GsTag] || tag;
+}
+
 export const GS_TAG_STYLES: Record<GsTag, string> = {
   GS1: 'bg-[#F3EEE5] text-[#57534E] border-[#E5DFD3]',
   GS2: 'bg-[#F3EEE5] text-[#57534E] border-[#E5DFD3]',

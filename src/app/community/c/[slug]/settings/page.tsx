@@ -21,6 +21,7 @@ import {
   GS_TAGS,
   PRESET_COVERS,
   formatCompactCount,
+  getGsTagLabel,
   safeJson,
   type CommunityChannel,
   type CommunityPost,
@@ -559,7 +560,7 @@ export default function ChannelSettingsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#F0F0F0]">
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[#555555]">
-                    GS Focus <span className="font-normal text-[#999999]">(up to 3)</span>
+                    Categories <span className="font-normal text-[#999999]">(up to 3)</span>
                   </label>
                   <div className="flex flex-wrap gap-1.5">
                     {GS_TAGS.filter((t) => t !== "Essay").map((tag) => {
@@ -588,7 +589,7 @@ export default function ChannelSettingsPage() {
                               : "bg-[#F4F4F4] text-[#363737] hover:bg-[#EAEAEA]"
                           }`}
                         >
-                          {tag}
+                          {getGsTagLabel(tag)}
                         </button>
                       );
                     })}
@@ -688,7 +689,7 @@ export default function ChannelSettingsPage() {
                       key={tag}
                       className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#F4F4F4] text-[#363737]"
                     >
-                      {tag}
+                      {getGsTagLabel(tag)}
                     </span>
                   ))}
                 </div>

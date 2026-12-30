@@ -2,7 +2,7 @@
 
 import { ReactNode, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { LayoutDashboard, Users, FileText, LogOut, BookOpen, ListChecks, Hash, Network, FolderCheck, Tag, PenTool, Layers, Database, Menu, X, HeadphonesIcon, CreditCard, BellRing, StickyNote, Coins, Mail } from "lucide-react";
+import { LayoutDashboard, Users, FileText, LogOut, BookOpen, ListChecks, Hash, Network, FolderCheck, Tag, PenTool, Layers, Database, Menu, X, HeadphonesIcon, CreditCard, BellRing, StickyNote, Coins, Mail, ShieldAlert } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { auth } from "@/lib/firebase";
@@ -62,6 +62,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
           {[
             { name: 'Dashboard Overview', icon: <LayoutDashboard className="w-5 h-5" />, href: '/admin' },
             { name: 'User Ecosystem', icon: <Users className="w-5 h-5 text-indigo-400" />, href: '/admin/users' },
+            { name: 'Community Control', icon: <ShieldAlert className="w-5 h-5 text-orange-500" />, href: '/admin/community' },
             { name: 'Notes System', icon: <StickyNote className="w-5 h-5 text-amber-500" />, href: '/admin/notes-system' },
             { name: 'Global Financial Ledger', icon: <CreditCard className="w-5 h-5 text-emerald-500" />, href: '/admin/payments' },
             { name: 'Credits Deduct History & Analytics', icon: <Coins className="w-5 h-5 text-amber-500" />, href: '/admin/credits-history' },
@@ -93,10 +94,10 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <LayoutDashboard className="w-5 h-5" />
             <span>Student Dashboard</span>
           </Link>
-          <div onClick={handleAdminSignOut} className="px-4 py-3 text-red-400 hover:bg-red-500/10 rounded-xl cursor-pointer flex gap-3 transition">
+          <button type="button" onClick={handleAdminSignOut} className="!justify-start px-4 py-3 text-red-400 hover:bg-red-500/10 rounded-xl cursor-pointer flex gap-3 transition w-full text-left">
             <LogOut className="w-5 h-5" />
             <span className="font-medium">Sign Out</span>
-          </div>
+          </button>
         </div>
       </aside>
 

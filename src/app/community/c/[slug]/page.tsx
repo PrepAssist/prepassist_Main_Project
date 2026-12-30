@@ -20,6 +20,7 @@ import { getAuthToken } from "@/lib/auth";
 import {
   PRESET_COVERS,
   formatCompactCount,
+  getGsTagLabel,
   safeJson,
   type CommunityChannel,
   type CommunityPost,
@@ -332,7 +333,7 @@ export default function ChannelDetailPage() {
                   key={t}
                   className="px-2.5 py-0.5 rounded-full bg-[#F3EEE5] border border-[#E5DFD3] text-[10px] font-bold text-[#57534E]"
                 >
-                  {t}
+                  {getGsTagLabel(t)}
                 </span>
               ))}
             </div>

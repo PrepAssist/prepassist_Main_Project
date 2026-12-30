@@ -19,6 +19,7 @@ import {
 import { getAuthToken } from "@/lib/auth";
 import {
   GS_TAGS,
+  getGsTagLabel,
   PRESET_COVERS,
   formatCompactCount,
   safeJson,
@@ -259,7 +260,7 @@ export default function CommunityChannelsPage() {
                   : "bg-[#F4F4F4] text-[#363737] hover:bg-[#EAEAEA]"
               }`}
             >
-              {tag}
+              {tag === "All" ? "All" : getGsTagLabel(tag)}
             </button>
           ))}
         </div>
@@ -334,7 +335,7 @@ export default function CommunityChannelsPage() {
                             key={t}
                             className="px-2 py-0.5 rounded-md bg-[#F4F4F4] text-[11px] font-semibold text-[#555555]"
                           >
-                            {t}
+                            {getGsTagLabel(t)}
                           </span>
                         ))}
                       </div>
@@ -470,7 +471,7 @@ export default function CommunityChannelsPage() {
 
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-[#57534E]">
-                  GS Focus (pick up to 3)
+                  Categories (pick up to 3)
                 </label>
                 <div className="flex flex-wrap gap-1.5">
                   {GS_TAGS.map((tag) => {
@@ -486,7 +487,7 @@ export default function CommunityChannelsPage() {
                             : "bg-[#FFFFFF] border-[#E5DFD3] text-[#57534E]"
                         }`}
                       >
-                        {tag}
+                        {getGsTagLabel(tag)}
                       </button>
                     );
                   })}

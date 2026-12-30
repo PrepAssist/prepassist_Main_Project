@@ -18,6 +18,7 @@ import {
 import { getAuthToken } from "@/lib/auth";
 import {
   GS_TAGS,
+  getGsTagLabel,
   formatCompactCount,
   formatRelativeTime,
   safeJson,
@@ -102,7 +103,8 @@ export default function MyPostsPage() {
         return (
           p.title.toLowerCase().includes(q) ||
           p.summary.toLowerCase().includes(q) ||
-          p.gs_tag.toLowerCase().includes(q)
+          p.gs_tag.toLowerCase().includes(q) ||
+          getGsTagLabel(p.gs_tag).toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -261,7 +263,7 @@ export default function MyPostsPage() {
                     : "bg-[#FFFFFF] border-[#E5DFD3] text-[#57534E] hover:text-[#1A1917]"
                 }`}
               >
-                {tag}
+                {tag === "All" ? "All" : getGsTagLabel(tag)}
               </button>
             ))}
           </div>
@@ -319,7 +321,7 @@ export default function MyPostsPage() {
                 <div className="flex-1 min-w-0 space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2 py-0.5 rounded bg-[#F3EEE5] border border-[#E5DFD3] text-[10px] font-bold text-[#57534E]">
-                      {post.gs_tag}
+                      {getGsTagLabel(post.gs_tag)}
                     </span>
                     {isDraft ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFF1EB] border border-[#FFD8C4] text-[10px] font-bold text-[#C2410C]">

@@ -31,6 +31,7 @@ import {
 import { getAuthToken } from "@/lib/auth";
 import {
   GS_TAGS,
+  getGsTagLabel,
   GS_TAG_STYLES,
   PRESET_COVERS,
   getPresetCoverForTag,
@@ -1190,10 +1191,10 @@ function NewCommunityPostInner() {
             />
           </div>
 
-          {/* GS Paper Tag */}
+          {/* Post Category */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-[#6B645C]">
-              GS Paper Tag
+              Category
             </label>
             <div className="flex flex-wrap gap-2">
               {GS_TAGS.map((tag) => (
@@ -1206,13 +1207,13 @@ function NewCommunityPostInner() {
                       setCoverImageUrl(getPresetCoverForTag(tag));
                     }
                   }}
-                  className={`!min-h-[36px] px-4 rounded-xl text-xs font-bold border transition-colors ${
- gsTag === tag
- ? "bg-[#C2410C] border-[#C2410C] text-white"
- : "bg-[#F3EEE5] border-[#E5DFD3] text-[#57534E] hover:text-[#1A1917]"
- }`}
+                  className={`!min-h-[36px] px-4 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                    gsTag === tag
+                      ? "bg-[#C2410C] border-[#C2410C] text-white"
+                      : "bg-[#F3EEE5] border-[#E5DFD3] text-[#57534E] hover:text-[#1A1917]"
+                  }`}
                 >
-                  {tag}
+                  {getGsTagLabel(tag)}
                 </button>
               ))}
             </div>
@@ -1595,10 +1596,10 @@ function NewCommunityPostInner() {
                 <div className="flex-1 min-w-0 space-y-1">
                   <span
                     className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold border ${
- GS_TAG_STYLES[gsTag] || ""
- }`}
+                      GS_TAG_STYLES[gsTag] || ""
+                    }`}
                   >
-                    {gsTag}
+                    {getGsTagLabel(gsTag)}
                   </span>
                   <h4 className="text-sm sm:text-base font-bold text-[#1A1917] leading-snug line-clamp-2">
                     {title.trim() || "Your brief headline appears here"}
@@ -1818,7 +1819,7 @@ function NewCommunityPostInner() {
                     GS_TAG_STYLES[gsTag] || ""
                   }`}
                 >
-                  {gsTag}
+                  {getGsTagLabel(gsTag)}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium border ${

@@ -39,6 +39,7 @@ import {
   estimateReadTimeMinutes,
   formatCompactCount,
   formatRelativeTime,
+  getGsTagLabel,
   safeExternalUrl,
   safeJson,
   type CommunityComment,
@@ -711,7 +712,7 @@ export default function CommunityPostDetailPage() {
             <span
               className={`px-2.5 py-0.5 rounded-md text-xs font-semibold border ${tagStyle}`}
             >
-              {post.gs_tag}
+              {getGsTagLabel(post.gs_tag)}
             </span>
             {post.is_pinned && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]">
@@ -1049,7 +1050,7 @@ export default function CommunityPostDetailPage() {
                         >
                           <p className="text-xs font-semibold text-[#1A1917] line-clamp-1">{cp.title}</p>
                           <p className="text-[10px] text-[#6B645C] mt-0.5">
-                            {cp.gs_tag} · @{cp.author_handle}
+                            {getGsTagLabel(cp.gs_tag)} · @{cp.author_handle}
                           </p>
                         </Link>
                       ))}
@@ -1145,7 +1146,7 @@ export default function CommunityPostDetailPage() {
                   className="!block !min-h-0 rounded-xl bg-[#FAF7F2] hover:bg-[#FFF1EB] border border-[#E5DFD3] hover:border-[#FFD8C4] p-3.5 transition-colors space-y-1"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold text-[#C2410C]">{res.gs_tag}</span>
+                    <span className="text-[10px] font-bold text-[#C2410C]">{getGsTagLabel(res.gs_tag)}</span>
                     <span className="text-[10px] text-[#6B645C]">@{res.author_handle}</span>
                   </div>
                   <p className="text-xs sm:text-sm font-semibold text-[#1A1917] line-clamp-2">
@@ -1182,7 +1183,7 @@ export default function CommunityPostDetailPage() {
                   <Link href={`/community/${rp.post_id}`} className="!block !min-h-0 space-y-1">
                     <div className="flex items-center justify-between gap-2 pr-6">
                       <span className="text-[10px] font-bold text-[#57534E]">
-                        {rp.gs_tag} · @{rp.author_handle}
+                        {getGsTagLabel(rp.gs_tag)} · @{rp.author_handle}
                       </span>
                     </div>
                     <p className="text-xs sm:text-sm font-semibold text-[#1A1917] line-clamp-2">

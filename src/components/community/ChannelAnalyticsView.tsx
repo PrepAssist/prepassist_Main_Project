@@ -27,6 +27,7 @@ import {
 } from "recharts";
 import {
   formatCompactCount,
+  getGsTagLabel,
   type CommunityChannel,
   type CommunityPost,
 } from "@/lib/community/types";
@@ -530,7 +531,7 @@ export default function ChannelAnalyticsView({
                             </div>
                             <div className="flex items-center gap-2">
                               <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F4F4F4] text-[#666666]">
-                                {p.gs_tag}
+                                {getGsTagLabel(p.gs_tag)}
                               </span>
                               <div className="h-1 w-28 sm:w-36 rounded-full bg-[#F0F0F0] overflow-hidden">
                                 <div

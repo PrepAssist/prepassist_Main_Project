@@ -23,6 +23,7 @@ import {
 import { getAuthToken } from "@/lib/auth";
 import {
   GS_TAGS,
+  getGsTagLabel,
   safeJson,
   type CommunityPost,
   type CommunityProfile,
@@ -789,7 +790,7 @@ function CommunityFeedContent() {
                       : "bg-[#F4F4F4] text-[#363737] hover:bg-[#EAEAEA]"
                   }`}
                 >
-                  {tag}
+                  {tag === "All" ? "All" : getGsTagLabel(tag)}
                 </button>
               );
             })}
@@ -994,7 +995,7 @@ function CommunityFeedContent() {
                             <Lock className="w-3 h-3" /> Private
                           </span>
                           <span className="text-[11px] font-semibold text-[#57534E]">
-                            {post.gs_tag}
+                            {getGsTagLabel(post.gs_tag)}
                           </span>
                         </div>
                         <Link
@@ -1051,7 +1052,7 @@ function CommunityFeedContent() {
                             Draft
                           </span>
                           <span className="text-[11px] font-semibold text-[#57534E]">
-                            {post.gs_tag}
+                            {getGsTagLabel(post.gs_tag)}
                           </span>
                         </div>
                         <Link

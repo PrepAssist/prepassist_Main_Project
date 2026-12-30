@@ -17,7 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import { getAuthToken } from "@/lib/auth";
-import { formatCompactCount, safeJson, type CommunityProfile } from "@/lib/community/types";
+import { formatCompactCount, getGsTagLabel, safeJson, type CommunityProfile } from "@/lib/community/types";
 
 type ProfileTab = "posts" | "likes" | "replies" | "following" | "followers" | "channels";
 
@@ -633,7 +633,7 @@ export default function CommunityProfilePage() {
                           </div>
                           <div className="flex items-center gap-2.5 text-[11px] text-[#777777] tabular-nums shrink-0">
                             <span className="px-2 py-0.5 rounded-md bg-[#F4F4F4] font-semibold text-[#555555]">
-                              {p.gs_tag}
+                              {getGsTagLabel(p.gs_tag)}
                             </span>
                             {p.status !== "draft" && (
                               <>
@@ -682,7 +682,7 @@ export default function CommunityProfilePage() {
                             </p>
                             <p className="text-xs text-[#777777]">
                               {p.author_handle ? `@${p.author_handle} · ` : ""}
-                              {p.gs_tag}
+                              {getGsTagLabel(p.gs_tag)}
                             </p>
                           </div>
                           <div className="flex items-center gap-2.5 text-[11px] text-[#777777] tabular-nums shrink-0">

@@ -19,6 +19,7 @@ import {
 import { getAuthToken } from "@/lib/auth";
 import {
   formatRelativeTime,
+  getGsTagLabel,
   safeJson,
   type CommunityComment,
   type CommunityPost,
@@ -513,7 +514,7 @@ export default function CommunityModerationPage() {
                 </div>
                 <div className="flex-1 min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B645C]">
-                    <span className="font-bold text-[#C2410C]">{post.gs_tag}</span>
+                    <span className="font-bold text-[#C2410C]">{getGsTagLabel(post.gs_tag)}</span>
                     <span>@{post.author_handle}</span>
                     <span>· {formatRelativeTime(post.created_at)}</span>
                   </div>

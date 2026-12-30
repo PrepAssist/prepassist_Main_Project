@@ -3,7 +3,7 @@
 import { memo, useState } from "react";
 import Link from "next/link";
 import { Bookmark, Search, ShieldCheck, X } from "lucide-react";
-import type { CommunityProfile, GsTag } from "@/lib/community/types";
+import { getGsTagLabel, type CommunityProfile, type GsTag } from "@/lib/community/types";
 
 export interface RightRailTrendingItem {
   id: string;
@@ -243,7 +243,7 @@ function FeedRightRail({
                     {item.title}
                   </p>
                   <p className="text-[12px] text-[#777777]">
-                    @{item.author_handle} · {item.gs_tag}
+                    @{item.author_handle} · {getGsTagLabel(item.gs_tag)}
                   </p>
                 </div>
               </Link>
