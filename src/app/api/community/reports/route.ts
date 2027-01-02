@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import { requireCommunityUser } from '@/lib/community/server-auth';
 import { REPORT_REASONS, isValidFirestoreId, type ReportReason } from '@/lib/community/types';
 
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     if (user.profile.is_muted) {
       return NextResponse.json(
         { error: 'Your account is temporarily muted from submitting reports.' },

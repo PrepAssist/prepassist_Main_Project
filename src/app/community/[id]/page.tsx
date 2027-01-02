@@ -134,6 +134,16 @@ export default function CommunityPostDetailPage() {
     loadPost();
   }, [loadPost]);
 
+  // Close image lightbox on Escape regardless of focus target
+  useEffect(() => {
+    if (!showImageLightbox) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowImageLightbox(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showImageLightbox]);
+
   // Record a view once per browser session for this post (mark only after success)
   useEffect(() => {
     if (!postId || typeof window === "undefined") return;
@@ -159,114 +169,130 @@ export default function CommunityPostDetailPage() {
 
   const handleTogglePostUpvote = async () => {
     if (!post) return;
-    const token = await getAuthToken();
-    if (!token) {
-      setError("Please sign in to upvote.");
-      return;
-    }
+    try {
+      const token = await getAuthToken();
+      if (!token) {
+        setError("Please sign in to upvote.");
+        return;
+      }
 
-    const res = await fetch("/api/community/upvote", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ entity_type: "post", entity_id: post.id }),
-    });
-    const data = await safeJson(res).catch(() => null);
-    if (res.ok && data) {
-      setPost((prev) =>
-        prev
-          ? {
-              ...prev,
-              viewer_has_upvoted: data.upvoted,
-              upvote_count: data.upvote_count,
-            }
-          : prev
-      );
-    } else {
-      setError(data?.error || "Could not update upvote.");
+      const res = await fetch("/api/community/upvote", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ entity_type: "post", entity_id: post.id }),
+      });
+      const data = await safeJson(res).catch(() => null);
+      if (res.ok && data) {
+        setPost((prev) =>
+          prev
+            ? {
+                ...prev,
+                viewer_has_upvoted: data.upvoted,
+                upvote_count: data.upvote_count,
+              }
+            : prev
+        );
+      } else {
+        setError(data?.error || "Could not update upvote.");
+      }
+    } catch {
+      setError("Could not update upvote.");
     }
   };
 
   const handleTogglePostBookmark = async () => {
     if (!post) return;
-    const token = await getAuthToken();
-    if (!token) {
-      setError("Please sign in to save briefs.");
-      return;
-    }
-    const res = await fetch("/api/community/bookmark", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ post_id: post.id }),
-    });
-    const data = await safeJson(res).catch(() => null);
-    if (res.ok && data) {
-      setPost((prev) =>
-        prev ? { ...prev, viewer_has_bookmarked: data.bookmarked } : prev
-      );
-    } else {
-      setError(data?.error || "Could not update bookmark.");
+    try {
+      const token = await getAuthToken();
+      if (!token) {
+        setError("Please sign in to save briefs.");
+        return;
+      }
+      const res = await fetch("/api/community/bookmark", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ post_id: post.id }),
+      });
+      const data = await safeJson(res).catch(() => null);
+      if (res.ok && data) {
+        setPost((prev) =>
+          prev ? { ...prev, viewer_has_bookmarked: data.bookmarked } : prev
+        );
+      } else {
+        setError(data?.error || "Could not update bookmark.");
+      }
+    } catch {
+      setError("Could not update bookmark.");
     }
   };
 
   const handleTogglePostRestack = async () => {
     if (!post) return;
-    const token = await getAuthToken();
-    if (!token) {
-      setError("Please sign in to restack.");
-      return;
-    }
-    const res = await fetch("/api/community/restack", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ post_id: post.id }),
-    });
-    const data = await safeJson(res).catch(() => null);
-    if (res.ok && data) {
-      setPost((prev) =>
-        prev
-          ? {
-              ...prev,
-              viewer_has_restacked: data.restacked,
-              restack_count: data.restack_count,
-            }
-          : prev
-      );
-    } else {
-      setError(data?.error || "Could not restack this brief.");
+    try {
+      const token = await getAuthToken();
+      if (!token) {
+        setError("Please sign in to restack.");
+        return;
+      }
+      const res = await fetch("/api/community/restack", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ post_id: post.id }),
+      });
+      const data = await safeJson(res).catch(() => null);
+      if (res.ok && data) {
+        setPost((prev) =>
+          prev
+            ? {
+                ...prev,
+                viewer_has_restacked: data.restacked,
+                restack_count: data.restack_count,
+              }
+            : prev
+        );
+      } else {
+        setError(data?.error || "Could not restack this brief.");
+      }
+    } catch {
+      setError("Could not restack this brief.");
     }
   };
 
   const handleToggleFollowAuthor = async () => {
     if (!post) return;
-    const token = await getAuthToken();
-    if (!token) {
-      setError("Please sign in to follow writers.");
-      return;
-    }
-    const res = await fetch("/api/community/follow", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ target_user_id: post.author_id }),
-    });
-    const data = await safeJson(res).catch(() => null);
-    if (res.ok && data) {
-      setPost((prev) =>
-        prev ? { ...prev, viewer_is_following_author: data.following } : prev
-      );
-    } else {
-      setError(data?.error || "Could not update follow status.");
+    try {
+      const token = await getAuthToken();
+      if (!token) {
+        setError("Please sign in to follow writers.");
+        return;
+      }
+      const res = await fetch("/api/community/follow", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ target_user_id: post.author_id }),
+      });
+      const data = await safeJson(res).catch(() => null);
+      if (res.ok && data) {
+        setPost((prev) =>
+          prev ? { ...prev, viewer_is_following_author: data.following } : prev
+        );
+      } else {
+        setError(data?.error || "Could not update follow status.");
+      }
+    } catch {
+      setError("Could not update follow status.");
     }
   };
 
@@ -291,45 +317,49 @@ export default function CommunityPostDetailPage() {
   };
 
   const handleToggleCommentUpvote = async (commentId: string) => {
-    const token = await getAuthToken();
-    if (!token) return;
-    const res = await fetch("/api/community/upvote", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ entity_type: "comment", entity_id: commentId }),
-    });
-    const data = await safeJson(res).catch(() => null);
-    if (!res.ok || !data) {
-      setError(data?.error || "Could not update comment upvote.");
-      return;
-    }
+    try {
+      const token = await getAuthToken();
+      if (!token) return;
+      const res = await fetch("/api/community/upvote", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ entity_type: "comment", entity_id: commentId }),
+      });
+      const data = await safeJson(res).catch(() => null);
+      if (!res.ok || !data) {
+        setError(data?.error || "Could not update comment upvote.");
+        return;
+      }
 
-    setComments((prev) =>
-      prev.map((c) => {
-        if (c.id === commentId) {
+      setComments((prev) =>
+        prev.map((c) => {
+          if (c.id === commentId) {
+            return {
+              ...c,
+              viewer_has_upvoted: data.upvoted,
+              upvote_count: data.upvote_count,
+            };
+          }
           return {
             ...c,
-            viewer_has_upvoted: data.upvoted,
-            upvote_count: data.upvote_count,
+            replies: (c.replies || []).map((r) =>
+              r.id === commentId
+                ? {
+                    ...r,
+                    viewer_has_upvoted: data.upvoted,
+                    upvote_count: data.upvote_count,
+                  }
+                : r
+            ),
           };
-        }
-        return {
-          ...c,
-          replies: (c.replies || []).map((r) =>
-            r.id === commentId
-              ? {
-                  ...r,
-                  viewer_has_upvoted: data.upvoted,
-                  upvote_count: data.upvote_count,
-                }
-              : r
-          ),
-        };
-      })
-    );
+        })
+      );
+    } catch {
+      setError("Could not update comment upvote.");
+    }
   };
 
   const handleSubmitComment = async (e: React.FormEvent) => {
@@ -1609,6 +1639,12 @@ export default function CommunityPostDetailPage() {
             src={post.cover_image_url || "/community-covers/parliament.svg"}
             alt={post.title}
             onClick={(e) => e.stopPropagation()}
+            onError={(e) => {
+              const img = e.currentTarget;
+              if (!img.src.endsWith("/community-covers/parliament.svg")) {
+                img.src = "/community-covers/parliament.svg";
+              }
+            }}
             className="max-h-[90vh] max-w-[92vw] object-contain rounded-lg shadow-2xl"
           />
         </div>

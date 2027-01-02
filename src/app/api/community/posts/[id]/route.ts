@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import {
   deleteStorageCoverByUrl,
   getOptionalCommunityUser,
@@ -309,6 +310,7 @@ export async function DELETE(
 ) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     const { id } = await context.params;
     if (!isValidFirestoreId(id)) {
       return NextResponse.json({ error: 'Invalid post ID.' }, { status: 400 });
@@ -387,6 +389,7 @@ export async function PATCH(
 ) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     const { id } = await context.params;
     if (!isValidFirestoreId(id)) {
       return NextResponse.json({ error: 'Invalid post ID.' }, { status: 400 });
@@ -401,31 +404,6 @@ export async function PATCH(
     let coverUrlToDeleteAfterReplace: string | null = null;
     let finalVisibility: PostVisibility = 'public';
     let finalStatus: PostStatus = 'active';
-
-    if (
-      body?.status === 'active' &&
-      !isModerator(user)
-    ) {
-      const checkSnap = await postRef.get();
-      if (checkSnap.exists) {
-        const checkPost = checkSnap.data() as CommunityPost;
-        const clearingChannel =
-          body?.channel_id !== undefined &&
-          (body.channel_id === null || String(body.channel_id).trim() === '');
-        if (checkPost.status === 'draft' && checkPost.channel_id && !clearingChannel) {
-          const plan = await getOwnerActiveUltimateStatus(user.uid);
-          if (!plan.is_ultimate) {
-            return NextResponse.json(
-              {
-                error: 'Your Ultimate plan has expired. Renew to publish into your channel.',
-                upgrade_required: true,
-              },
-              { status: 403 }
-            );
-          }
-        }
-      }
-    }
 
     await adminDb.runTransaction(async (tx: any) => {
       const snap = await tx.get(postRef);
@@ -702,7 +680,7 @@ export async function PATCH(
         ? await Promise.all(rawCandidatePins.map((pid) => tx.get(adminDb.collection('community_posts').doc(pid))))
         : [];
 
-      // Support updating/clearing channel_id on draft edits (strictly gated on ownership + active Ultimate plan)
+      // Support updating/clearing channel_id on draft edits (strictly gated on channel ownership)
       let hasChannelUpdate = false;
       let nextChannelId: string | null = null;
       let nextChannelSlug: string | null = null;
@@ -721,13 +699,6 @@ export async function PATCH(
           }
           if (targetChSnap.data()?.owner_id !== user.uid) {
             throw Object.assign(new Error('Only the channel owner can publish into this channel.'), { status: 403 });
-          }
-          const planCheck = await getOwnerActiveUltimateStatus(user.uid);
-          if (!planCheck.is_ultimate) {
-            throw Object.assign(
-              new Error('Your Ultimate plan has expired. Renew to publish into your channel.'),
-              { status: 403 }
-            );
           }
           hasChannelUpdate = true;
           nextChannelId = targetChSnap.id;

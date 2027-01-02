@@ -459,6 +459,7 @@ function CommunityFeedContent() {
       });
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error);
+      feedCacheRef.current.clear();
       setPosts((prev) =>
         prev.map((p) =>
           p.id === postId
@@ -498,6 +499,7 @@ function CommunityFeedContent() {
       const data = await safeJson(res);
       if (!res.ok) throw new Error(data.error);
 
+      feedCacheRef.current.clear();
       setPosts((prev) =>
         prev.map((p) =>
           p.author_id === targetUserId
@@ -615,23 +617,27 @@ function CommunityFeedContent() {
 
   const handleAdminDelete = async (post: CommunityPost) => {
     if (!confirm(`Delete "${post.title}" from the Community feed?`)) return;
-    const token = await getAuthToken();
-    if (!token) return;
-    const res = await fetch("/api/community/moderation", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ action: "remove_post", target_id: post.id }),
-    });
-    if (res.ok) {
-      feedCacheRef.current.clear();
-      setPosts((prev) => prev.filter((p) => p.id !== post.id));
-      setTrending((prev) => prev.filter((t) => t.id !== post.id));
-    } else {
-      const data = await safeJson(res).catch(() => ({}));
-      setError(data?.error || "Could not delete post.");
+    try {
+      const token = await getAuthToken();
+      if (!token) return;
+      const res = await fetch("/api/community/moderation", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: "remove_post", target_id: post.id }),
+      });
+      if (res.ok) {
+        feedCacheRef.current.clear();
+        setPosts((prev) => prev.filter((p) => p.id !== post.id));
+        setTrending((prev) => prev.filter((t) => t.id !== post.id));
+      } else {
+        const data = await safeJson(res).catch(() => ({}));
+        setError(data?.error || "Could not delete post.");
+      }
+    } catch {
+      setError("Could not delete post. Please try again.");
     }
   };
 
@@ -1012,21 +1018,26 @@ function CommunityFeedContent() {
                         <button
                           type="button"
                           onClick={async () => {
-                            const token = await getAuthToken();
-                            if (!token) return;
-                            const res = await fetch(`/api/community/posts/${encodeURIComponent(post.id)}`, {
-                              method: "PATCH",
-                              headers: {
-                                "Content-Type": "application/json",
-                                Authorization: `Bearer ${token}`,
-                              },
-                              body: JSON.stringify({ visibility: "public" }),
-                            });
-                            if (res.ok) {
-                              setPosts((prev) => prev.filter((p) => p.id !== post.id));
-                            } else {
-                              const d = await safeJson(res).catch(() => ({}));
-                              setError(d?.error || "Could not make post public.");
+                            try {
+                              const token = await getAuthToken();
+                              if (!token) return;
+                              const res = await fetch(`/api/community/posts/${encodeURIComponent(post.id)}`, {
+                                method: "PATCH",
+                                headers: {
+                                  "Content-Type": "application/json",
+                                  Authorization: `Bearer ${token}`,
+                                },
+                                body: JSON.stringify({ visibility: "public" }),
+                              });
+                              if (res.ok) {
+                                feedCacheRef.current.clear();
+                                setPosts((prev) => prev.filter((p) => p.id !== post.id));
+                              } else {
+                                const d = await safeJson(res).catch(() => ({}));
+                                setError(d?.error || "Could not make post public.");
+                              }
+                            } catch {
+                              setError("Could not make post public. Please try again.");
                             }
                           }}
                           className="!min-h-[34px] px-3.5 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold gap-1.5 cursor-pointer transition-all active:scale-[0.98]"
@@ -1077,17 +1088,22 @@ function CommunityFeedContent() {
                           aria-label="Delete draft"
                           onClick={async () => {
                             if (!confirm(`Delete draft "${post.title || "Untitled draft"}"?`)) return;
-                            const token = await getAuthToken();
-                            if (!token) return;
-                            const res = await fetch(`/api/community/posts/${encodeURIComponent(post.id)}`, {
-                              method: "DELETE",
-                              headers: { Authorization: `Bearer ${token}` },
-                            });
-                            if (res.ok) {
-                              setPosts((prev) => prev.filter((p) => p.id !== post.id));
-                            } else {
-                              const d = await safeJson(res).catch(() => ({}));
-                              setError(d?.error || "Could not delete draft.");
+                            try {
+                              const token = await getAuthToken();
+                              if (!token) return;
+                              const res = await fetch(`/api/community/posts/${encodeURIComponent(post.id)}`, {
+                                method: "DELETE",
+                                headers: { Authorization: `Bearer ${token}` },
+                              });
+                              if (res.ok) {
+                                feedCacheRef.current.clear();
+                                setPosts((prev) => prev.filter((p) => p.id !== post.id));
+                              } else {
+                                const d = await safeJson(res).catch(() => ({}));
+                                setError(d?.error || "Could not delete draft.");
+                              }
+                            } catch {
+                              setError("Could not delete draft. Please try again.");
                             }
                           }}
                           className="!min-h-[34px] px-3 rounded-lg bg-[#F4F4F4] hover:bg-[#FFF1F2] text-[#555555] hover:text-[#BE123C] text-xs font-semibold cursor-pointer transition-colors"

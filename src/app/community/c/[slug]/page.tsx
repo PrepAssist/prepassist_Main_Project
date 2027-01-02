@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   BookMarked,
   Check,
-  Crown,
   FileText,
   Loader2,
   PenSquare,
@@ -38,7 +37,6 @@ export default function ChannelDetailPage() {
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [isOwner, setIsOwner] = useState(false);
   const [isMod, setIsMod] = useState(false);
-  const [ownerPlanActive, setOwnerPlanActive] = useState(true);
 
   const [tab, setTab] = useState<"posts" | "about">("posts");
   const [loading, setLoading] = useState(true);
@@ -67,7 +65,6 @@ export default function ChannelDetailPage() {
       setPosts(Array.isArray(data.posts) ? data.posts : []);
       setIsOwner(Boolean(data.is_owner));
       setIsMod(Boolean(data.is_moderator));
-      setOwnerPlanActive(Boolean(data.owner_plan_active));
 
     } catch (err: any) {
       setError(err?.message || "Failed to load channel.");
@@ -195,7 +192,7 @@ export default function ChannelDetailPage() {
 
         {(isOwner || isMod) && (
           <div className="flex items-center gap-2">
-            {isOwner && ownerPlanActive && (
+            {isOwner && (
               <>
                 <Link
                   href={`/community/new?channel=${encodeURIComponent(channel.slug)}`}
@@ -221,26 +218,6 @@ export default function ChannelDetailPage() {
           </div>
         )}
       </div>
-
-      {/* Owner Expiry Read-Only Banner */}
-      {isOwner && !ownerPlanActive && (
-        <div className="rounded-xl bg-[#FFFBEB] border border-[#FCD34D] p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <p className="text-xs font-bold text-[#92400E] inline-flex items-center gap-1.5">
-              <Crown className="w-4 h-4" /> Channel is in read-only mode
-            </p>
-            <p className="text-xs text-[#78350F]">
-              Your Ultimate plan has expired. Existing posts and subscribers stay intact — renew to edit or publish new posts.
-            </p>
-          </div>
-          <Link
-            href="/pricing"
-            className="!min-h-[34px] px-4 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white text-xs font-semibold shrink-0"
-          >
-            Renew Ultimate
-          </Link>
-        </div>
-      )}
 
       {error && (
         <div className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] p-3.5 text-xs text-[#9F1239] font-semibold">

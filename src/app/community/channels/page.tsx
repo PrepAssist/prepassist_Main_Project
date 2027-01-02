@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BookMarked,
-  Crown,
   Loader2,
   Plus,
   Search,
@@ -14,7 +13,6 @@ import {
   FileText,
   X,
   Check,
-  Sparkles,
 } from "lucide-react";
 import { getAuthToken } from "@/lib/auth";
 import {
@@ -31,8 +29,6 @@ export default function CommunityChannelsPage() {
   const router = useRouter();
   const [channels, setChannels] = useState<CommunityChannel[]>([]);
   const [myChannel, setMyChannel] = useState<CommunityChannel | null>(null);
-  const [isUltimate, setIsUltimate] = useState(false);
-  const [planTier, setPlanTier] = useState<string>("free");
   const [canCreate, setCanCreate] = useState(false);
 
   const [searchInput, setSearchInput] = useState("");
@@ -42,7 +38,6 @@ export default function CommunityChannelsPage() {
   const [subBusyId, setSubBusyId] = useState<string | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [showUpgradeModal, setShowUpgradeModal] = useState(false);
 
   // Create form state
   const [name, setName] = useState("");
@@ -51,6 +46,7 @@ export default function CommunityChannelsPage() {
   const [description, setDescription] = useState("");
   const [gsFocus, setGsFocus] = useState<GsTag[]>(["GS2"]);
   const [bannerUrl, setBannerUrl] = useState<string>(PRESET_COVERS[0].url);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -72,8 +68,6 @@ export default function CommunityChannelsPage() {
 
       setChannels(Array.isArray(data.channels) ? data.channels : []);
       setMyChannel(data.my_channel || null);
-      setIsUltimate(Boolean(data.is_ultimate));
-      setPlanTier(String(data.plan_tier || "free"));
       setCanCreate(Boolean(data.can_create_channel));
     } catch (err: any) {
       setError(err?.message || "Failed to load channels.");
@@ -88,6 +82,15 @@ export default function CommunityChannelsPage() {
     }, 250);
     return () => clearTimeout(t);
   }, [loadChannels]);
+
+  useEffect(() => {
+    if (!showCreateModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !creating) setShowCreateModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showCreateModal, creating]);
 
   const handleToggleSubscribe = async (channel: CommunityChannel) => {
     setSubBusyId(channel.id);
@@ -147,15 +150,11 @@ export default function CommunityChannelsPage() {
           description: description.trim(),
           gs_focus: gsFocus,
           banner_url: bannerUrl,
+          terms_accepted: termsAccepted,
         }),
       });
       const data = await safeJson(res);
       if (!res.ok) {
-        if (data.upgrade_required) {
-          setShowCreateModal(false);
-          setShowUpgradeModal(true);
-          return;
-        }
         throw new Error(data.error || "Could not create channel.");
       }
 
@@ -203,7 +202,7 @@ export default function CommunityChannelsPage() {
             Channels
           </h1>
           <p className="text-sm text-[#666666]">
-            UPSC publications curated by Ultimate members. Free to read and subscribe.
+            UPSC publications curated by the community. Free to read, subscribe, and start your own.
           </p>
         </div>
 
@@ -213,6 +212,7 @@ export default function CommunityChannelsPage() {
               type="button"
               onClick={() => {
                 setFormError(null);
+                setTermsAccepted(false);
                 setShowCreateModal(true);
               }}
               className="!min-h-[36px] px-4 rounded-full bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold gap-1.5"
@@ -276,7 +276,7 @@ export default function CommunityChannelsPage() {
           <BookMarked className="w-7 h-7 text-[#FF6719] mx-auto" />
           <h2 className="text-base font-bold text-[#181818]">No channels found</h2>
           <p className="text-sm text-[#777777] max-w-sm mx-auto">
-            Try another filter or check back once more Ultimate members launch channels.
+            Try another filter or be the first to launch a channel for this topic.
           </p>
         </div>
       ) : (
@@ -387,18 +387,23 @@ export default function CommunityChannelsPage() {
         </div>
       )}
 
-      {/* Create Channel Modal (Active Ultimate Users) */}
+      {/* Create Channel Modal */}
       {showCreateModal && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-channel-modal-title"
           className="fixed inset-0 z-[120] bg-[#1A1917]/40 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowCreateModal(false)}
+          onClick={() => !creating && setShowCreateModal(false)}
         >
           <div
             className="w-full max-w-lg rounded-2xl bg-[#FFFFFF] border border-[#E5DFD3] shadow-lg overflow-hidden max-h-[90vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 border-b border-[#E5DFD3] flex items-center justify-between">
-              <h2 className="text-base font-bold text-[#1A1917]">Create Your Channel</h2>
+              <h2 id="create-channel-modal-title" className="text-base font-bold text-[#1A1917]">
+                Create Your Channel
+              </h2>
               <button
                 type="button"
                 aria-label="Close modal"
@@ -514,6 +519,47 @@ export default function CommunityChannelsPage() {
                 </div>
               </div>
 
+              {/* End-to-end Channel Terms & Conditions */}
+              <div className="space-y-2 rounded-xl border border-[#E5DFD3] bg-[#FAF7F2] p-3.5">
+                <p className="text-xs font-bold text-[#1A1917]">
+                  Channel Terms &amp; Conditions
+                </p>
+                <div className="max-h-36 overflow-y-auto pr-1 space-y-2 text-[11.5px] leading-relaxed text-[#57534E]">
+                  <p>
+                    <strong>1. Original Content &amp; Copyright:</strong> Only publish your own analysis, summaries, and notes. Do not upload pirated PDFs, paid coaching material, copyrighted newspaper scans, or plagiarized articles.
+                  </p>
+                  <p>
+                    <strong>2. UPSC &amp; Academic Relevance:</strong> Keep your channel focused on UPSC preparation and public policy. Spam, affiliate links, external promo ads, and unsolicited Telegram/WhatsApp/paid-course invite links are strictly prohibited.
+                  </p>
+                  <p>
+                    <strong>3. Community Conduct:</strong> Maintain respectful, constructive discussion. Harassment, hate speech, personal attacks, impersonation, and deliberate misinformation are not allowed.
+                  </p>
+                  <p>
+                    <strong>4. Moderation &amp; Enforcement:</strong> PrepAssist administrators may edit, suspend, or permanently delete channels and posts that violate these terms, and may mute, suspend, or ban accounts for repeated or severe violations.
+                  </p>
+                  <p>
+                    <strong>5. Visibility &amp; Privacy:</strong> Channel names, handles, branding, and public posts are visible to all Community readers. Posts marked Private remain visible only to you and authorized administrators.
+                  </p>
+                  <p>
+                    <strong>6. Ownership &amp; Responsibility:</strong> Each account may own one active channel. You remain solely responsible for everything published under your channel handle and for ensuring you have rights to uploaded images.
+                  </p>
+                  <p>
+                    <strong>7. Updates to Terms:</strong> These terms may be updated from time to time. Continued operation of your channel constitutes acceptance of the latest version (v2027-01).
+                  </p>
+                </div>
+                <label className="flex items-start gap-2.5 pt-2 border-t border-[#E5DFD3] text-xs text-[#1A1917] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#C8BFB0] text-[#FF6719] focus:ring-[#FF6719] shrink-0"
+                  />
+                  <span>
+                    I have read and agree to the <strong>Channel Terms &amp; Conditions</strong> and understand violations may lead to channel removal or account suspension.
+                  </span>
+                </label>
+              </div>
+
               {formError && (
                 <div className="rounded-lg bg-[#FFF1F2] border border-[#FECDD3] p-3 text-xs text-[#9F1239] font-medium">
                   {formError}
@@ -522,63 +568,13 @@ export default function CommunityChannelsPage() {
 
               <button
                 type="submit"
-                disabled={creating}
+                disabled={creating || !termsAccepted}
                 className="w-full rounded-lg bg-[#C2410C] hover:bg-[#9A3412] disabled:opacity-50 text-white font-semibold text-sm py-2.5 gap-2"
               >
                 {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                 Launch Channel
               </button>
             </form>
-          </div>
-        </div>
-      )}
-
-      {/* Upgrade to Ultimate Modal (Free / Starter / Pro / Expired Users) */}
-      {showUpgradeModal && (
-        <div
-          className="fixed inset-0 z-[120] bg-[#1A1917]/40 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setShowUpgradeModal(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl bg-[#FFFFFF] border border-[#E5DFD3] shadow-lg p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="w-11 h-11 rounded-xl bg-[#FFF1EB] border border-[#FFD8C4] flex items-center justify-center text-[#C2410C]">
-                <Crown className="w-5 h-5" />
-              </div>
-              <button
-                type="button"
-                aria-label="Close modal"
-                onClick={() => setShowUpgradeModal(false)}
-                className="!min-h-[32px] !min-w-[32px] rounded-lg hover:bg-[#F3EEE5] text-[#57534E]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-bold text-[#1A1917]">
-                Channels are exclusive to Ultimate
-              </h2>
-              <p className="text-sm text-[#57534E] leading-relaxed">
-                Your current plan is <span className="font-semibold text-[#1A1917] uppercase">{planTier}</span>. Upgrade to the <strong>UPSC Ultimate Plan</strong> to launch your own Substack-style publication, pin a welcome post, and grow subscribers.
-              </p>
-            </div>
-            <div className="flex items-center gap-2 pt-2">
-              <Link
-                href="/pricing"
-                className="flex-1 rounded-lg bg-[#C2410C] hover:bg-[#9A3412] text-white font-semibold text-sm py-2.5 px-4 gap-1.5"
-              >
-                <Crown className="w-4 h-4" /> Upgrade to Ultimate
-              </Link>
-              <button
-                type="button"
-                onClick={() => setShowUpgradeModal(false)}
-                className="rounded-lg bg-[#F3EEE5] hover:bg-[#EAE2D6] border border-[#E5DFD3] text-[#44403C] font-semibold text-sm py-2.5 px-4"
-              >
-                Later
-              </button>
-            </div>
           </div>
         </div>
       )}

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import {
   getOptionalCommunityUser,
   isModerator,
@@ -10,7 +11,6 @@ import {
 import { detectSpamFlags } from '@/lib/community/moderation';
 import { sanitizeTaxonomyTags } from '@/lib/community/taxonomy';
 import { autoGenerateTaxonomyTags } from '@/lib/community/auto-tags';
-import { getOwnerActiveUltimateStatus } from '@/lib/community/channels';
 import { recomputeRelatedForPost, updateCitedByCounts } from '@/lib/community/matching';
 import {
   GS_TAGS,
@@ -433,6 +433,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user, { check: 'new_posts' });
     if (user.profile.is_muted) {
       return NextResponse.json(
         { error: 'Your account is temporarily muted from publishing posts.' },
@@ -657,16 +658,6 @@ export async function POST(req: NextRequest) {
       if (cSnap.data()?.owner_id !== user.uid) {
         return NextResponse.json(
           { error: 'Only the channel owner can publish into this channel.' },
-          { status: 403 }
-        );
-      }
-      const plan = await getOwnerActiveUltimateStatus(user.uid);
-      if (!plan.is_ultimate) {
-        return NextResponse.json(
-          {
-            error: 'Your Ultimate plan has expired. Renew to publish into your channel.',
-            upgrade_required: true,
-          },
           { status: 403 }
         );
       }

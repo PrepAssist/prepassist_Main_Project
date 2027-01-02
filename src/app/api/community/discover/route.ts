@@ -93,6 +93,7 @@ export async function GET(req: NextRequest) {
           optional_subject: data.optional_subject || '',
           role: data.role || 'student',
           is_muted: Boolean(data.is_muted),
+          is_suspended: Boolean(data.is_suspended),
           follower_count: Number(data.follower_count || 0),
           following_count: Number(data.following_count || 0),
           post_count: authorPostCounts.get(d.id) ?? Number(data.post_count || 0),
@@ -101,7 +102,14 @@ export async function GET(req: NextRequest) {
           viewer_is_following: followingSet.has(d.id),
         };
       })
-      .filter((w: CommunityProfile) => w.handle && !w.is_muted && w.user_id !== viewer?.uid)
+      .filter(
+        (w: CommunityProfile) =>
+          w.handle &&
+          !w.is_muted &&
+          !w.is_suspended &&
+          w.role !== 'admin' &&
+          w.user_id !== viewer?.uid
+      )
       .sort((a: CommunityProfile, b: CommunityProfile) => {
         if ((b.post_count || 0) !== (a.post_count || 0)) {
           return (b.post_count || 0) - (a.post_count || 0);

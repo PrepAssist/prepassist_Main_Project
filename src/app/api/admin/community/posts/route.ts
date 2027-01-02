@@ -38,6 +38,7 @@ export async function GET(req: NextRequest) {
         gs_tag: String(d.gs_tag || 'GS2'),
         status: String(d.status || 'active'),
         visibility: d.visibility === 'private' ? 'private' : 'public',
+        is_pinned: Boolean(d.is_pinned),
         cover_image_url: d.cover_image_url ? String(d.cover_image_url) : null,
         cover_type: d.cover_type === 'user_upload' ? 'user_upload' : 'preset',
         view_count: Number(d.view_count || 0),

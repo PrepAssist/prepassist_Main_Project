@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import { requireCommunityUser, sanitizeCommentForViewer } from '@/lib/community/server-auth';
 import { detectSpamFlags } from '@/lib/community/moderation';
 import { isValidFirestoreId, type CommunityComment } from '@/lib/community/types';
@@ -12,6 +13,7 @@ export async function POST(
 ) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user, { check: 'new_comments' });
     if (user.profile.is_muted) {
       return NextResponse.json(
         { error: 'Your account is temporarily muted from commenting.' },

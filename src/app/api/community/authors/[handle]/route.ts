@@ -62,6 +62,11 @@ export async function GET(
       pData = profileSnap.docs[0].data() as CommunityProfile;
     }
 
+    // Never expose system admin accounts as public Community Hub profiles
+    if (pData?.role === 'admin') {
+      return NextResponse.json({ error: 'Writer not found.' }, { status: 404 });
+    }
+
     const postsSnap = await adminDb
       .collection('community_posts')
       .where('author_id', '==', authorId)

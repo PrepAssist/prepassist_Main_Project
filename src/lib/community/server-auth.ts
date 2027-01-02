@@ -90,6 +90,28 @@ async function buildVerifiedUser(decoded: {
   const profileRef = adminDb.collection('community_profiles').doc(uid);
   const snap = await profileRef.get();
 
+  // System admins must never be auto-registered as public Community Hub users
+  if (isSystemAdmin && (!snap.exists || !snap.data()?.handle)) {
+    const now = new Date().toISOString();
+    const profile: CommunityProfile = {
+      user_id: uid,
+      handle: 'admin',
+      handle_lower: 'admin',
+      bio: '',
+      target_year: new Date().getFullYear() + 1,
+      optional_subject: '',
+      role: 'admin',
+      is_muted: false,
+      is_suspended: false,
+      follower_count: 0,
+      following_count: 0,
+      post_count: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    return { uid, email, name, isSystemAdmin, profile };
+  }
+
   let profile: CommunityProfile;
   if (snap.exists && snap.data()?.handle) {
     const data = snap.data() as CommunityProfile;
@@ -103,6 +125,9 @@ async function buildVerifiedUser(decoded: {
       optional_subject: data.optional_subject || '',
       role: effectiveRole,
       is_muted: Boolean(data.is_muted),
+      is_suspended: Boolean(data.is_suspended),
+      suspended_reason: data.suspended_reason || '',
+      suspended_at: data.suspended_at || '',
       follower_count: Number(data.follower_count || 0),
       following_count: Number(data.following_count || 0),
       post_count: Number(data.post_count || 0),
@@ -135,6 +160,9 @@ async function buildVerifiedUser(decoded: {
       optional_subject: existingData?.optional_subject || '',
       role: isSystemAdmin ? 'admin' : existingData?.role || 'student',
       is_muted: Boolean(existingData?.is_muted),
+      is_suspended: Boolean(existingData?.is_suspended),
+      suspended_reason: existingData?.suspended_reason || '',
+      suspended_at: existingData?.suspended_at || '',
       follower_count: Number(existingData?.follower_count || 0),
       following_count: Number(existingData?.following_count || 0),
       post_count: Number(existingData?.post_count || 0),
@@ -150,7 +178,18 @@ async function buildVerifiedUser(decoded: {
 export function isModerator(user: VerifiedCommunityUser | null): boolean {
   if (!user) return false;
   if (user.profile.is_muted) return false;
+  if (user.profile.is_suspended) return false;
   return user.isSystemAdmin || user.profile.role === 'mod' || user.profile.role === 'admin';
+}
+
+export function assertNotSuspended(user: VerifiedCommunityUser): void {
+  if (user.profile.is_suspended) {
+    const reason = (user.profile.suspended_reason || '').trim();
+    const message = reason
+      ? `Your community account is suspended: ${reason}`
+      : 'Your community account is suspended. Please contact support for assistance.';
+    throw Object.assign(new Error(message), { status: 403 });
+  }
 }
 
 /**

@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
           )
         );
         return snaps
-          .filter((s: any) => s.exists)
+          .filter((s: any) => s.exists && s.data()?.role !== 'admin')
           .map((s: any) => {
             const d = s.data() || {};
             return {
@@ -192,7 +192,7 @@ export async function GET(req: NextRequest) {
           )
         );
         profiles = snaps
-          .filter((s: any) => s.exists)
+          .filter((s: any) => s.exists && s.data()?.role !== 'admin')
           .map((s: any) => {
             const d = s.data() || {};
             return {

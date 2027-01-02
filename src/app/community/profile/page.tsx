@@ -520,15 +520,17 @@ export default function CommunityProfilePage() {
                   <p className="text-sm font-semibold text-[#181818] mt-0.5">
                     {canCreateChannel
                       ? "You can launch your own Substack-style UPSC channel."
-                      : "Channels can be created by active Ultimate members."}
+                      : "Create a channel once your account is active and unmuted."}
                   </p>
                 </div>
-                <Link
-                  href={canCreateChannel ? "/community/channels" : "/pricing"}
-                  className="!min-h-[38px] rounded-lg bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold px-4 shrink-0"
-                >
-                  {canCreateChannel ? "Create Channel" : "View Ultimate Plan"}
-                </Link>
+                {canCreateChannel && (
+                  <Link
+                    href="/community/channels"
+                    className="!min-h-[38px] rounded-lg bg-[#F4F4F4] hover:bg-[#EAEAEA] text-[#181818] text-xs font-semibold px-4 shrink-0"
+                  >
+                    Create Channel
+                  </Link>
+                )}
               </>
             )}
           </div>

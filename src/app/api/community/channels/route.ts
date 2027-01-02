@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import {
   getOptionalCommunityUser,
   isOwnedStorageCoverUrl,
@@ -61,7 +62,9 @@ export async function GET(req: NextRequest) {
         plan_tier: viewerPlan.tier,
         is_ultimate: viewerPlan.is_ultimate,
         plan_expires_at: viewerPlan.expires_at,
-        can_create_channel: Boolean(viewer && viewerPlan.is_ultimate && !myChannel),
+        can_create_channel: Boolean(
+          viewer && !viewer.profile.is_muted && !viewer.profile.is_suspended && !myChannel
+        ),
       });
     }
 
@@ -117,7 +120,9 @@ export async function GET(req: NextRequest) {
       plan_tier: viewerPlan.tier,
       is_ultimate: viewerPlan.is_ultimate,
       plan_expires_at: viewerPlan.expires_at,
-      can_create_channel: Boolean(viewer && viewerPlan.is_ultimate && !myChannel),
+      can_create_channel: Boolean(
+        viewer && !viewer.profile.is_muted && !viewer.profile.is_suspended && !myChannel
+      ),
     });
   } catch (err: any) {
     console.error('[community/channels GET] Error:', err?.message || err);
@@ -131,6 +136,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Database not initialized.' }, { status: 500 });
     }
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user, { check: 'new_channels' });
     if (user.profile.is_muted) {
       return NextResponse.json(
         { error: 'Your account is temporarily muted from creating a channel.' },
@@ -138,20 +144,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // STRICT server-side Ultimate plan gate
-    const plan = await getOwnerActiveUltimateStatus(user.uid);
-    if (!plan.is_ultimate) {
+    const body = await req.json().catch(() => ({}));
+    if (body?.terms_accepted !== true) {
       return NextResponse.json(
-        {
-          error: 'An active Ultimate plan is required to create and manage a channel.',
-          upgrade_required: true,
-          plan_tier: plan.tier,
-        },
-        { status: 403 }
+        { error: 'You must read and accept the Channel Terms & Conditions to create a channel.' },
+        { status: 400 }
       );
     }
-
-    const body = await req.json().catch(() => ({}));
     const name = String(body?.name || '').trim();
     const tagline = String(body?.tagline || '').trim();
     const description = String(body?.description || '').trim().slice(0, 1500);
@@ -255,7 +254,12 @@ export async function POST(req: NextRequest) {
         owner_id: user.uid,
         created_at: nowIso,
       });
-      tx.set(channelRef, newChannel);
+      tx.set(channelRef, {
+        ...newChannel,
+        terms_accepted: true,
+        terms_accepted_at: nowIso,
+        terms_version: '2027-01',
+      });
     });
 
     return NextResponse.json({ success: true, channel: newChannel }, { status: 201 });

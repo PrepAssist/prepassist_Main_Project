@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import { requireCommunityUser } from '@/lib/community/server-auth';
 import { isValidFirestoreId } from '@/lib/community/types';
 
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: NextRequest) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     const body = await req.json().catch(() => ({}));
     const entityType = body?.entity_type === 'comment' ? 'comment' : body?.entity_type === 'post' ? 'post' : null;
     const entityId = String(body?.entity_id || '').trim();

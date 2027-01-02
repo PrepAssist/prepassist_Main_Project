@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { adminAuth, adminDb, adminStorage } from '@/lib/firebase-admin';
+import { isAdminEmail } from '@/lib/rbac';
 
 export const dynamic = 'force-dynamic';
 
@@ -71,7 +72,10 @@ export async function GET() {
       }
     });
 
-    return NextResponse.json({ success: true, users: Array.from(mergedMap.values()) });
+    const visibleUsers = Array.from(mergedMap.values()).filter(
+      (u: any) => !isAdminEmail(u.email) && u.role !== 'admin'
+    );
+    return NextResponse.json({ success: true, users: visibleUsers });
   } catch (error: any) {
     console.error("Error fetching unified users:", error);
     return NextResponse.json({ success: false, error: error.message || "Failed to fetch users" }, { status: 500 });

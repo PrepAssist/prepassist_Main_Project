@@ -107,9 +107,8 @@ function NewCommunityPostInner() {
   const clippingInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Ultimate-plan Channel publication state
+  // Channel publication state
   const [myChannel, setMyChannel] = useState<{ id: string; slug: string; name: string } | null>(null);
-  const [isUltimateOwner, setIsUltimateOwner] = useState(false);
   const [selectedChannelId, setSelectedChannelId] = useState<string>("");
 
   // Editing existing draft/post state
@@ -207,7 +206,7 @@ function NewCommunityPostInner() {
     };
   }, [selectedFilePreview]);
 
-  // Fetch owner's channel (if any) + active Ultimate status
+  // Fetch owner's channel (if any)
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -219,14 +218,13 @@ function NewCommunityPostInner() {
         });
         const data = await safeJson(res);
         if (!res.ok || cancelled) return;
-        setIsUltimateOwner(Boolean(data.is_ultimate));
         if (data.my_channel) {
           setMyChannel({
             id: data.my_channel.id,
             slug: data.my_channel.slug,
             name: data.my_channel.name,
           });
-          if (channelSlugParam && channelSlugParam === data.my_channel.slug && data.is_ultimate) {
+          if (channelSlugParam && channelSlugParam === data.my_channel.slug) {
             setSelectedChannelId(data.my_channel.id);
           }
         }
@@ -901,14 +899,6 @@ function NewCommunityPostInner() {
                 Choose before you start — you can still switch before publishing.
               </p>
             </div>
-            {!isUltimateOwner && (
-              <Link
-                href="/pricing"
-                className="!min-h-[30px] px-3 rounded-full bg-[#FFEFE7] text-[#FF6719] text-xs font-semibold"
-              >
-                Renew Ultimate
-              </Link>
-            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -931,10 +921,9 @@ function NewCommunityPostInner() {
 
             <button
               type="button"
-              disabled={!isUltimateOwner}
               onClick={() => setSelectedChannelId(myChannel.id)}
-              className={`!flex !justify-start !items-start !min-h-0 flex-col gap-1 rounded-xl border p-3.5 text-left transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                isUltimateOwner && selectedChannelId === myChannel.id
+              className={`!flex !justify-start !items-start !min-h-0 flex-col gap-1 rounded-xl border p-3.5 text-left transition-colors ${
+                selectedChannelId === myChannel.id
                   ? "border-[#FF6719] bg-[#FFEFE7]/60 ring-1 ring-[#FF6719]/30"
                   : "border-[#EBEBEB] bg-[#FFFFFF] hover:bg-[#FAFAFA]"
               }`}
@@ -943,9 +932,7 @@ function NewCommunityPostInner() {
                 Channel: {myChannel.name}
               </span>
               <span className="text-xs text-[#666666] truncate w-full">
-                {isUltimateOwner
-                  ? `Publish inside @${myChannel.slug} and notify subscribers.`
-                  : "Ultimate plan expired — renew to post in your channel."}
+                {`Publish inside @${myChannel.slug} and notify subscribers.`}
               </span>
             </button>
           </div>

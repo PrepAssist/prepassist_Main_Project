@@ -4,21 +4,85 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   Bookmark,
   BookMarked,
   Clock,
   FileEdit,
   Flame,
+  Info,
   Lock,
   PenSquare,
   Shield,
+  ShieldAlert,
   Upload,
   UserCheck,
   UserCircle2,
   Users,
+  Wrench,
+  X,
 } from "lucide-react";
 import { getAuthToken } from "@/lib/auth";
 import { safeJson } from "@/lib/community/types";
+
+type BannerTone = "info" | "warning" | "urgent";
+
+interface ShellCommunitySettings {
+  banner_enabled?: boolean;
+  banner_text?: string;
+  banner_link_url?: string;
+  banner_link_label?: string;
+  banner_tone?: BannerTone;
+  maintenance_mode?: boolean;
+  maintenance_message?: string;
+}
+
+function getSafeBannerHref(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+const BANNER_TONE_STYLES: Record<
+  BannerTone,
+  {
+    wrapper: string;
+    icon: string;
+    link: string;
+    dismiss: string;
+  }
+> = {
+  info: {
+    wrapper: "border-slate-200 bg-slate-50 text-slate-800",
+    icon: "text-slate-500",
+    link: "text-slate-900 decoration-slate-400 hover:decoration-slate-900",
+    dismiss: "text-slate-500 hover:text-slate-800 hover:bg-slate-200/70",
+  },
+  warning: {
+    wrapper: "border-amber-200 bg-amber-50 text-amber-900",
+    icon: "text-amber-600",
+    link: "text-amber-950 decoration-amber-500 hover:decoration-amber-950",
+    dismiss: "text-amber-700 hover:text-amber-950 hover:bg-amber-200/70",
+  },
+  urgent: {
+    wrapper: "border-rose-200 bg-rose-50 text-rose-900",
+    icon: "text-rose-600",
+    link: "text-rose-950 decoration-rose-400 hover:decoration-rose-950",
+    dismiss: "text-rose-700 hover:text-rose-950 hover:bg-rose-200/70",
+  },
+};
 
 type FeedTab = "latest" | "top" | "following" | "followers" | "bookmarks" | "drafts" | "private" | "channels" | "profile";
 
@@ -36,6 +100,10 @@ export default function CommunityShell({ children }: { children: React.ReactNode
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<FeedTab>("latest");
   const [isMod, setIsMod] = useState(false);
+  const [communitySettings, setCommunitySettings] = useState<ShellCommunitySettings | null>(null);
+  const [viewerSuspended, setViewerSuspended] = useState(false);
+  const [viewerSuspendedReason, setViewerSuspendedReason] = useState("");
+  const [bannerDismissed, setBannerDismissed] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const createMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -124,6 +192,39 @@ export default function CommunityShell({ children }: { children: React.ReactNode
     };
   }, []);
 
+  // Fetch community settings once on mount (Bearer token if signed in, else unauthenticated GET)
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const token = await getAuthToken().catch(() => null);
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await fetch("/api/community/settings", { headers });
+        if (!res.ok) return;
+        const data = await safeJson(res);
+        if (!active) return;
+        if (data?.settings && typeof data.settings === "object") {
+          setCommunitySettings(data.settings as ShellCommunitySettings);
+        }
+        if (typeof data?.viewer_is_moderator === "boolean") {
+          setIsMod(data.viewer_is_moderator);
+        }
+        setViewerSuspended(Boolean(data?.viewer_suspended));
+        setViewerSuspendedReason(
+          typeof data?.viewer_suspended_reason === "string"
+            ? data.viewer_suspended_reason.trim()
+            : ""
+        );
+      } catch {
+        // non-fatal
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const isFeedPage = pathname === "/community";
   const isChannelsPage = pathname.startsWith("/community/channels") || pathname.startsWith("/community/c/");
   const isProfilePage = pathname.startsWith("/community/profile") || pathname.startsWith("/community/my-posts");
@@ -142,13 +243,157 @@ export default function CommunityShell({ children }: { children: React.ReactNode
     }
   };
 
+  const showMaintenanceNotice =
+    !viewerSuspended && communitySettings?.maintenance_mode === true && !isMod;
+  const bannerText = communitySettings?.banner_text?.trim() || "";
+  const bannerTone: BannerTone =
+    communitySettings?.banner_tone === "warning" || communitySettings?.banner_tone === "urgent"
+      ? communitySettings.banner_tone
+      : "info";
+  const bannerHref = getSafeBannerHref(communitySettings?.banner_link_url);
+  const bannerLinkLabel = communitySettings?.banner_link_label?.trim() || "Learn more";
+  const showBanner =
+    !viewerSuspended &&
+    !showMaintenanceNotice &&
+    communitySettings?.banner_enabled === true &&
+    Boolean(bannerText) &&
+    !bannerDismissed;
+  const toneStyle = BANNER_TONE_STYLES[bannerTone];
+  const BannerIcon =
+    bannerTone === "urgent" ? ShieldAlert : bannerTone === "warning" ? AlertTriangle : Info;
+
+  const bannerNode = showBanner ? (
+    <div
+      role="status"
+      className={`mt-4 mb-2 flex w-full items-start gap-2.5 rounded-lg border px-3.5 py-2.5 text-[13px] leading-snug ${toneStyle.wrapper}`}
+    >
+      <BannerIcon className={`mt-0.5 h-4 w-4 shrink-0 ${toneStyle.icon}`} />
+      <div className="min-w-0 flex-1">
+        <span>{bannerText}</span>
+        {bannerHref && (
+          <>
+            {" "}
+            {bannerHref.startsWith("/") ? (
+              <Link
+                href={bannerHref}
+                className={`inline font-medium underline underline-offset-2 ${toneStyle.link}`}
+              >
+                {bannerLinkLabel}
+              </Link>
+            ) : (
+              <a
+                href={bannerHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline font-medium underline underline-offset-2 ${toneStyle.link}`}
+              >
+                {bannerLinkLabel}
+              </a>
+            )}
+          </>
+        )}
+      </div>
+      <button
+        type="button"
+        onClick={() => setBannerDismissed(true)}
+        aria-label="Dismiss announcement"
+        className={`-my-0.5 -mr-1 inline-flex !min-h-0 !min-w-0 h-6 w-6 shrink-0 items-center justify-center rounded transition-colors cursor-pointer ${toneStyle.dismiss}`}
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  ) : null;
+
+  const renderContent = () => {
+    if (viewerSuspended) {
+      return (
+        <div className="w-full py-10">
+          <div
+            role="alert"
+            className="w-full rounded-xl border border-rose-200 bg-rose-50/60 px-6 py-8 text-center"
+          >
+            <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full border border-rose-200 bg-white text-rose-600">
+              <ShieldAlert className="h-5 w-5" />
+            </div>
+            <h1 className="text-[18px] font-semibold tracking-[-0.01em] text-slate-900">
+              Account suspended from Community Hub
+            </h1>
+            <p className="mx-auto mt-2 max-w-lg text-[14px] leading-relaxed text-slate-600">
+              Your account is currently suspended from accessing the Community Hub.
+            </p>
+            {viewerSuspendedReason && (
+              <div className="mx-auto mt-4 max-w-lg rounded-lg border border-rose-200/80 bg-white px-4 py-3 text-left text-[13px] leading-relaxed text-slate-700">
+                <span className="font-medium text-slate-900">Reason: </span>
+                {viewerSuspendedReason}
+              </div>
+            )}
+            <div className="mt-6 flex justify-center">
+              <Link
+                href="/dashboard"
+                className="inline-flex !min-h-[38px] items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-[14px] font-medium text-slate-900 transition-colors hover:bg-slate-50"
+              >
+                Back to Dashboard
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (showMaintenanceNotice) {
+      return (
+        <div className="w-full py-10">
+          <div
+            role="status"
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-6 py-8 text-center"
+          >
+            <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600">
+              <Wrench className="h-5 w-5" />
+            </div>
+            <h1 className="text-[18px] font-semibold tracking-[-0.01em] text-slate-900">
+              Community Hub is under maintenance
+            </h1>
+            <p className="mx-auto mt-2 max-w-lg text-[14px] leading-relaxed text-slate-600">
+              {communitySettings?.maintenance_message?.trim() ||
+                "We are making a few updates and will be back shortly. Thank you for your patience."}
+            </p>
+            <div className="mt-6 flex justify-center">
+              <Link
+                href="/dashboard"
+                className="inline-flex !min-h-[38px] items-center justify-center rounded-lg border border-slate-300 bg-white px-4 text-[14px] font-medium text-slate-900 transition-colors hover:bg-slate-50"
+              >
+                Back to Dashboard
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {bannerNode}
+        {children}
+      </>
+    );
+  };
+
   if (!showPersistentRail) {
     return (
       <div
         className="min-h-screen w-full bg-[#FFFFFF] text-[#181818] selection:bg-[#FF6719]/20 selection:text-[#181818]"
         style={{ colorScheme: "light" }}
       >
-        {children}
+        {viewerSuspended || showMaintenanceNotice ? (
+          <div className="mx-auto w-full max-w-[760px] px-4 sm:px-6">{renderContent()}</div>
+        ) : bannerNode ? (
+          <>
+            <div className="mx-auto w-full max-w-[1260px] px-4 sm:px-6">{bannerNode}</div>
+            {children}
+          </>
+        ) : (
+          children
+        )}
       </div>
     );
   }
@@ -291,7 +536,7 @@ export default function CommunityShell({ children }: { children: React.ReactNode
         </aside>
 
         {/* Main Content Slot — ONLY this area updates when switching tabs/pages */}
-        <div className="flex-1 min-w-0 min-h-screen">{children}</div>
+        <div className="flex-1 min-w-0 min-h-screen">{renderContent()}</div>
       </div>
     </div>
   );

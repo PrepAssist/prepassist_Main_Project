@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import { requireCommunityUser } from '@/lib/community/server-auth';
 import { sanitizeChannelSlug } from '@/lib/community/channels';
 
@@ -14,6 +15,7 @@ export async function POST(
       return NextResponse.json({ error: 'Database not initialized.' }, { status: 500 });
     }
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     const { slug: rawSlug } = await context.params;
     const slug = sanitizeChannelSlug(rawSlug);
     if (!slug) {

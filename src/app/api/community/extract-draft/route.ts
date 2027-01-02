@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import { requireCommunityUser } from '@/lib/community/server-auth';
 import { detectImageMimeFromMagicBytes } from '@/lib/community/moderation';
 import { assertSafePublicUrl, safeFetchHtmlText } from '@/lib/community/url-safety';
@@ -203,6 +204,7 @@ async function extractTextFromUrl(url: string, authHeader: string): Promise<stri
 export async function POST(req: NextRequest) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user, { check: 'new_posts' });
     if (user.profile.is_muted) {
       return NextResponse.json(
         { error: 'Your account is temporarily muted from posting in Community.' },

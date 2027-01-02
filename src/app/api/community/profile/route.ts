@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import { isModerator, requireCommunityUser } from '@/lib/community/server-auth';
 import { detectSpamFlags, normalizeHandleLower, sanitizeHandle } from '@/lib/community/moderation';
 
@@ -24,6 +25,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     if (user.profile.is_muted) {
       return NextResponse.json(
         { error: 'Your account is temporarily muted from editing your profile.' },

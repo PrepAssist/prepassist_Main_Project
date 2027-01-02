@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   BarChart3,
   Check,
-  Crown,
   ExternalLink,
   ImagePlus,
   Loader2,
@@ -48,7 +47,6 @@ export default function ChannelSettingsPage() {
   const [channel, setChannel] = useState<CommunityChannel | null>(null);
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [isOwner, setIsOwner] = useState(false);
-  const [ownerPlanActive, setOwnerPlanActive] = useState(false);
 
   const [editName, setEditName] = useState("");
   const [editTagline, setEditTagline] = useState("");
@@ -84,7 +82,6 @@ export default function ChannelSettingsPage() {
       setChannel(ch);
       setPosts(Array.isArray(data.posts) ? data.posts : []);
       setIsOwner(Boolean(data.is_owner));
-      setOwnerPlanActive(Boolean(data.owner_plan_active));
 
       setEditName(ch.name || "");
       setEditTagline(ch.tagline || "");
@@ -296,14 +293,12 @@ export default function ChannelSettingsPage() {
             >
               <ExternalLink className="w-3.5 h-3.5" /> View Channel
             </Link>
-            {ownerPlanActive && (
-              <Link
-                href={`/community/new?channel=${encodeURIComponent(channel.slug)}`}
-                className="!min-h-[38px] px-4 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold transition-colors"
-              >
-                + New Post
-              </Link>
-            )}
+            <Link
+              href={`/community/new?channel=${encodeURIComponent(channel.slug)}`}
+              className="!min-h-[38px] px-4 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold transition-colors"
+            >
+              + New Post
+            </Link>
           </div>
         </div>
       </div>
@@ -312,26 +307,6 @@ export default function ChannelSettingsPage() {
       {error && (
         <div className="rounded-xl bg-[#FFF1F2] border border-[#FECDD3] px-4 py-3 text-xs font-medium text-[#9F1239]">
           {error}
-        </div>
-      )}
-
-      {/* Read-only Warning */}
-      {!ownerPlanActive && (
-        <div className="rounded-xl bg-[#FFFBEB] border border-[#FCD34D] p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <p className="text-xs font-bold text-[#92400E] inline-flex items-center gap-1.5">
-              <Crown className="w-4 h-4" /> Channel is in read-only mode
-            </p>
-            <p className="text-xs text-[#78350F]">
-              Your Ultimate plan has expired. Renew to save edits or publish new posts.
-            </p>
-          </div>
-          <Link
-            href="/pricing"
-            className="!min-h-[34px] px-4 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold shrink-0"
-          >
-            Renew Ultimate
-          </Link>
         </div>
       )}
 
@@ -367,7 +342,7 @@ export default function ChannelSettingsPage() {
         <ChannelAnalyticsView
           channel={channel}
           posts={posts}
-          ownerPlanActive={ownerPlanActive}
+          ownerPlanActive={true}
           onChangePinned={() => setActiveTab("branding")}
         />
       )}
@@ -398,7 +373,7 @@ export default function ChannelSettingsPage() {
                   <label className="text-xs font-semibold text-[#555555]">Cover Banner</label>
                   <label
                     className={`inline-flex items-center gap-1.5 min-h-[32px] px-3 rounded-lg bg-[#F4F4F4] text-xs font-semibold text-[#181818] transition-colors ${
-                      !ownerPlanActive || uploadingMedia !== null
+                      uploadingMedia !== null
                         ? "opacity-50 cursor-not-allowed"
                         : "cursor-pointer hover:bg-[#EAEAEA]"
                     }`}
@@ -409,7 +384,7 @@ export default function ChannelSettingsPage() {
                       type="file"
                       accept="image/*"
                       className="sr-only"
-                      disabled={!ownerPlanActive || uploadingMedia !== null}
+                      disabled={uploadingMedia !== null}
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) handleUploadImage("banner", f);
@@ -430,7 +405,6 @@ export default function ChannelSettingsPage() {
                     <button
                       key={c.id}
                       type="button"
-                      disabled={!ownerPlanActive}
                       onClick={() => setEditBannerUrl(c.url)}
                       className={`!block !min-h-0 rounded-lg overflow-hidden border transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                         editBannerUrl === c.url
@@ -468,7 +442,7 @@ export default function ChannelSettingsPage() {
                 <div className="flex items-center gap-2">
                   <label
                     className={`inline-flex items-center gap-1.5 min-h-[34px] px-3.5 rounded-lg bg-[#F4F4F4] text-xs font-semibold text-[#181818] transition-colors ${
-                      !ownerPlanActive || uploadingMedia !== null
+                      uploadingMedia !== null
                         ? "opacity-50 cursor-not-allowed"
                         : "cursor-pointer hover:bg-[#EAEAEA]"
                     }`}
@@ -479,7 +453,7 @@ export default function ChannelSettingsPage() {
                       type="file"
                       accept="image/*"
                       className="sr-only"
-                      disabled={!ownerPlanActive || uploadingMedia !== null}
+                      disabled={uploadingMedia !== null}
                       onChange={(e) => {
                         const f = e.target.files?.[0];
                         if (f) handleUploadImage("avatar", f);
@@ -487,7 +461,7 @@ export default function ChannelSettingsPage() {
                       }}
                     />
                   </label>
-                  {editAvatarUrl && ownerPlanActive && (
+                  {editAvatarUrl && (
                     <button
                       type="button"
                       onClick={() => setEditAvatarUrl("")}
@@ -569,7 +543,6 @@ export default function ChannelSettingsPage() {
                         <button
                           key={tag}
                           type="button"
-                          disabled={!ownerPlanActive}
                           onClick={() =>
                             setEditGsFocus((prev) =>
                               prev.includes(tag)
@@ -581,9 +554,7 @@ export default function ChannelSettingsPage() {
                                 : [...prev, tag]
                             )
                           }
-                          className={`!min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                            ownerPlanActive ? "cursor-pointer" : ""
-                          } ${
+                          className={`!min-h-[32px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                             active
                               ? "bg-[#181818] text-white"
                               : "bg-[#F4F4F4] text-[#363737] hover:bg-[#EAEAEA]"
@@ -601,7 +572,6 @@ export default function ChannelSettingsPage() {
                     <label className="text-xs font-semibold text-[#555555]">Pinned Welcome Post</label>
                     <select
                       value={editPinnedId}
-                      disabled={!ownerPlanActive}
                       onChange={(e) => setEditPinnedId(e.target.value)}
                       className="w-full rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] px-3 py-2 text-sm text-[#181818] focus:bg-white focus:outline-none focus:border-[#FF6719] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
@@ -636,7 +606,7 @@ export default function ChannelSettingsPage() {
                 )}
                 <button
                   type="submit"
-                  disabled={saving || !ownerPlanActive || !hasUnsavedChanges}
+                  disabled={saving || !hasUnsavedChanges}
                   className="!min-h-[38px] px-5 rounded-lg bg-[#FF6719] hover:bg-[#E55810] text-white text-xs font-semibold gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

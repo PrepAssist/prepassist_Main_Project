@@ -77,12 +77,44 @@ export interface CommunityProfile {
   optional_subject: string;
   role: CommunityRole;
   is_muted?: boolean;
+  is_suspended?: boolean;
+  suspended_reason?: string;
+  suspended_at?: string;
   follower_count?: number;
   following_count?: number;
   post_count?: number;
   created_at: string;
   updated_at: string;
   viewer_is_following?: boolean;
+}
+
+export interface CommunitySettings {
+  banner_enabled: boolean;
+  banner_text: string;
+  banner_link_url?: string;
+  banner_link_label?: string;
+  banner_tone: 'info' | 'warning' | 'urgent';
+  disable_new_posts: boolean;
+  disable_new_comments: boolean;
+  disable_new_channels: boolean;
+  maintenance_mode: boolean;
+  maintenance_message?: string;
+  updated_at?: string;
+  updated_by?: string;
+}
+
+export interface CommunityAdminLog {
+  id: string;
+  actor_uid: string;
+  actor_email: string;
+  action: string;
+  target_type: 'post' | 'comment' | 'user' | 'channel' | 'report' | 'settings';
+  target_id: string;
+  target_label?: string;
+  reason?: string;
+  details?: Record<string, any>;
+  created_at: string;
+  created_at_ms: number;
 }
 
 export interface MainsAnalysis {

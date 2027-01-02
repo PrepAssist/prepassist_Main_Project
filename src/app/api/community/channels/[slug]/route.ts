@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { assertCommunityWriteAllowed } from '@/lib/community/admin-audit';
 import {
   deleteStorageCoverByUrl,
   getOptionalCommunityUser,
@@ -138,7 +139,7 @@ export async function GET(
       posts,
       is_owner: isOwner,
       is_moderator: mod,
-      owner_plan_active: ownerPlan.is_ultimate,
+      owner_plan_active: true,
     });
   } catch (err: any) {
     console.error('[community/channels/[slug] GET] Error:', err?.message || err);
@@ -155,6 +156,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Database not initialized.' }, { status: 500 });
     }
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     const { slug } = await context.params;
     const channel = await resolveChannelBySlug(slug);
     if (!channel || channel.status === 'removed') {
@@ -176,18 +178,6 @@ export async function PATCH(
     if (user.profile.is_muted) {
       return NextResponse.json(
         { error: 'Your account is temporarily muted from editing your channel.' },
-        { status: 403 }
-      );
-    }
-
-    // Strict Ultimate plan gate for editing/maintaining a channel
-    const plan = await getOwnerActiveUltimateStatus(user.uid);
-    if (!plan.is_ultimate) {
-      return NextResponse.json(
-        {
-          error: 'Your Ultimate plan has expired. Renew to edit your channel.',
-          upgrade_required: true,
-        },
         { status: 403 }
       );
     }
@@ -329,6 +319,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Database not initialized.' }, { status: 500 });
     }
     const user = await requireCommunityUser(req);
+    await assertCommunityWriteAllowed(user);
     const { slug } = await context.params;
     const channel = await resolveChannelBySlug(slug);
     if (!channel || channel.status === 'removed') {
